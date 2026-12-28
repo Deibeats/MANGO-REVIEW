@@ -1,0 +1,1334 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  FileImage,
+  FileText,
+  Film,
+  Folder,
+  FolderPlus,
+  HardDrive,
+  Layers,
+  Link2,
+  Loader2,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Plus,
+  Settings,
+  Shield,
+  Trash2,
+  Unlock,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { Asset, AssetStatus, Client, Project } from '@/lib/types';
+import { uploadFormDataWithProgress, type UploadProgressInfo } from '@/lib/upload-client';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+const CLIENT_COLORS = ['#F59E0B', '#3B82F6', '#10B981', '#8B5CF6', '#F97316', '#EC4899', '#06B6D4', '#EF4444'];
+
+function StatusBadge({ status }: { status: AssetStatus }) {
+  if (status === 'approved') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
+        <CheckCircle2 className="w-3.5 h-3.5" /> Aprobado
+      </span>
+    );
+  }
+  if (status === 'changes_requested') {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300 border border-rose-500/30">
+        <AlertCircle className="w-3.5 h-3.5" /> Requiere cambios
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-300 border border-sky-500/30">
+      <Clock className="w-3.5 h-3.5" /> En revisión
+    </span>
+  );
+}
+
+function MediaIcon({ type }: { type: Asset['media_type'] }) {
+  if (type === 'video') return <Film className="w-5 h-5 text-amber-400" />;
+  if (type === 'pdf') return <FileText className="w-5 h-5 text-rose-400" />;
+  return <FileImage className="w-5 h-5 text-sky-400" />;
+}
+
+export default function StudioDashboard({ initialAuthenticated }: { initialAuthenticated: boolean }) {
+  const [authenticated, setAuthenticated] = useState(initialAuthenticated);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [clients, setClients] = useState<Client[]>([]);
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const [storageStatus, setStorageStatus] = useState<{
+    media_driver: string;
+    attachments_driver: string;
+    gdrive_configured: boolean;
+  } | null>(null);
+
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3400);
+  }, []);
+
+  // Modals state
+  const [showClientModal, setShowClientModal] = useState(false);
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientColor, setNewClientColor] = useState(CLIENT_COLORS[0]);
+  const [newClientNotes, setNewClientNotes] = useState('');
+
+  const [showProjectModal, setShowProjectModal] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjDesc, setNewProjDesc] = useState('');
+  const [newProjPwd, setNewProjPwd] = useState('');
+  const [newProjAllowDl, setNewProjAllowDl] = useState(true);
+
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<
+    (UploadProgressInfo & { fileIndex: number; totalFiles: number }) | null
+  >(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [versionModalAsset, setVersionModalAsset] = useState<Asset | null>(null);
+  const [versionFile, setVersionFile] = useState<File | null>(null);
+  const [versionNotes, setVersionNotes] = useState('');
+  const [uploadingVersion, setUploadingVersion] = useState(false);
+  const [versionProgress, setVersionProgress] = useState<UploadProgressInfo | null>(null);
+
+  const [settingsAsset, setSettingsAsset] = useState<Asset | null>(null);
+  const [assetPwdInput, setAssetPwdInput] = useState('');
+  const [assetRemovePwd, setAssetRemovePwd] = useState(false);
+  const [assetAllowDl, setAssetAllowDl] = useState(true);
+  const [assetTitleInput, setAssetTitleInput] = useState('');
+
+  const [showCloudModal, setShowCloudModal] = useState(false);
+
+  const loadClients = useCallback(async () => {
+    const res = await fetch('/api/clients');
+    if (res.status === 401) {
+      setAuthenticated(false);
+      return;
+    }
+    const data = await res.json();
+    setClients(data.clients || []);
+  }, []);
+
+  const loadProjects = useCallback(async (clientId?: string | null) => {
+    setLoading(true);
+    try {
+      const url = clientId ? `/api/projects?clientId=${encodeURIComponent(clientId)}` : '/api/projects';
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        setProjects(data.projects || []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadProjectDetail = useCallback(async (projectId: string) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedProject(data.project);
+        setAssets(data.assets || []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    loadClients();
+    loadProjects(selectedClientId);
+    fetch('/api/status')
+      .then((r) => r.json())
+      .then(setStorageStatus)
+      .catch(() => {});
+  }, [authenticated, selectedClientId, loadClients, loadProjects]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: loginPassword }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setLoginError(d.error || 'Contraseña incorrecta');
+      } else {
+        setAuthenticated(true);
+        setLoginPassword('');
+      }
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/login', { method: 'DELETE' });
+    setAuthenticated(false);
+    setSelectedProject(null);
+  };
+
+  const handleCreateClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newClientName.trim()) return;
+    const res = await fetch('/api/clients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: newClientName,
+        color: newClientColor,
+        notes: newClientNotes,
+      }),
+    });
+    if (res.ok) {
+      const { client } = await res.json();
+      setNewClientName('');
+      setNewClientNotes('');
+      setShowClientModal(false);
+      await loadClients();
+      setSelectedClientId(client.id);
+      setSelectedProject(null);
+      showToast(`Cliente "${client.name}" creado`);
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetClientId = selectedClientId || clients[0]?.id;
+    if (!targetClientId || !newProjName.trim()) return;
+    const res = await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: targetClientId,
+        name: newProjName,
+        description: newProjDesc,
+        password: newProjPwd || undefined,
+        allow_download: newProjAllowDl,
+      }),
+    });
+    if (res.ok) {
+      const { project } = await res.json();
+      setNewProjName('');
+      setNewProjDesc('');
+      setNewProjPwd('');
+      setNewProjAllowDl(true);
+      setShowProjectModal(false);
+      await loadClients();
+      await loadProjects(selectedClientId);
+      await loadProjectDetail(project.id);
+      showToast(`Proyecto "${project.name}" creado`);
+    }
+  };
+
+  const handleUploadFiles = async (files: File[]) => {
+    if (!selectedProject || files.length === 0) return;
+
+    setUploadingAsset(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('project_id', selectedProject.id);
+        fd.append('title', file.name.replace(/\.[^.]+$/, ''));
+        fd.append('allow_download', String(selectedProject.allow_download));
+
+        setUploadProgress({
+          percent: 0,
+          loaded: 0,
+          total: file.size,
+          filename: file.name,
+          fileIndex: i + 1,
+          totalFiles: files.length,
+        });
+
+        const res = await uploadFormDataWithProgress<{ error?: string }>(
+          '/api/assets',
+          fd,
+          file.name,
+          (info) => {
+            setUploadProgress({
+              ...info,
+              fileIndex: i + 1,
+              totalFiles: files.length,
+            });
+          }
+        );
+
+        if (!res.ok) {
+          showToast(res.data?.error || `Error subiendo ${file.name}`);
+        }
+      }
+      await loadProjectDetail(selectedProject.id);
+      await loadProjects(selectedClientId);
+      showToast(
+        files.length === 1
+          ? `Archivo "${files[0].name}" listo para revisión`
+          : `${files.length} archivos subidos`
+      );
+    } catch {
+      showToast('Error de conexión al subir el archivo');
+    } finally {
+      setUploadingAsset(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleUploadNewVersion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!versionModalAsset || !versionFile) return;
+    setUploadingVersion(true);
+    setVersionProgress({ percent: 0, loaded: 0, total: versionFile.size, filename: versionFile.name });
+    try {
+      const fd = new FormData();
+      fd.append('file', versionFile);
+      fd.append('notes', versionNotes);
+
+      const res = await uploadFormDataWithProgress<{ version?: { label: string }; error?: string }>(
+        `/api/assets/${encodeURIComponent(versionModalAsset.id)}/versions`,
+        fd,
+        versionFile.name,
+        setVersionProgress
+      );
+
+      if (res.ok && res.data.version) {
+        setVersionModalAsset(null);
+        setVersionFile(null);
+        setVersionNotes('');
+        if (selectedProject) await loadProjectDetail(selectedProject.id);
+        showToast(`Subida ${res.data.version.label} para "${versionModalAsset.title}"`);
+      } else {
+        showToast(res.data?.error || 'Error subiendo nueva versión');
+      }
+    } finally {
+      setUploadingVersion(false);
+      setVersionProgress(null);
+    }
+  };
+
+  const handleSaveAssetSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settingsAsset) return;
+    const payload: Record<string, unknown> = {
+      title: assetTitleInput,
+      allow_download: assetAllowDl,
+    };
+    if (assetRemovePwd) {
+      payload.password = null;
+    } else if (assetPwdInput.trim()) {
+      payload.password = assetPwdInput.trim();
+    }
+    const res = await fetch(`/api/assets/${encodeURIComponent(settingsAsset.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      setSettingsAsset(null);
+      if (selectedProject) await loadProjectDetail(selectedProject.id);
+      showToast('Ajustes de archivo y NDA guardados');
+    }
+  };
+
+  const handleDeleteAsset = async (asset: Asset) => {
+    if (!confirm(`¿Eliminar "${asset.title}" y todas sus versiones y comentarios?`)) return;
+    const res = await fetch(`/api/assets/${encodeURIComponent(asset.id)}`, { method: 'DELETE' });
+    if (res.ok && selectedProject) {
+      await loadProjectDetail(selectedProject.id);
+      showToast('Archivo eliminado');
+    }
+  };
+
+  const handleDeleteProject = async (project: Project) => {
+    if (!confirm(`¿Eliminar el proyecto "${project.name}" y todos sus archivos?`)) return;
+    const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      if (selectedProject?.id === project.id) setSelectedProject(null);
+      await loadClients();
+      await loadProjects(selectedClientId);
+      showToast('Proyecto eliminado');
+    }
+  };
+
+  const copyLink = async (relativePath: string, label: string) => {
+    const full = `${window.location.origin}${relativePath}`;
+    await navigator.clipboard.writeText(full);
+    showToast(`${label} copiado (solo abre este material, nunca otros clientes)`);
+  };
+
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 mango-brand-bg">
+        <div className="w-full max-w-md rounded-2xl bg-[#1B1F3B] border border-white/15 p-8 shadow-2xl">
+          <div className="mb-7 space-y-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-6 w-auto" />
+            <p className="text-sm text-[#FFC557] font-medium">Review Studio · Panel Privado</p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-zinc-200 mb-1.5">
+                Contraseña del equipo
+              </label>
+              <input
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Ingresa la contraseña del estudio"
+                autoFocus
+                className="w-full rounded-xl bg-[#111428] border border-white/15 px-4 py-3 text-base text-white placeholder-zinc-500 focus:outline-none focus:border-[#FF6F57]"
+              />
+            </div>
+            {loginError && (
+              <p className="text-sm text-[#FF6F57] bg-[#FF6F57]/10 border border-[#FF6F57]/30 rounded-lg px-3 py-2">
+                {loginError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="w-full rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold py-3 text-base transition cursor-pointer shadow-lg shadow-[#FF6F57]/25 disabled:opacity-60"
+            >
+              {loggingIn ? 'Entrando...' : 'Entrar al Estudio'}
+            </button>
+          </form>
+
+          <div className="mt-6 pt-5 border-t border-white/10 text-xs text-zinc-300 space-y-1.5">
+            <p>
+              Contraseña local inicial: <code className="text-[#FFC557] bg-[#2A2F56] px-2 py-0.5 rounded">mango2026</code>
+            </p>
+            <p className="text-zinc-400">
+              Tus clientes nunca ven esta pantalla ni a otros clientes: entran directo a su archivo con el enlace compartido.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeClient = clients.find((c) => c.id === selectedClientId) || null;
+
+  return (
+    <div className="min-h-screen flex bg-[#111428] text-white">
+      {/* LEFT SIDEBAR: CLIENTS (ONLY VISIBLE TO ADMIN) */}
+      <aside className="w-72 shrink-0 border-r border-white/10 bg-[#1B1F3B] flex flex-col">
+        <div className="p-5 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
+            <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
+              Review · Admin Privado
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            title="Cerrar sesión"
+            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3.5 flex-1 overflow-y-auto">
+          <button
+            onClick={() => {
+              setSelectedClientId(null);
+              setSelectedProject(null);
+            }}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition mb-4 cursor-pointer ${
+              selectedClientId === null
+                ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
+                : 'text-zinc-300 hover:bg-white/5'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-[#FF6F57]" /> Todos los proyectos
+            </span>
+          </button>
+
+          <div className="flex items-center justify-between px-3 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              Clientes (solo tú los ves)
+            </span>
+            <button
+              onClick={() => setShowClientModal(true)}
+              className="text-zinc-400 hover:text-amber-400 p-1 rounded hover:bg-white/5 cursor-pointer"
+              title="Nuevo cliente"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            {clients.map((client) => {
+              const active = selectedClientId === client.id;
+              return (
+                <button
+                  key={client.id}
+                  onClick={() => {
+                    setSelectedClientId(client.id);
+                    setSelectedProject(null);
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+                    active
+                      ? 'bg-white/10 text-white font-semibold'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: client.color }}
+                    />
+                    <span className="truncate">{client.name}</span>
+                  </span>
+                  <span className="text-xs text-zinc-500 font-medium">{client.project_count ?? 0}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Storage & Cloud Readiness Footer */}
+        <div className="p-3.5 border-t border-white/10">
+          <button
+            onClick={() => setShowCloudModal(true)}
+            className="w-full text-left rounded-xl bg-[#151822] hover:bg-[#1A1E2B] border border-white/10 p-3.5 transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-200 mb-1">
+              <span className="flex items-center gap-1.5">
+                {storageStatus?.attachments_driver === 'gdrive' ? (
+                  <Cloud className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <HardDrive className="w-4 h-4 text-amber-400" />
+                )}
+                Almacenamiento
+              </span>
+              <span className="text-[11px] px-2 py-0.5 rounded bg-white/10 text-zinc-300">
+                Config
+              </span>
+            </div>
+            <div className="text-xs text-zinc-400">
+              Media: <span className="text-zinc-200">Local PC</span> · Adjuntos:{' '}
+              <span className={storageStatus?.attachments_driver === 'gdrive' ? 'text-emerald-400' : 'text-amber-300'}>
+                {storageStatus?.attachments_driver === 'gdrive' ? 'Google Drive' : 'Local'}
+              </span>
+            </div>
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN AREA */}
+      <main className="flex-1 flex flex-col min-w-0">
+        {!selectedProject ? (
+          /* PROJECTS OVERVIEW */
+          <div className="flex-1 p-8 max-w-6xl w-full mx-auto">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  {activeClient && (
+                    <span
+                      className="w-3.5 h-3.5 rounded-full"
+                      style={{ backgroundColor: activeClient.color }}
+                    />
+                  )}
+                  <h1 className="text-2xl font-bold tracking-tight text-white">
+                    {activeClient ? activeClient.name : 'Todos los proyectos'}
+                  </h1>
+                </div>
+                <p className="text-sm text-zinc-400 mt-1">
+                  {activeClient?.notes ||
+                    'Este panel es exclusivo para el equipo MANGOAMARGO. Cada enlace que compartas abre únicamente el material seleccionado.'}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowProjectModal(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-5 py-2.5 text-sm shadow-lg shadow-[#FF6F57]/20 transition cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4" /> Nuevo Proyecto
+              </button>
+            </div>
+
+            {loading ? (
+              <div className="text-sm text-zinc-500 py-12 text-center">Cargando proyectos...</div>
+            ) : projects.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/15 bg-[#11131B] p-12 text-center">
+                <Folder className="w-11 h-11 text-zinc-600 mx-auto mb-3" />
+                <h3 className="text-base font-semibold text-zinc-200 mb-1">
+                  Sin proyectos todavía {activeClient ? `en ${activeClient.name}` : ''}
+                </h3>
+                <p className="text-sm text-zinc-500 mb-5 max-w-md mx-auto">
+                  Crea un proyecto para subir videos (MP4/MOV), imágenes o PDFs y enviar el enlace de revisión a tu cliente.
+                </p>
+                <button
+                  onClick={() => setShowProjectModal(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold px-5 py-2.5 text-sm transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Crear primer proyecto
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {projects.map((proj) => (
+                  <div
+                    key={proj.id}
+                    onClick={() => loadProjectDetail(proj.id)}
+                    className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/5 text-zinc-300">
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: proj.client_color || '#F59E0B' }}
+                          />
+                          {proj.client_name}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {proj.has_password && (
+                            <span title="Protegido con contraseña NDA" className="text-amber-400 p-1">
+                              <Lock className="w-4 h-4" />
+                            </span>
+                          )}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteProject(proj);
+                            }}
+                            title="Eliminar proyecto"
+                            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <h3 className="text-base font-semibold text-white group-hover:text-amber-300 transition">
+                        {proj.name}
+                      </h3>
+                      {proj.description && (
+                        <p className="text-sm text-zinc-400 mt-1 line-clamp-2">{proj.description}</p>
+                      )}
+                    </div>
+
+                    <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
+                      <span>{proj.asset_count ?? 0} archivo(s)</span>
+                      <span className="flex items-center gap-1 text-amber-300/90 font-medium">
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {proj.open_comments_count ?? 0} abiertos
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* SELECTED PROJECT DETAIL */
+          <div className="flex-1 p-8 max-w-6xl w-full mx-auto">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <div className="flex items-center gap-2 text-sm text-zinc-400 mb-1">
+                  <button
+                    onClick={() => setSelectedProject(null)}
+                    className="hover:text-amber-400 transition cursor-pointer"
+                  >
+                    ← Volver a proyectos
+                  </button>
+                  <span>/</span>
+                  <span className="flex items-center gap-1.5 text-zinc-300">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: selectedProject.client_color || '#F59E0B' }}
+                    />
+                    {selectedProject.client_name}
+                  </span>
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
+                  {selectedProject.name}
+                  {selectedProject.has_password && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      <Lock className="w-3 h-3" /> NDA
+                    </span>
+                  )}
+                </h1>
+                {selectedProject.description && (
+                  <p className="text-sm text-zinc-400 mt-1">{selectedProject.description}</p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => copyLink(`/p/${selectedProject.share_token}`, 'Enlace de carpeta')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-4 py-2.5 text-sm font-medium text-zinc-200 transition cursor-pointer"
+                >
+                  <Link2 className="w-4 h-4 text-amber-400" /> Copiar enlace de proyecto
+                </button>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingAsset}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-4 py-2.5 text-sm shadow-lg shadow-[#FF6F57]/20 transition cursor-pointer disabled:opacity-60"
+                >
+                  {uploadingAsset ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                  {uploadingAsset ? 'Subiendo...' : 'Subir Video / Imagen / PDF'}
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="video/*,image/*,.pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const picked = e.target.files ? Array.from(e.target.files) : [];
+                    e.target.value = '';
+                    if (picked.length > 0) handleUploadFiles(picked);
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* DRAG & DROP ZONE / LIVE UPLOAD PROGRESS CARD */}
+            {uploadingAsset && uploadProgress ? (
+              <div className="mb-6 rounded-2xl border border-[#FF6F57]/50 bg-[#1B1F3B] p-6 shadow-xl shadow-[#FF6F57]/10">
+                <div className="flex items-center justify-between gap-4 mb-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2.5 shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain animate-pulse" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white truncate">
+                        Subiendo {uploadProgress.filename}
+                        {uploadProgress.totalFiles > 1
+                          ? ` (${uploadProgress.fileIndex} de ${uploadProgress.totalFiles})`
+                          : ''}
+                      </div>
+                      <div className="text-xs text-zinc-300 mt-0.5">
+                        {uploadProgress.percent >= 99
+                          ? 'Procesando y preparando reproductor...'
+                          : `${formatBytes(uploadProgress.loaded)} de ${formatBytes(uploadProgress.total)}`}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-[#FFC557] tabular-nums shrink-0">
+                    {uploadProgress.percent}%
+                  </div>
+                </div>
+                <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] transition-all duration-200"
+                    style={{ width: `${Math.max(4, uploadProgress.percent)}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const dropped = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+                  if (dropped.length) handleUploadFiles(dropped);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`mb-6 rounded-2xl border-2 border-dashed p-7 text-center transition cursor-pointer ${
+                  dragOver
+                    ? 'border-[#FF6F57] bg-[#FF6F57]/15'
+                    : 'border-white/15 hover:border-[#FF6F57]/50 bg-[#1B1F3B]/70'
+                }`}
+              >
+                <Upload className="w-7 h-7 text-[#FF6F57] mx-auto mb-2" />
+                <p className="text-base font-medium text-zinc-100">
+                  Arrastra aquí tus videos (MP4/MOV), imágenes (JPG/PNG) o PDFs
+                </p>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Se creará automáticamente la V1 con su enlace privado solo para este cliente
+                </p>
+              </div>
+            )}
+
+            {/* ASSETS LIST */}
+            {assets.length === 0 ? (
+              <div className="text-center py-10 text-sm text-zinc-500">
+                Aún no hay archivos en este proyecto. Sube el primero arriba.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {assets.map((asset) => {
+                  const latest = asset.latest_version;
+                  const versionCount = asset.versions?.length ?? 1;
+                  return (
+                    <div
+                      key={asset.id}
+                      className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/20 p-5 flex flex-wrap items-center justify-between gap-4 transition"
+                    >
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <div className="w-13 h-13 rounded-xl bg-[#0B0D12] border border-white/10 flex items-center justify-center shrink-0">
+                          <MediaIcon type={asset.media_type} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              href={`/r/${asset.share_token}`}
+                              className="text-base font-semibold text-white hover:text-amber-300 transition truncate"
+                            >
+                              {asset.title}
+                            </Link>
+                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                              {latest?.label || 'V1'}
+                              {versionCount > 1 ? ` (${versionCount} vers.)` : ''}
+                            </span>
+                            <StatusBadge status={asset.status} />
+                            {asset.has_password && (
+                              <span
+                                title="Protegido con contraseña"
+                                className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-white/5 text-amber-300"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {!asset.allow_download && (
+                              <span
+                                title="Descarga bloqueada (NDA)"
+                                className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-rose-500/10 text-rose-300"
+                              >
+                                <Shield className="w-3.5 h-3.5" /> Sin descarga
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400 mt-1.5">
+                            <span className="uppercase font-medium">{asset.media_type}</span>
+                            {latest && <span>{formatBytes(latest.file_size)}</span>}
+                            <span className="flex items-center gap-1 text-zinc-300">
+                              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+                              {asset.open_comments_count ?? 0} abiertos / {asset.total_comments_count ?? 0} total
+                            </span>
+                            {asset.status_updated_by && (
+                              <span>
+                                · Estado por <strong className="text-zinc-200">{asset.status_updated_by}</strong>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/r/${asset.share_token}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-4 py-2.5 text-sm transition"
+                        >
+                          <ExternalLink className="w-4 h-4" /> Abrir visor
+                        </Link>
+                        <button
+                          onClick={() => copyLink(`/r/${asset.share_token}`, 'Link para cliente')}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3.5 py-2.5 text-sm text-zinc-200 transition cursor-pointer"
+                        >
+                          <Copy className="w-4 h-4" /> Copiar link
+                        </button>
+                        <button
+                          onClick={() => {
+                            setVersionModalAsset(asset);
+                            setVersionFile(null);
+                            setVersionNotes('');
+                            setVersionProgress(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3.5 py-2.5 text-sm text-zinc-200 transition cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" /> V{(asset.versions?.length ?? 1) + 1}
+                        </button>
+                        <button
+                          onClick={() => {
+                            setSettingsAsset(asset);
+                            setAssetTitleInput(asset.title);
+                            setAssetAllowDl(asset.allow_download);
+                            setAssetPwdInput('');
+                            setAssetRemovePwd(false);
+                          }}
+                          title="Ajustes NDA y seguridad"
+                          className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 transition cursor-pointer"
+                        >
+                          <Settings className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteAsset(asset)}
+                          title="Eliminar archivo"
+                          className="p-2.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 text-zinc-400 hover:text-rose-300 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* MODAL: NEW CLIENT */}
+      {showClientModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateClient}
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Nuevo Cliente</h2>
+              <button type="button" onClick={() => setShowClientModal(false)} className="text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Nombre del cliente</label>
+              <input
+                required
+                value={newClientName}
+                onChange={(e) => setNewClientName(e.target.value)}
+                placeholder="Ej. ESAB de México"
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Color identificador</label>
+              <div className="flex gap-2">
+                {CLIENT_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setNewClientColor(c)}
+                    className={`w-7 h-7 rounded-full cursor-pointer transition ${
+                      newClientColor === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[#151822]' : ''
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Notas (opcional)</label>
+              <input
+                value={newClientNotes}
+                onChange={(e) => setNewClientNotes(e.target.value)}
+                placeholder="Ej. NDA estricto, contacto principal..."
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowClientModal(false)}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+              >
+                Crear Cliente
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: NEW PROJECT */}
+      {showProjectModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateProject}
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Nuevo Proyecto</h2>
+              <button type="button" onClick={() => setShowProjectModal(false)} className="text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Cliente</label>
+              <select
+                value={selectedClientId || clients[0]?.id || ''}
+                onChange={(e) => setSelectedClientId(e.target.value)}
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              >
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Nombre del proyecto</label>
+              <input
+                required
+                value={newProjName}
+                onChange={(e) => setNewProjName(e.target.value)}
+                placeholder="Ej. Video Inducción Seguridad 2026"
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Descripción (opcional)</label>
+              <textarea
+                rows={2}
+                value={newProjDesc}
+                onChange={(e) => setNewProjDesc(e.target.value)}
+                placeholder="Notas de entrega o alcance..."
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4 space-y-3">
+              <div className="text-sm font-medium text-amber-300 flex items-center gap-1.5">
+                <Shield className="w-4 h-4" /> Seguridad NDA (Opcional)
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Contraseña del enlace de carpeta (vacío = acceso abierto)
+                </label>
+                <input
+                  type="text"
+                  value={newProjPwd}
+                  onChange={(e) => setNewProjPwd(e.target.value)}
+                  placeholder="Ej. celestica2026"
+                  className="w-full rounded-lg bg-[#151822] border border-white/10 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <label className="flex items-center justify-between text-sm text-zinc-300 cursor-pointer">
+                <span>Permitir descarga al cliente</span>
+                <input
+                  type="checkbox"
+                  checked={newProjAllowDl}
+                  onChange={(e) => setNewProjAllowDl(e.target.checked)}
+                  className="accent-amber-500 w-4 h-4"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowProjectModal(false)}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+              >
+                Crear Proyecto
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: NEW VERSION (V2, V3...) WITH LIVE PROGRESS */}
+      {versionModalAsset && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUploadNewVersion}
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">
+                Subir V{(versionModalAsset.versions?.length ?? 1) + 1} — {versionModalAsset.title}
+              </h2>
+              <button
+                type="button"
+                disabled={uploadingVersion}
+                onClick={() => setVersionModalAsset(null)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-zinc-400">
+              Se mantendrá el mismo enlace para tu cliente, con historial separado de comentarios por versión.
+            </p>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Archivo nueva versión</label>
+              <input
+                type="file"
+                required
+                disabled={uploadingVersion}
+                accept={
+                  versionModalAsset.media_type === 'video'
+                    ? 'video/*'
+                    : versionModalAsset.media_type === 'pdf'
+                      ? '.pdf'
+                      : 'image/*'
+                }
+                onChange={(e) => setVersionFile(e.target.files?.[0] || null)}
+                className="w-full text-sm text-zinc-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:bg-amber-500 file:text-black file:font-semibold file:cursor-pointer"
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Notas de cambios (opcional)</label>
+              <textarea
+                rows={2}
+                disabled={uploadingVersion}
+                value={versionNotes}
+                onChange={(e) => setVersionNotes(e.target.value)}
+                placeholder="Ej. Se ajustó locución del segundo 18 y se cambió el logo final"
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            {uploadingVersion && versionProgress && (
+              <div className="rounded-xl bg-[#0B0D12] border border-amber-500/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-300 truncate flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                    {versionProgress.percent >= 99 ? 'Procesando versión...' : 'Subiendo archivo...'}
+                  </span>
+                  <span className="font-mono font-bold text-amber-400">{versionProgress.percent}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-200"
+                    style={{ width: `${Math.max(4, versionProgress.percent)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={uploadingVersion}
+                onClick={() => setVersionModalAsset(null)}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingVersion || !versionFile}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {uploadingVersion
+                  ? `Subiendo ${versionProgress?.percent ?? 0}%...`
+                  : `Subir V${(versionModalAsset.versions?.length ?? 1) + 1}`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: ASSET NDA & SETTINGS */}
+      {settingsAsset && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveAssetSettings}
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Shield className="w-5 h-5 text-amber-400" /> Ajustes y Seguridad NDA
+              </h2>
+              <button type="button" onClick={() => setSettingsAsset(null)} className="text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-sm text-zinc-300 mb-1.5">Título del archivo</label>
+              <input
+                required
+                value={assetTitleInput}
+                onChange={(e) => setAssetTitleInput(e.target.value)}
+                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-zinc-200 flex items-center gap-1.5">
+                  {settingsAsset.has_password ? (
+                    <Lock className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Unlock className="w-4 h-4 text-zinc-500" />
+                  )}
+                  Contraseña del enlace
+                </span>
+                <span className="text-xs text-zinc-400">
+                  {settingsAsset.has_password ? 'Activa' : 'Sin contraseña'}
+                </span>
+              </div>
+              <input
+                type="text"
+                value={assetPwdInput}
+                onChange={(e) => {
+                  setAssetPwdInput(e.target.value);
+                  setAssetRemovePwd(false);
+                }}
+                placeholder={
+                  settingsAsset.has_password
+                    ? 'Escribir nueva contraseña para cambiarla'
+                    : 'Asignar contraseña opcional (ej. celestica26)'
+                }
+                className="w-full rounded-lg bg-[#151822] border border-white/10 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+              />
+              {settingsAsset.has_password && (
+                <label className="flex items-center gap-2 text-sm text-rose-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={assetRemovePwd}
+                    onChange={(e) => setAssetRemovePwd(e.target.checked)}
+                    className="accent-rose-500"
+                  />
+                  Quitar contraseña de este enlace
+                </label>
+              )}
+            </div>
+
+            <label className="flex items-center justify-between rounded-xl bg-[#0B0D12] border border-white/10 p-4 text-sm text-zinc-200 cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Download className="w-4 h-4 text-zinc-400" />
+                Permitir al cliente descargar este archivo
+              </span>
+              <input
+                type="checkbox"
+                checked={assetAllowDl}
+                onChange={(e) => setAssetAllowDl(e.target.checked)}
+                className="accent-amber-500 w-4 h-4"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSettingsAsset(null)}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+              >
+                Guardar cambios
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: CLOUD & GOOGLE DRIVE SETUP */}
+      {showCloudModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Cloud className="w-5 h-5 text-amber-400" /> Almacenamiento, Google Drive y Vercel
+              </h2>
+              <button onClick={() => setShowCloudModal(false)} className="text-zinc-400 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm text-zinc-300">
+              <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4">
+                <div className="font-semibold text-white mb-1">1. Modo actual: Local en tu PC</div>
+                <p className="text-zinc-400 text-xs leading-relaxed">
+                  Los videos, imágenes, PDFs y adjuntos se guardan en <code className="text-amber-300">.data/uploads/</code> con streaming instantáneo para probar sin gastar nada.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4">
+                <div className="font-semibold text-white mb-1 flex items-center justify-between">
+                  <span>2. Adjuntos directo a tu Google Drive</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs ${
+                      storageStatus?.gdrive_configured
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-300'
+                    }`}
+                  >
+                    {storageStatus?.gdrive_configured ? 'Conectado' : 'Listo para activar'}
+                  </span>
+                </div>
+                <p className="text-zinc-400 text-xs leading-relaxed">
+                  Cada foto, logo, PDF o video que adjunte un cliente en un comentario puede subirse automáticamente a{' '}
+                  <span className="text-zinc-200">MANGO REVIEW - Adjuntos / Cliente / Proyecto</span> activando{' '}
+                  <code className="text-amber-300">ATTACHMENTS_STORAGE_DRIVER=gdrive</code>.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4">
+                <div className="font-semibold text-white mb-1">3. Privacidad entre clientes</div>
+                <p className="text-zinc-400 text-xs leading-relaxed">
+                  Tus clientes <strong>nunca</strong> tienen acceso a este panel ni ven a otros clientes. Solo pueden abrir el enlace específico (<code className="text-amber-300">/r/...</code> o <code className="text-amber-300">/p/...</code>) que les compartas.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                onClick={() => setShowCloudModal(false)}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl bg-zinc-900 border border-amber-500/40 px-4 py-3 text-sm font-medium text-white shadow-2xl">
+          <Check className="w-4 h-4 text-amber-400" />
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

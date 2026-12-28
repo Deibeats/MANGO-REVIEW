@@ -1,0 +1,880 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  AnnotationShape,
+  Asset,
+  AssetStatus,
+  AssetVersion,
+  Client,
+  CommentAttachment,
+  MediaType,
+  Project,
+  ReviewComment,
+  StorageDriver,
+} from './types';
+import { generateId, generateShareToken, hashPassword } from './auth';
+
+type SqliteStatement = {
+  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
+  get: (...params: unknown[]) => Record<string, unknown> | undefined;
+  all: (...params: unknown[]) => Record<string, unknown>[];
+};
+
+type SqliteDatabase = {
+  exec: (sql: string) => void;
+  prepare: (sql: string) => SqliteStatement;
+};
+
+const DATA_DIR = path.join(process.cwd(), '.data');
+const DB_PATH = path.join(DATA_DIR, 'mango-review.sqlite');
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __mangoSqliteDb: SqliteDatabase | undefined;
+}
+
+function openDatabase(): SqliteDatabase {
+  if (globalThis.__mangoSqliteDb) {
+    return globalThis.__mangoSqliteDb;
+  }
+
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  // Use Node 22 built-in SQLite via process.getBuiltinModule so Next.js bundler never chokes
+  const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+  const sqliteMod = (getBuiltin ? getBuiltin('node:sqlite') : null) as
+    | { DatabaseSync: new (path: string) => SqliteDatabase }
+    | null;
+
+  if (!sqliteMod?.DatabaseSync) {
+    throw new Error('Node.js 22+ built-in node:sqlite is required.');
+  }
+
+  const db = new sqliteMod.DatabaseSync(DB_PATH);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA journal_mode = WAL;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS clients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#F59E0B',
+      notes TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT,
+      share_token TEXT NOT NULL UNIQUE,
+      password_hash TEXT,
+      allow_download INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS assets (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      media_type TEXT NOT NULL,
+      share_token TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'in_review',
+      status_updated_by TEXT,
+      status_updated_at TEXT,
+      password_hash TEXT,
+      allow_download INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS asset_versions (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      version_number INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      original_filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      file_size INTEGER NOT NULL,
+      storage_driver TEXT NOT NULL DEFAULT 'local',
+      storage_key TEXT NOT NULL,
+      duration_seconds REAL,
+      fps REAL NOT NULL DEFAULT 24,
+      notes TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS comments (
+      id TEXT PRIMARY KEY,
+      version_id TEXT NOT NULL REFERENCES asset_versions(id) ON DELETE CASCADE,
+      parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+      pin_number INTEGER,
+      author_name TEXT NOT NULL,
+      author_role TEXT NOT NULL DEFAULT 'reviewer',
+      body TEXT NOT NULL,
+      timestamp_sec REAL,
+      page_number INTEGER,
+      pin_x REAL,
+      pin_y REAL,
+      annotation_json TEXT,
+      resolved INTEGER NOT NULL DEFAULT 0,
+      resolved_by TEXT,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS comment_attachments (
+      id TEXT PRIMARY KEY,
+      comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+      original_filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      file_size INTEGER NOT NULL,
+      storage_driver TEXT NOT NULL DEFAULT 'local',
+      storage_key TEXT NOT NULL,
+      external_url TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id);
+    CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
+    CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id);
+    CREATE INDEX IF NOT EXISTS idx_comments_version ON comments(version_id);
+    CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id);
+  `);
+
+  globalThis.__mangoSqliteDb = db;
+  seedInitialClientsIfEmpty(db);
+  return db;
+}
+
+function seedInitialClientsIfEmpty(db: SqliteDatabase): void {
+  const countRow = db.prepare('SELECT COUNT(*) as cnt FROM clients').get();
+  const count = Number(countRow?.cnt ?? 0);
+  if (count > 0) return;
+
+  const now = new Date().toISOString();
+  const starterClients = [
+    { name: 'Calidra', color: '#F59E0B', notes: 'Videos de capacitación, onboarding y plantas' },
+    { name: 'Zinc Nacional', color: '#3B82F6', notes: 'Comunicación interna, diseño y producción corporativa' },
+    { name: 'Red Ambiental', color: '#10B981', notes: 'Institucionales, animación y dron' },
+    { name: 'Celestica', color: '#8B5CF6', notes: 'NDA estricto — usar contraseña y bloquear descarga' },
+    { name: 'The Home Depot', color: '#F97316', notes: 'Fotografía SKU y Content Lab' },
+  ];
+
+  const insertClient = db.prepare(
+    'INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)'
+  );
+  for (const c of starterClients) {
+    insertClient.run(generateId('cli'), c.name, c.color, c.notes, now);
+  }
+}
+
+export function getDb(): SqliteDatabase {
+  return openDatabase();
+}
+
+function buildMediaUrl(storageDriver: string, storageKey: string): string {
+  if (storageDriver === 'local') {
+    return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+function mapVersion(row: Record<string, unknown>): AssetVersion {
+  const storageDriver = String(row.storage_driver) as StorageDriver;
+  const storageKey = String(row.storage_key);
+  return {
+    id: String(row.id),
+    asset_id: String(row.asset_id),
+    version_number: Number(row.version_number),
+    label: String(row.label),
+    original_filename: String(row.original_filename),
+    mime_type: String(row.mime_type),
+    file_size: Number(row.file_size),
+    storage_driver: storageDriver,
+    storage_key: storageKey,
+    media_url: buildMediaUrl(storageDriver, storageKey),
+    duration_seconds: row.duration_seconds != null ? Number(row.duration_seconds) : null,
+    fps: row.fps != null ? Number(row.fps) : 24,
+    notes: row.notes != null ? String(row.notes) : null,
+    created_at: String(row.created_at),
+    open_comments_count: row.open_comments_count != null ? Number(row.open_comments_count) : undefined,
+    resolved_comments_count:
+      row.resolved_comments_count != null ? Number(row.resolved_comments_count) : undefined,
+  };
+}
+
+function mapAsset(row: Record<string, unknown>): Asset {
+  return {
+    id: String(row.id),
+    project_id: String(row.project_id),
+    project_name: row.project_name != null ? String(row.project_name) : undefined,
+    client_id: row.client_id != null ? String(row.client_id) : undefined,
+    client_name: row.client_name != null ? String(row.client_name) : undefined,
+    client_color: row.client_color != null ? String(row.client_color) : undefined,
+    title: String(row.title),
+    media_type: String(row.media_type) as MediaType,
+    share_token: String(row.share_token),
+    status: String(row.status) as AssetStatus,
+    status_updated_by: row.status_updated_by != null ? String(row.status_updated_by) : null,
+    status_updated_at: row.status_updated_at != null ? String(row.status_updated_at) : null,
+    has_password: Boolean(row.password_hash),
+    allow_download: Boolean(row.allow_download),
+    created_at: String(row.created_at),
+    open_comments_count: row.open_comments_count != null ? Number(row.open_comments_count) : undefined,
+    total_comments_count: row.total_comments_count != null ? Number(row.total_comments_count) : undefined,
+  };
+}
+
+// ==================== CLIENTS ====================
+
+export function listClients(): Client[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id) as project_count
+       FROM clients c
+       ORDER BY c.name COLLATE NOCASE ASC`
+    )
+    .all();
+
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    color: String(r.color),
+    notes: r.notes != null ? String(r.notes) : null,
+    created_at: String(r.created_at),
+    project_count: Number(r.project_count ?? 0),
+  }));
+}
+
+export function createClient(input: { name: string; color?: string; notes?: string }): Client {
+  const db = getDb();
+  const id = generateId('cli');
+  const now = new Date().toISOString();
+  const color = input.color || '#F59E0B';
+  db.prepare('INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    id,
+    input.name.trim(),
+    color,
+    input.notes?.trim() || null,
+    now
+  );
+  return {
+    id,
+    name: input.name.trim(),
+    color,
+    notes: input.notes?.trim() || null,
+    created_at: now,
+    project_count: 0,
+  };
+}
+
+export function deleteClient(id: string): void {
+  getDb().prepare('DELETE FROM clients WHERE id = ?').run(id);
+}
+
+// ==================== PROJECTS ====================
+
+export function listProjects(clientId?: string): Project[] {
+  const db = getDb();
+  const sql = `
+    SELECT p.*, c.name as client_name, c.color as client_color,
+      (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count,
+      (SELECT COUNT(*) FROM comments cm
+         JOIN asset_versions av ON cm.version_id = av.id
+         JOIN assets a ON av.asset_id = a.id
+        WHERE a.project_id = p.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count
+    FROM projects p
+    JOIN clients c ON c.id = p.client_id
+    ${clientId ? 'WHERE p.client_id = ?' : ''}
+    ORDER BY p.created_at DESC
+  `;
+  const rows = clientId ? db.prepare(sql).all(clientId) : db.prepare(sql).all();
+  return rows.map((r) => ({
+    id: String(r.id),
+    client_id: String(r.client_id),
+    client_name: String(r.client_name),
+    client_color: String(r.client_color),
+    name: String(r.name),
+    description: r.description != null ? String(r.description) : null,
+    share_token: String(r.share_token),
+    has_password: Boolean(r.password_hash),
+    allow_download: Boolean(r.allow_download),
+    created_at: String(r.created_at),
+    asset_count: Number(r.asset_count ?? 0),
+    open_comments_count: Number(r.open_comments_count ?? 0),
+  }));
+}
+
+export function getProjectById(id: string): Project | null {
+  const db = getDb();
+  const r = db
+    .prepare(
+      `SELECT p.*, c.name as client_name, c.color as client_color,
+         (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count
+       FROM projects p
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.id = ?`
+    )
+    .get(id);
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    client_id: String(r.client_id),
+    client_name: String(r.client_name),
+    client_color: String(r.client_color),
+    name: String(r.name),
+    description: r.description != null ? String(r.description) : null,
+    share_token: String(r.share_token),
+    has_password: Boolean(r.password_hash),
+    allow_download: Boolean(r.allow_download),
+    created_at: String(r.created_at),
+    asset_count: Number(r.asset_count ?? 0),
+  };
+}
+
+export function getProjectByShareToken(token: string): (Project & { password_hash: string | null }) | null {
+  const db = getDb();
+  const r = db
+    .prepare(
+      `SELECT p.*, c.name as client_name, c.color as client_color
+       FROM projects p
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.share_token = ?`
+    )
+    .get(token);
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    client_id: String(r.client_id),
+    client_name: String(r.client_name),
+    client_color: String(r.client_color),
+    name: String(r.name),
+    description: r.description != null ? String(r.description) : null,
+    share_token: String(r.share_token),
+    has_password: Boolean(r.password_hash),
+    password_hash: r.password_hash != null ? String(r.password_hash) : null,
+    allow_download: Boolean(r.allow_download),
+    created_at: String(r.created_at),
+  };
+}
+
+export function createProject(input: {
+  client_id: string;
+  name: string;
+  description?: string;
+  password?: string;
+  allow_download?: boolean;
+}): Project {
+  const db = getDb();
+  const id = generateId('prj');
+  const shareToken = generateShareToken(input.name);
+  const now = new Date().toISOString();
+  const pwdHash = input.password?.trim() ? hashPassword(input.password.trim()) : null;
+  const allowDl = input.allow_download === false ? 0 : 1;
+
+  db.prepare(
+    `INSERT INTO projects (id, client_id, name, description, share_token, password_hash, allow_download, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, input.client_id, input.name.trim(), input.description?.trim() || null, shareToken, pwdHash, allowDl, now);
+
+  return getProjectById(id)!;
+}
+
+export function updateProjectSettings(
+  id: string,
+  input: { name?: string; description?: string; password?: string | null; allow_download?: boolean }
+): Project | null {
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+  if (!existing) return null;
+
+  const name = input.name !== undefined ? input.name.trim() : String(existing.name);
+  const description = input.description !== undefined ? input.description.trim() || null : existing.description;
+  let passwordHash = existing.password_hash;
+  if (input.password === null || input.password === '') {
+    passwordHash = null;
+  } else if (typeof input.password === 'string') {
+    passwordHash = hashPassword(input.password.trim());
+  }
+  const allowDownload =
+    input.allow_download !== undefined ? (input.allow_download ? 1 : 0) : Number(existing.allow_download);
+
+  db.prepare(
+    'UPDATE projects SET name = ?, description = ?, password_hash = ?, allow_download = ? WHERE id = ?'
+  ).run(name, description, passwordHash, allowDownload, id);
+
+  return getProjectById(id);
+}
+
+export function deleteProject(id: string): void {
+  getDb().prepare('DELETE FROM projects WHERE id = ?').run(id);
+}
+
+// ==================== ASSETS & VERSIONS ====================
+
+export function listAssetsByProject(projectId: string): Asset[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color,
+        (SELECT COUNT(*) FROM comments cm
+           JOIN asset_versions av ON cm.version_id = av.id
+          WHERE av.asset_id = a.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
+        (SELECT COUNT(*) FROM comments cm
+           JOIN asset_versions av ON cm.version_id = av.id
+          WHERE av.asset_id = a.id AND cm.parent_id IS NULL) as total_comments_count
+       FROM assets a
+       JOIN projects p ON p.id = a.project_id
+       JOIN clients c ON c.id = p.client_id
+       WHERE a.project_id = ?
+       ORDER BY a.created_at DESC`
+    )
+    .all(projectId);
+
+  return rows.map((row) => {
+    const asset = mapAsset(row);
+    const versions = listAssetVersions(asset.id);
+    asset.versions = versions;
+    asset.latest_version = versions[versions.length - 1];
+    return asset;
+  });
+}
+
+export function listAssetVersions(assetId: string): AssetVersion[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT av.*,
+        (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
+        (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 1) as resolved_comments_count
+       FROM asset_versions av
+       WHERE av.asset_id = ?
+       ORDER BY av.version_number ASC`
+    )
+    .all(assetId);
+  return rows.map(mapVersion);
+}
+
+export function getAssetWithVersions(
+  lookup: { id?: string; shareToken?: string }
+): (Asset & { password_hash: string | null }) | null {
+  const db = getDb();
+  const where = lookup.id ? 'a.id = ?' : 'a.share_token = ?';
+  const param = lookup.id ?? lookup.shareToken;
+  const row = db
+    .prepare(
+      `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color
+       FROM assets a
+       JOIN projects p ON p.id = a.project_id
+       JOIN clients c ON c.id = p.client_id
+       WHERE ${where}`
+    )
+    .get(param);
+  if (!row) return null;
+
+  const asset = mapAsset(row);
+  const versions = listAssetVersions(asset.id);
+  asset.versions = versions;
+  asset.latest_version = versions[versions.length - 1];
+  return {
+    ...asset,
+    password_hash: row.password_hash != null ? String(row.password_hash) : null,
+  };
+}
+
+export function createAssetWithInitialVersion(input: {
+  project_id: string;
+  title: string;
+  media_type: MediaType;
+  original_filename: string;
+  mime_type: string;
+  file_size: number;
+  storage_driver: StorageDriver;
+  storage_key: string;
+  fps?: number;
+  notes?: string;
+  password?: string;
+  allow_download?: boolean;
+}): Asset {
+  const db = getDb();
+  const assetId = generateId('ast');
+  const versionId = generateId('ver');
+  const shareToken = generateShareToken(input.title);
+  const now = new Date().toISOString();
+
+  // Inherit allow_download from project if not explicitly specified
+  const project = db.prepare('SELECT allow_download, password_hash FROM projects WHERE id = ?').get(input.project_id);
+  const allowDl =
+    input.allow_download !== undefined
+      ? input.allow_download
+        ? 1
+        : 0
+      : project
+        ? Number(project.allow_download)
+        : 1;
+  const pwdHash = input.password?.trim() ? hashPassword(input.password.trim()) : null;
+
+  db.prepare(
+    `INSERT INTO assets (id, project_id, title, media_type, share_token, status, password_hash, allow_download, created_at)
+     VALUES (?, ?, ?, ?, ?, 'in_review', ?, ?, ?)`
+  ).run(assetId, input.project_id, input.title.trim(), input.media_type, shareToken, pwdHash, allowDl, now);
+
+  db.prepare(
+    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, fps, notes, created_at)
+     VALUES (?, ?, 1, 'V1', ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    versionId,
+    assetId,
+    input.original_filename,
+    input.mime_type,
+    input.file_size,
+    input.storage_driver,
+    input.storage_key,
+    input.fps ?? 24,
+    input.notes?.trim() || null,
+    now
+  );
+
+  return getAssetWithVersions({ id: assetId })!;
+}
+
+export function addAssetVersion(input: {
+  asset_id: string;
+  original_filename: string;
+  mime_type: string;
+  file_size: number;
+  storage_driver: StorageDriver;
+  storage_key: string;
+  fps?: number;
+  notes?: string;
+}): AssetVersion {
+  const db = getDb();
+  const maxRow = db
+    .prepare('SELECT MAX(version_number) as max_v FROM asset_versions WHERE asset_id = ?')
+    .get(input.asset_id);
+  const nextNum = Number(maxRow?.max_v ?? 0) + 1;
+  const versionId = generateId('ver');
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, fps, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    versionId,
+    input.asset_id,
+    nextNum,
+    `V${nextNum}`,
+    input.original_filename,
+    input.mime_type,
+    input.file_size,
+    input.storage_driver,
+    input.storage_key,
+    input.fps ?? 24,
+    input.notes?.trim() || null,
+    now
+  );
+
+  // Reset asset status to in_review when a new version is uploaded
+  db.prepare(
+    `UPDATE assets SET status = 'in_review', status_updated_by = NULL, status_updated_at = ? WHERE id = ?`
+  ).run(now, input.asset_id);
+
+  const row = db.prepare('SELECT * FROM asset_versions WHERE id = ?').get(versionId)!;
+  return mapVersion(row);
+}
+
+export function updateAssetStatus(assetId: string, status: AssetStatus, updatedBy: string): Asset | null {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    'UPDATE assets SET status = ?, status_updated_by = ?, status_updated_at = ? WHERE id = ?'
+  ).run(status, updatedBy.trim(), now, assetId);
+  return getAssetWithVersions({ id: assetId });
+}
+
+export function updateAssetSettings(
+  assetId: string,
+  input: { title?: string; password?: string | null; allow_download?: boolean }
+): Asset | null {
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM assets WHERE id = ?').get(assetId);
+  if (!existing) return null;
+
+  const title = input.title !== undefined ? input.title.trim() : String(existing.title);
+  let passwordHash = existing.password_hash;
+  if (input.password === null || input.password === '') {
+    passwordHash = null;
+  } else if (typeof input.password === 'string') {
+    passwordHash = hashPassword(input.password.trim());
+  }
+  const allowDownload =
+    input.allow_download !== undefined ? (input.allow_download ? 1 : 0) : Number(existing.allow_download);
+
+  db.prepare('UPDATE assets SET title = ?, password_hash = ?, allow_download = ? WHERE id = ?').run(
+    title,
+    passwordHash,
+    allowDownload,
+    assetId
+  );
+
+  return getAssetWithVersions({ id: assetId });
+}
+
+export function deleteAsset(assetId: string): void {
+  getDb().prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+}
+
+export function getVersionById(versionId: string): AssetVersion | null {
+  const row = getDb().prepare('SELECT * FROM asset_versions WHERE id = ?').get(versionId);
+  return row ? mapVersion(row) : null;
+}
+
+export function updateVersionMetadata(
+  versionId: string,
+  fps?: number | null,
+  durationSeconds?: number | null
+): void {
+  const db = getDb();
+  const existing = db.prepare('SELECT fps, duration_seconds FROM asset_versions WHERE id = ?').get(versionId);
+  if (!existing) return;
+  const nextFps = fps && Number.isFinite(fps) && fps > 0 ? fps : Number(existing.fps || 24);
+  const nextDur =
+    durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0
+      ? durationSeconds
+      : existing.duration_seconds;
+  db.prepare('UPDATE asset_versions SET fps = ?, duration_seconds = ? WHERE id = ?').run(
+    nextFps,
+    nextDur,
+    versionId
+  );
+}
+
+// ==================== COMMENTS & ATTACHMENTS ====================
+
+export function listCommentsByVersion(versionId: string): ReviewComment[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT * FROM comments
+       WHERE version_id = ?
+       ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`
+    )
+    .all(versionId);
+
+  const commentIds = rows.map((r) => String(r.id));
+  const attachmentsMap = new Map<string, CommentAttachment[]>();
+
+  if (commentIds.length > 0) {
+    const placeholders = commentIds.map(() => '?').join(',');
+    const attRows = db
+      .prepare(`SELECT * FROM comment_attachments WHERE comment_id IN (${placeholders}) ORDER BY created_at ASC`)
+      .all(...commentIds);
+    for (const a of attRows) {
+      const cid = String(a.comment_id);
+      const list = attachmentsMap.get(cid) ?? [];
+      const driver = String(a.storage_driver) as StorageDriver;
+      const key = String(a.storage_key);
+      list.push({
+        id: String(a.id),
+        comment_id: cid,
+        original_filename: String(a.original_filename),
+        mime_type: String(a.mime_type),
+        file_size: Number(a.file_size),
+        storage_driver: driver,
+        storage_key: key,
+        external_url: a.external_url != null ? String(a.external_url) : null,
+        url: driver === 'gdrive' && a.external_url ? `/api/attachments/${String(a.id)}` : buildMediaUrl(driver, key),
+        created_at: String(a.created_at),
+      });
+      attachmentsMap.set(cid, list);
+    }
+  }
+
+  const mapped: ReviewComment[] = rows.map((r) => {
+    let annotations: AnnotationShape[] = [];
+    if (r.annotation_json) {
+      try {
+        annotations = JSON.parse(String(r.annotation_json));
+      } catch {
+        annotations = [];
+      }
+    }
+    return {
+      id: String(r.id),
+      version_id: String(r.version_id),
+      parent_id: r.parent_id != null ? String(r.parent_id) : null,
+      pin_number: r.pin_number != null ? Number(r.pin_number) : null,
+      author_name: String(r.author_name),
+      author_role: (String(r.author_role) === 'studio' ? 'studio' : 'reviewer') as 'reviewer' | 'studio',
+      body: String(r.body),
+      timestamp_sec: r.timestamp_sec != null ? Number(r.timestamp_sec) : null,
+      page_number: r.page_number != null ? Number(r.page_number) : null,
+      pin_x: r.pin_x != null ? Number(r.pin_x) : null,
+      pin_y: r.pin_y != null ? Number(r.pin_y) : null,
+      annotations,
+      resolved: Boolean(r.resolved),
+      resolved_by: r.resolved_by != null ? String(r.resolved_by) : null,
+      resolved_at: r.resolved_at != null ? String(r.resolved_at) : null,
+      created_at: String(r.created_at),
+      attachments: attachmentsMap.get(String(r.id)) ?? [],
+      replies: [],
+    };
+  });
+
+  const byId = new Map<string, ReviewComment>();
+  const roots: ReviewComment[] = [];
+
+  for (const c of mapped) {
+    byId.set(c.id, c);
+  }
+  for (const c of mapped) {
+    if (c.parent_id && byId.has(c.parent_id)) {
+      byId.get(c.parent_id)!.replies!.push(c);
+    } else if (!c.parent_id) {
+      roots.push(c);
+    }
+  }
+
+  // Sort replies chronologically
+  for (const root of roots) {
+    root.replies?.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+
+  return roots;
+}
+
+export function createComment(input: {
+  version_id: string;
+  parent_id?: string | null;
+  author_name: string;
+  author_role?: 'reviewer' | 'studio';
+  body: string;
+  timestamp_sec?: number | null;
+  page_number?: number | null;
+  pin_x?: number | null;
+  pin_y?: number | null;
+  annotations?: AnnotationShape[];
+  attachments?: Array<{
+    original_filename: string;
+    mime_type: string;
+    file_size: number;
+    storage_driver: StorageDriver;
+    storage_key: string;
+    external_url?: string | null;
+  }>;
+}): ReviewComment {
+  const db = getDb();
+  const id = generateId('cmt');
+  const now = new Date().toISOString();
+
+  let pinNumber: number | null = null;
+  if (!input.parent_id) {
+    const maxPin = db
+      .prepare('SELECT MAX(pin_number) as max_pin FROM comments WHERE version_id = ? AND parent_id IS NULL')
+      .get(input.version_id);
+    pinNumber = Number(maxPin?.max_pin ?? 0) + 1;
+  }
+
+  const annotationJson =
+    input.annotations && input.annotations.length > 0 ? JSON.stringify(input.annotations) : null;
+
+  db.prepare(
+    `INSERT INTO comments
+      (id, version_id, parent_id, pin_number, author_name, author_role, body, timestamp_sec, page_number, pin_x, pin_y, annotation_json, resolved, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(
+    id,
+    input.version_id,
+    input.parent_id || null,
+    pinNumber,
+    input.author_name.trim(),
+    input.author_role || 'reviewer',
+    input.body.trim(),
+    input.timestamp_sec ?? null,
+    input.page_number ?? null,
+    input.pin_x ?? null,
+    input.pin_y ?? null,
+    annotationJson,
+    now
+  );
+
+  if (input.attachments && input.attachments.length > 0) {
+    const insertAtt = db.prepare(
+      `INSERT INTO comment_attachments
+        (id, comment_id, original_filename, mime_type, file_size, storage_driver, storage_key, external_url, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const att of input.attachments) {
+      insertAtt.run(
+        generateId('att'),
+        id,
+        att.original_filename,
+        att.mime_type,
+        att.file_size,
+        att.storage_driver,
+        att.storage_key,
+        att.external_url || null,
+        now
+      );
+    }
+  }
+
+  const all = listCommentsByVersion(input.version_id);
+  const findComment = (list: ReviewComment[]): ReviewComment | undefined => {
+    for (const c of list) {
+      if (c.id === id) return c;
+      if (c.replies) {
+        const found = findComment(c.replies);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  return findComment(all)!;
+}
+
+export function toggleCommentResolved(
+  commentId: string,
+  resolved: boolean,
+  resolvedBy: string
+): { id: string; resolved: boolean; resolved_by: string | null; resolved_at: string | null } | null {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM comments WHERE id = ?').get(commentId);
+  if (!existing) return null;
+
+  const now = resolved ? new Date().toISOString() : null;
+  const by = resolved ? resolvedBy.trim() : null;
+  db.prepare('UPDATE comments SET resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ?').run(
+    resolved ? 1 : 0,
+    by,
+    now,
+    commentId
+  );
+
+  return { id: commentId, resolved, resolved_by: by, resolved_at: now };
+}
+
+export function deleteComment(commentId: string): void {
+  getDb().prepare('DELETE FROM comments WHERE id = ?').run(commentId);
+}
+
+export function getAttachmentById(attachmentId: string): CommentAttachment | null {
+  const row = getDb().prepare('SELECT * FROM comment_attachments WHERE id = ?').get(attachmentId);
+  if (!row) return null;
+  const driver = String(row.storage_driver) as StorageDriver;
+  const key = String(row.storage_key);
+  return {
+    id: String(row.id),
+    comment_id: String(row.comment_id),
+    original_filename: String(row.original_filename),
+    mime_type: String(row.mime_type),
+    file_size: Number(row.file_size),
+    storage_driver: driver,
+    storage_key: key,
+    external_url: row.external_url != null ? String(row.external_url) : null,
+    url: buildMediaUrl(driver, key),
+    created_at: String(row.created_at),
+  };
+}

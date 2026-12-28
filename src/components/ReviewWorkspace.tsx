@@ -1,0 +1,2089 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Clock,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileDown,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Info,
+  Layers,
+  Loader2,
+  MapPin,
+  MessageSquare,
+  MousePointerClick,
+  Paperclip,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Repeat,
+  Reply,
+  RotateCcw,
+  Search,
+  Send,
+  Shield,
+  SkipBack,
+  SkipForward,
+  Square,
+  Trash2,
+  Undo2,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import AnnotationOverlay, { type InteractionMode } from './AnnotationOverlay';
+import PdfPageCanvas from './PdfPageCanvas';
+import { formatTimecode } from '@/lib/premiere-export';
+import type { MediaTechInfo } from '@/lib/media-info';
+import { uploadFormDataWithProgress, type UploadProgressInfo } from '@/lib/upload-client';
+import type {
+  AnnotationPoint,
+  AnnotationShape,
+  Asset,
+  AssetStatus,
+  AssetVersion,
+  CommentAttachment,
+  ReviewComment,
+} from '@/lib/types';
+
+const DRAW_COLORS = [
+  { name: 'Coral Mango', value: '#FF6F57' },
+  { name: 'Amarillo Mango', value: '#FFC557' },
+  { name: 'Cyan', value: '#06B6D4' },
+  { name: 'Verde', value: '#22C55E' },
+  { name: 'Blanco', value: '#FFFFFF' },
+];
+
+const SPEEDS = [0.5, 1, 1.5, 2];
+
+function formatBitrate(bps: number | null | undefined): string {
+  if (!bps || bps <= 0) return '—';
+  if (bps >= 1_000_000) return `${(bps / 1_000_000).toFixed(2)} Mbps`;
+  return `${Math.round(bps / 1000)} kbps`;
+}
+
+function formatAudioChannels(ch: number | null | undefined): string {
+  if (!ch) return '';
+  if (ch === 1) return 'Mono';
+  if (ch === 2) return 'Estéreo';
+  if (ch === 6) return '5.1';
+  return `${ch} canales`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+}
+
+function isPdfAttachment(att: CommentAttachment): boolean {
+  return (
+    att.mime_type === 'application/pdf' ||
+    att.original_filename.toLowerCase().endsWith('.pdf')
+  );
+}
+
+export default function ReviewWorkspace({
+  initialAsset,
+  isStudio,
+  shareToken,
+}: {
+  initialAsset: Asset;
+  isStudio: boolean;
+  shareToken: string;
+}) {
+  const [asset, setAsset] = useState<Asset>(initialAsset);
+  const versions = asset.versions || [];
+  const [selectedVersionId, setSelectedVersionId] = useState<string>(
+    versions[versions.length - 1]?.id || ''
+  );
+  const currentVersion: AssetVersion | undefined = useMemo(
+    () => versions.find((v) => v.id === selectedVersionId) || versions[versions.length - 1],
+    [versions, selectedVersionId]
+  );
+
+  // Admin preview mode: lets David see EXACTLY what his client sees (no Studio link, no Premiere, no delete)
+  const [clientPreviewMode, setClientPreviewMode] = useState(false);
+  const effectiveStudio = isStudio && !clientPreviewMode;
+
+  // Reviewer identity (no account required — stored in localStorage)
+  const [reviewerName, setReviewerName] = useState<string>('');
+  const [showNameModal, setShowNameModal] = useState(false);
+  const [nameInput, setNameInput] = useState('');
+  const pendingActionRef = useRef<((name: string) => void) | null>(null);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem('mango_reviewer_name');
+    if (stored) {
+      setReviewerName(stored);
+    } else if (isStudio) {
+      setReviewerName('David (MANGOAMARGO)');
+    }
+  }, [isStudio]);
+
+  const ensureReviewerName = useCallback(
+    (action: (name: string) => void) => {
+      if (reviewerName.trim()) {
+        action(reviewerName.trim());
+      } else {
+        pendingActionRef.current = action;
+        setNameInput('');
+        setShowNameModal(true);
+      }
+    },
+    [reviewerName]
+  );
+
+  const handleSaveName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = nameInput.trim();
+    if (!clean) return;
+    setReviewerName(clean);
+    window.localStorage.setItem('mango_reviewer_name', clean);
+    setShowNameModal(false);
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (pending) pending(clean);
+  };
+
+  // Comments state
+  const [comments, setComments] = useState<ReviewComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [filterTab, setFilterTab] = useState<'open' | 'resolved' | 'all'>('open');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+
+  // Media player state (Video)
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [fps, setFps] = useState<number>(currentVersion?.fps || 24);
+  const [techInfo, setTechInfo] = useState<MediaTechInfo | null>(null);
+  const [videoDimensions, setVideoDimensions] = useState<{ w: number; h: number } | null>(null);
+  const [showInfoModal, setShowInfoModal] = useState(false);
+
+  // Image & PDF state
+  const [zoom, setZoom] = useState(1);
+  const [pdfPage, setPdfPage] = useState(1);
+  const [pdfTotalPages, setPdfTotalPages] = useState(1);
+
+  // Annotation / Draft state
+  const [drawMode, setDrawMode] = useState<InteractionMode>('pin');
+  const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0].value);
+  const [draftPin, setDraftPin] = useState<AnnotationPoint | null>(null);
+  const [draftShapes, setDraftShapes] = useState<AnnotationShape[]>([]);
+  const [includeTimestamp, setIncludeTimestamp] = useState(true);
+  const [draftText, setDraftText] = useState('');
+  const [draftFiles, setDraftFiles] = useState<File[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Replies state
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+
+  // Menus & Modals
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [exportIncludeResolved, setExportIncludeResolved] = useState(false);
+  const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const [lightboxAtt, setLightboxAtt] = useState<CommentAttachment | null>(null);
+
+  // Studio quick version upload inside viewer
+  const [showUploadVersion, setShowUploadVersion] = useState(false);
+  const [newVersionFile, setNewVersionFile] = useState<File | null>(null);
+  const [newVersionNotes, setNewVersionNotes] = useState('');
+  const [uploadingVer, setUploadingVer] = useState(false);
+  const [versionProgress, setVersionProgress] = useState<UploadProgressInfo | null>(null);
+
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
+
+  const loadComments = useCallback(async (versionId: string) => {
+    if (!versionId) return;
+    setLoadingComments(true);
+    try {
+      const res = await fetch(`/api/versions/${encodeURIComponent(versionId)}/comments`);
+      if (res.ok) {
+        const data = await res.json();
+        setComments(data.comments || []);
+      }
+    } finally {
+      setLoadingComments(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (currentVersion?.id) {
+      loadComments(currentVersion.id);
+      setActiveCommentId(null);
+      setDraftPin(null);
+      setDraftShapes([]);
+      setCurrentTime(0);
+      setPdfPage(1);
+      setFps(currentVersion.fps || 24);
+      setTechInfo(null);
+      setVideoDimensions(null);
+
+      // Auto-detect real file FPS, resolution, bitrate, and codecs from server metadata parser
+      let cancelled = false;
+      fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/info`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { info?: MediaTechInfo } | null) => {
+          if (cancelled || !data?.info) return;
+          setTechInfo(data.info);
+          if (data.info.fps && data.info.fps > 0) {
+            setFps(data.info.fps);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [currentVersion?.id, currentVersion?.fps, loadComments]);
+
+  // Frame counter calculations (fixed to video's real FPS)
+  const fpsInt = Math.max(1, Math.round(fps));
+  const totalFrameNumber = Math.max(0, Math.round(currentTime * fps));
+  const frameInSecond = totalFrameNumber % fpsInt;
+  const displayFpsLabel = techInfo?.fpsExact || `${Number.isInteger(fps) ? fps : fps.toFixed(2)} fps`;
+
+  // Clear active comment cleanly whenever playhead moves away from its marked frame
+  const clearActiveSelection = useCallback(() => {
+    setActiveCommentId(null);
+  }, []);
+
+  const seekTo = useCallback(
+    (sec: number, keepActiveComment = false) => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      vid.pause();
+      if (!keepActiveComment) {
+        setActiveCommentId(null);
+      }
+      const clamped = Math.max(0, Math.min(vid.duration || sec, sec));
+      vid.currentTime = clamped;
+      setCurrentTime(clamped);
+    },
+    []
+  );
+
+  const togglePlay = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      setActiveCommentId(null);
+      vid.play();
+    } else {
+      vid.pause();
+    }
+  }, []);
+
+  const stepFrame = useCallback(
+    (delta: number) => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      vid.pause();
+      setActiveCommentId(null);
+      const next = Math.max(0, Math.min(vid.duration || 0, vid.currentTime + delta / fps));
+      vid.currentTime = next;
+      setCurrentTime(next);
+    },
+    [fps]
+  );
+
+  // Video keyboard shortcuts
+  useEffect(() => {
+    if (asset.media_type !== 'video') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const vid = videoRef.current;
+      if (!vid) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        stepFrame(1);
+      } else if (e.key.toLowerCase() === 'j') {
+        seekTo(vid.currentTime - 5);
+      } else if (e.key.toLowerCase() === 'l') {
+        seekTo(vid.currentTime + 5);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [asset.media_type, togglePlay, stepFrame, seekTo]);
+
+  const handleInteractionStart = () => {
+    if (asset.media_type === 'video' && videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+    setActiveCommentId(null);
+  };
+
+  const handleSetDraftPin = (pt: AnnotationPoint) => {
+    setDraftPin(pt);
+    setTimeout(() => composerRef.current?.focus(), 40);
+  };
+
+  const handleSelectComment = (comment: ReviewComment) => {
+    setActiveCommentId(comment.id);
+    if (asset.media_type === 'video' && comment.timestamp_sec != null) {
+      seekTo(comment.timestamp_sec, true);
+    } else if (asset.media_type === 'pdf' && comment.page_number != null) {
+      setPdfPage(comment.page_number);
+    }
+    if (comment.resolved && filterTab === 'open') {
+      setFilterTab('resolved');
+    } else if (!comment.resolved && filterTab === 'resolved') {
+      setFilterTab('open');
+    }
+  };
+
+  // Frame-exact overlay visibility:
+  // - If a specific comment is actively selected: show ONLY that comment (its pin # and its drawings).
+  // - Otherwise (playing/scrubbing): show ONLY comments parked on this exact frame (±0.15s) or PDF page.
+  const overlayComments = useMemo(() => {
+    const pool = filterTab === 'open' ? comments.filter((c) => !c.resolved) : comments;
+
+    if (activeCommentId) {
+      const selected = comments.find((c) => c.id === activeCommentId);
+      if (!selected) return [];
+      if (
+        asset.media_type === 'video' &&
+        selected.timestamp_sec != null &&
+        Math.abs(selected.timestamp_sec - currentTime) > 0.25
+      ) {
+        return [];
+      }
+      if (asset.media_type === 'pdf' && selected.page_number != null && selected.page_number !== pdfPage) {
+        return [];
+      }
+      return [selected];
+    }
+
+    if (asset.media_type === 'video') {
+      // Only show pins/lines on the exact frame where they were created (±0.15s)
+      return pool.filter((c) => {
+        if (c.timestamp_sec == null) return false;
+        return Math.abs(c.timestamp_sec - currentTime) <= 0.15;
+      });
+    }
+    if (asset.media_type === 'pdf') {
+      return pool.filter((c) => c.page_number === pdfPage);
+    }
+    return pool;
+  }, [comments, filterTab, asset.media_type, activeCommentId, currentTime, pdfPage]);
+
+  const openCount = useMemo(() => comments.filter((c) => !c.resolved).length, [comments]);
+  const resolvedCount = useMemo(() => comments.filter((c) => c.resolved).length, [comments]);
+
+  const filteredComments = useMemo(() => {
+    let list = comments;
+    if (filterTab === 'open') list = list.filter((c) => !c.resolved);
+    if (filterTab === 'resolved') list = list.filter((c) => c.resolved);
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (c) =>
+          c.body.toLowerCase().includes(q) ||
+          c.author_name.toLowerCase().includes(q) ||
+          c.replies?.some((r) => r.body.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [comments, filterTab, searchQuery]);
+
+  const submitCommentWithAuthor = async (author: string) => {
+    if (!currentVersion) return;
+    if (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0) return;
+
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append('author_name', author);
+      fd.append('body', draftText.trim());
+      if (asset.media_type === 'video' && includeTimestamp) {
+        fd.append('timestamp_sec', String(Number(currentTime.toFixed(2))));
+      }
+      if (asset.media_type === 'pdf') {
+        fd.append('page_number', String(pdfPage));
+      }
+      if (draftPin) {
+        fd.append('pin_x', String(Number(draftPin.x.toFixed(4))));
+        fd.append('pin_y', String(Number(draftPin.y.toFixed(4))));
+      }
+      if (draftShapes.length > 0) {
+        fd.append('annotations', JSON.stringify(draftShapes));
+      }
+      for (const f of draftFiles) {
+        fd.append('attachments', f);
+      }
+
+      const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/comments`, {
+        method: 'POST',
+        body: fd,
+      });
+
+      if (res.ok) {
+        const { comment } = await res.json();
+        setDraftText('');
+        setDraftPin(null);
+        setDraftShapes([]);
+        setDraftFiles([]);
+        setDrawMode('pin');
+        await loadComments(currentVersion.id);
+        setActiveCommentId(comment.id);
+        if (filterTab === 'resolved') setFilterTab('open');
+        showToast('Comentario guardado');
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showToast(d.error || 'Error guardando comentario');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitComment = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0) return;
+    ensureReviewerName((author) => {
+      submitCommentWithAuthor(author);
+    });
+  };
+
+  const handleReplySubmit = (parentId: string) => {
+    if (!replyText.trim() || !currentVersion) return;
+    ensureReviewerName(async (author) => {
+      const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parent_id: parentId,
+          author_name: author,
+          body: replyText.trim(),
+        }),
+      });
+      if (res.ok) {
+        setReplyText('');
+        setReplyingToId(null);
+        await loadComments(currentVersion.id);
+      }
+    });
+  };
+
+  const handleToggleResolved = async (comment: ReviewComment) => {
+    const actor = reviewerName.trim() || (isStudio ? 'MANGOAMARGO' : 'Editor');
+    const nextVal = !comment.resolved;
+    const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved: nextVal, resolved_by: actor }),
+    });
+    if (res.ok && currentVersion) {
+      await loadComments(currentVersion.id);
+      showToast(nextVal ? 'Comentario marcado como resuelto' : 'Comentario reabierto');
+    }
+  };
+
+  const handleDeleteComment = async (comment: ReviewComment) => {
+    if (!confirm('¿Eliminar este comentario permanentemente?')) return;
+    const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
+    if (res.ok && currentVersion) {
+      if (activeCommentId === comment.id) setActiveCommentId(null);
+      await loadComments(currentVersion.id);
+      showToast('Comentario eliminado');
+    }
+  };
+
+  const handleStatusChange = (status: AssetStatus) => {
+    setShowStatusMenu(false);
+    ensureReviewerName(async (author) => {
+      const res = await fetch(`/api/review/${encodeURIComponent(shareToken)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, author_name: author }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.asset) setAsset(data.asset);
+        const label =
+          status === 'approved'
+            ? 'Aprobado'
+            : status === 'changes_requested'
+              ? 'Requiere cambios'
+              : 'En revisión';
+        showToast(`Estado actualizado: ${label}`);
+      }
+    });
+  };
+
+  const handleQuickUploadVersion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newVersionFile) return;
+    setUploadingVer(true);
+    setVersionProgress({
+      percent: 0,
+      loaded: 0,
+      total: newVersionFile.size,
+      filename: newVersionFile.name,
+    });
+    try {
+      const fd = new FormData();
+      fd.append('file', newVersionFile);
+      fd.append('notes', newVersionNotes);
+      const res = await uploadFormDataWithProgress<{ version?: AssetVersion; error?: string }>(
+        `/api/assets/${encodeURIComponent(asset.id)}/versions`,
+        fd,
+        newVersionFile.name,
+        setVersionProgress
+      );
+      if (res.ok && res.data.version) {
+        const refreshed = await fetch(`/api/review/${encodeURIComponent(shareToken)}`).then((r) => r.json());
+        if (refreshed.asset) {
+          setAsset(refreshed.asset);
+          setSelectedVersionId(res.data.version.id);
+        }
+        setShowUploadVersion(false);
+        setNewVersionFile(null);
+        setNewVersionNotes('');
+        showToast(`Subida ${res.data.version.label} correctamente`);
+      }
+    } finally {
+      setUploadingVer(false);
+      setVersionProgress(null);
+    }
+  };
+
+  const copyShareUrl = async () => {
+    await navigator.clipboard.writeText(window.location.href);
+    showToast('Enlace copiado (tu cliente solo verá este archivo)');
+  };
+
+  const statusMeta =
+    asset.status === 'approved'
+      ? {
+          label: 'Aprobado',
+          cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25',
+          icon: <CheckCircle2 className="w-4 h-4" />,
+        }
+      : asset.status === 'changes_requested'
+        ? {
+            label: 'Requiere cambios',
+            cls: 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25',
+            icon: <AlertCircle className="w-4 h-4" />,
+          }
+        : {
+            label: 'En revisión',
+            cls: 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25',
+            icon: <Clock className="w-4 h-4" />,
+          };
+
+  return (
+    <div className="h-screen flex flex-col bg-[#0E1022] text-white overflow-hidden">
+      {/* CLIENT PREVIEW BANNER (only when David toggles preview) */}
+      {isStudio && clientPreviewMode && (
+        <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm text-white">
+          <span className="flex items-center gap-2">
+            <Eye className="w-4 h-4 text-[#FFC557] shrink-0" />
+            <span>
+              <strong>Vista de Cliente activa:</strong> así exactamente lo ve tu cliente (sin acceso a otros clientes ni al Studio).
+            </span>
+          </span>
+          <button
+            onClick={() => setClientPreviewMode(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FF6F57] text-white font-semibold text-xs hover:bg-[#ff826d] cursor-pointer shrink-0"
+          >
+            <EyeOff className="w-3.5 h-3.5" /> Volver a modo Studio
+          </button>
+        </div>
+      )}
+
+      {/* TOP BAR */}
+      <header className="h-16 shrink-0 border-b border-white/10 bg-[#1B1F3B] px-4 sm:px-5 flex items-center justify-between gap-3 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          {effectiveStudio ? (
+            <Link
+              href="/studio"
+              className="flex items-center gap-2 text-sm font-medium text-zinc-200 hover:text-[#FFC557] px-3 py-2 rounded-xl bg-[#2A2F56] hover:bg-[#353b6b] transition shrink-0"
+              title="Volver al Panel Studio"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#FF6F57]" /> Studio
+            </Link>
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2 shrink-0 shadow">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain" />
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-zinc-300 truncate">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: asset.client_color || '#FF6F57' }}
+              />
+              <span className="truncate font-medium text-[#FFC557]">{asset.client_name}</span>
+              <span className="text-zinc-500">/</span>
+              <span className="truncate text-zinc-300">{asset.project_name}</span>
+            </div>
+            <h1 className="text-base font-bold text-white truncate">{asset.title}</h1>
+          </div>
+        </div>
+
+        {/* CENTER/RIGHT CONTROLS */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Version switcher */}
+          <div className="flex items-center bg-[#111428] border border-white/10 rounded-xl p-1">
+            {versions.map((v) => (
+              <button
+                key={v.id}
+                onClick={() => setSelectedVersionId(v.id)}
+                title={v.notes || v.original_filename}
+                className={`px-3 py-1 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                  currentVersion?.id === v.id
+                    ? 'bg-[#FF6F57] text-white shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+            {effectiveStudio && (
+              <button
+                onClick={() => {
+                  setShowUploadVersion(true);
+                  setVersionProgress(null);
+                }}
+                title="Subir nueva versión"
+                className="px-2.5 py-1 text-sm text-zinc-400 hover:text-[#FFC557] transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Client Approval Status Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setShowStatusMenu((s) => !s)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-sm font-semibold transition cursor-pointer ${statusMeta.cls}`}
+            >
+              {statusMeta.icon}
+              <span>{statusMeta.label}</span>
+            </button>
+
+            {showStatusMenu && (
+              <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#151822] border border-white/15 shadow-2xl p-2 z-40">
+                <div className="px-3 py-1.5 text-xs uppercase tracking-wider text-zinc-500 font-semibold">
+                  Cambiar estado
+                </div>
+                <button
+                  onClick={() => handleStatusChange('approved')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-emerald-300 hover:bg-emerald-500/15 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Aprobar entrega
+                </button>
+                <button
+                  onClick={() => handleStatusChange('changes_requested')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                >
+                  <AlertCircle className="w-4 h-4" /> Solicitar cambios
+                </button>
+                <button
+                  onClick={() => handleStatusChange('in_review')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-sky-300 hover:bg-sky-500/15 cursor-pointer"
+                >
+                  <Clock className="w-4 h-4" /> Marcar en revisión
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Export Premiere Pro Markers (Studio only — keeps client view super clean) */}
+          {effectiveStudio && asset.media_type === 'video' && currentVersion && (
+            <div className="relative">
+              <button
+                onClick={() => setShowExportMenu((s) => !s)}
+                title="Exportar marcadores para Adobe Premiere Pro"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-medium text-zinc-200 transition cursor-pointer"
+              >
+                <FileDown className="w-4 h-4 text-amber-400" />
+                <span className="hidden md:inline">Premiere</span>
+              </button>
+
+              {showExportMenu && (
+                <div className="absolute right-0 mt-2 w-72 rounded-xl bg-[#151822] border border-white/15 shadow-2xl p-4 z-40 space-y-3">
+                  <div className="text-sm font-semibold text-white">Exportar a Adobe Premiere Pro</div>
+                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                    <span>FPS detectados del video:</span>
+                    <span className="rounded-lg bg-[#2A2F56] px-2.5 py-1 text-xs font-mono font-semibold text-[#FFC557]">
+                      {displayFpsLabel}
+                    </span>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={exportIncludeResolved}
+                      onChange={(e) => setExportIncludeResolved(e.target.checked)}
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                    Incluir comentarios resueltos
+                  </label>
+                  <div className="space-y-2 pt-1">
+                    <a
+                      href={`/api/versions/${encodeURIComponent(currentVersion.id)}/export?format=csv&fps=${fps}&includeResolved=${exportIncludeResolved}`}
+                      onClick={() => setShowExportMenu(false)}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold py-2.5 text-sm transition"
+                    >
+                      <Download className="w-4 h-4" /> Descargar Marcadores (.csv)
+                    </a>
+                    <a
+                      href={`/api/versions/${encodeURIComponent(currentVersion.id)}/export?format=edl&fps=${fps}&includeResolved=${exportIncludeResolved}`}
+                      onClick={() => setShowExportMenu(false)}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 py-2.5 text-sm transition"
+                    >
+                      <Download className="w-4 h-4" /> Descargar EDL (.edl)
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Info button (Ficha técnica: resolución, FPS, bitrate, códec) */}
+          {currentVersion && (
+            <button
+              onClick={() => setShowInfoModal(true)}
+              title="Ver información técnica del archivo"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer"
+            >
+              <Info className="w-4 h-4 text-[#FFC557]" />
+              <span className="hidden md:inline">Info</span>
+            </button>
+          )}
+
+          {/* Client Preview toggle (Studio only) */}
+          {effectiveStudio && (
+            <button
+              onClick={() => setClientPreviewMode(true)}
+              title="Ver exactamente cómo lo verá tu cliente"
+              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-300 hover:text-amber-300 transition cursor-pointer"
+            >
+              <Eye className="w-4 h-4" /> Vista cliente
+            </button>
+          )}
+
+          {/* Download media (respecting NDA toggle) */}
+          {currentVersion && asset.allow_download ? (
+            <a
+              href={`${currentVersion.media_url}?download=1&name=${encodeURIComponent(currentVersion.original_filename)}`}
+              title="Descargar archivo original"
+              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
+            >
+              <Download className="w-4 h-4" />
+            </a>
+          ) : (
+            <span
+              title="Descarga bloqueada por NDA"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-medium text-rose-300"
+            >
+              <Shield className="w-3.5 h-3.5" /> NDA
+            </span>
+          )}
+
+          {/* Copy link */}
+          {effectiveStudio && (
+            <button
+              onClick={copyShareUrl}
+              title="Copiar enlace privado para el cliente"
+              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer"
+            >
+              <Copy className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Reviewer identity pill */}
+          <button
+            onClick={() => {
+              setNameInput(reviewerName);
+              setShowNameModal(true);
+            }}
+            title="Cambiar tu nombre de revisor"
+            className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-200 cursor-pointer"
+          >
+            <User className="w-4 h-4 text-amber-400" />
+            <span className="max-w-[130px] truncate">{reviewerName || 'Tu nombre'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* MAIN BODY: MEDIA STAGE + COMMENTS SIDEBAR */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        {/* LEFT/CENTER MEDIA STAGE */}
+        <section className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#07080B]">
+          {/* Version notes banner if editor wrote changelog */}
+          {currentVersion?.notes && (
+            <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-sm text-amber-200 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-semibold">{currentVersion.label}:</span>
+              <span className="truncate">{currentVersion.notes}</span>
+            </div>
+          )}
+
+          {/* CANVAS VIEWPORT */}
+          <div className="flex-1 relative flex items-center justify-center overflow-auto p-4 min-h-0">
+            {currentVersion && asset.media_type === 'video' && (
+              <div className="relative inline-flex items-center justify-center max-w-full max-h-full shadow-2xl rounded-lg overflow-hidden bg-black">
+                <video
+                  ref={videoRef}
+                  key={currentVersion.media_url}
+                  src={currentVersion.media_url}
+                  playsInline
+                  loop={loop}
+                  muted={muted}
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    setDuration(v.duration || 0);
+                    v.playbackRate = playbackRate;
+                    if (v.videoWidth && v.videoHeight) {
+                      setVideoDimensions({ w: v.videoWidth, h: v.videoHeight });
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    const t = e.currentTarget.currentTime;
+                    setCurrentTime(t);
+                    if (activeCommentId) {
+                      const active = comments.find((c) => c.id === activeCommentId);
+                      if (
+                        active &&
+                        active.timestamp_sec != null &&
+                        Math.abs(active.timestamp_sec - t) > 0.25
+                      ) {
+                        clearActiveSelection();
+                      }
+                    }
+                  }}
+                  onPlay={() => {
+                    setIsPlaying(true);
+                    setActiveCommentId(null);
+                  }}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
+                  className="block max-h-[calc(100vh-265px)] max-w-full w-auto h-auto object-contain"
+                />
+                <AnnotationOverlay
+                  mode={drawMode}
+                  color={drawColor}
+                  visibleComments={overlayComments}
+                  activeCommentId={activeCommentId}
+                  draftPin={draftPin}
+                  draftShapes={draftShapes}
+                  onSetDraftPin={handleSetDraftPin}
+                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onSelectComment={handleSelectComment}
+                  onInteractionStart={handleInteractionStart}
+                />
+              </div>
+            )}
+
+            {currentVersion && asset.media_type === 'image' && (
+              <div
+                className="relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black/40 transition-transform"
+                style={{ width: zoom === 1 ? 'auto' : `${zoom * 100}%`, maxWidth: zoom === 1 ? '100%' : 'none' }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={currentVersion.media_url}
+                  alt={asset.title}
+                  draggable={false}
+                  className="block max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
+                  style={zoom !== 1 ? { maxHeight: 'none', width: '100%' } : undefined}
+                />
+                <AnnotationOverlay
+                  mode={drawMode}
+                  color={drawColor}
+                  visibleComments={overlayComments}
+                  activeCommentId={activeCommentId}
+                  draftPin={draftPin}
+                  draftShapes={draftShapes}
+                  onSetDraftPin={handleSetDraftPin}
+                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onSelectComment={handleSelectComment}
+                  onInteractionStart={handleInteractionStart}
+                />
+              </div>
+            )}
+
+            {currentVersion && asset.media_type === 'pdf' && (
+              <div className="relative inline-flex items-center justify-center">
+                <PdfPageCanvas
+                  url={currentVersion.media_url}
+                  pageNumber={pdfPage}
+                  zoom={zoom}
+                  onLoaded={(total) => setPdfTotalPages(total)}
+                />
+                <AnnotationOverlay
+                  mode={drawMode}
+                  color={drawColor}
+                  visibleComments={overlayComments}
+                  activeCommentId={activeCommentId}
+                  draftPin={draftPin}
+                  draftShapes={draftShapes}
+                  onSetDraftPin={handleSetDraftPin}
+                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onSelectComment={handleSelectComment}
+                  onInteractionStart={handleInteractionStart}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* BOTTOM CONTROLS: TIMELINE (VIDEO) OR PAGE/ZOOM (PDF/IMAGE) + DRAWING TOOLBAR */}
+          <div className="shrink-0 border-t border-white/10 bg-[#1B1F3B] px-5 py-3.5 space-y-3">
+            {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
+            {asset.media_type === 'video' && (
+              <>
+                {/* Scrubber with Comment Marker Pins */}
+                <div className="relative py-2">
+                  <div
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                      seekTo(ratio * (duration || 0));
+                    }}
+                    className="relative h-3 bg-[#2A2F56] rounded-full cursor-pointer group"
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
+                      style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                    />
+                    {/* Comment dots on timeline */}
+                    {comments.map((c) => {
+                      if (c.timestamp_sec == null || duration <= 0) return null;
+                      const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
+                      const isActive = c.id === activeCommentId;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectComment(c);
+                          }}
+                          style={{ left: `${pct}%` }}
+                          title={`#${c.pin_number ?? ''} (${formatTimecode(c.timestamp_sec)}) ${c.author_name}: ${c.body}`}
+                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full border-2 border-[#14172E] transition cursor-pointer ${
+                            isActive
+                              ? 'w-5 h-5 bg-white ring-2 ring-[#FF6F57] z-20'
+                              : c.resolved
+                                ? 'w-3.5 h-3.5 bg-emerald-400/80 hover:scale-135 z-10'
+                                : 'w-4 h-4 bg-[#FFC557] hover:scale-135 z-10'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3-Column Transport Bar: Left (Timecode + FPS) | Center (←1f  PLAY  1f→) | Right (Speed, Loop, Volume) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-3">
+                  {/* LEFT: Time + Separated Frame Counter + Fixed Detected FPS */}
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <span className="font-mono text-sm sm:text-base font-semibold text-white tabular-nums">
+                      {formatTimecode(currentTime)}
+                      <span className="text-zinc-400 font-normal">
+                        {' '}
+                        / {formatTimecode(duration)}
+                      </span>
+                    </span>
+                    <span
+                      title={`Cuadro ${frameInSecond} de ${fpsInt} en este segundo (cuadro total #${totalFrameNumber})`}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A2F56] border border-[#FF6F57]/35 px-2.5 py-1 font-mono text-xs tabular-nums"
+                    >
+                      <span className="text-[#FFC557] font-bold">
+                        F {String(frameInSecond).padStart(2, '0')}
+                      </span>
+                      <span className="text-zinc-400">#{totalFrameNumber}</span>
+                    </span>
+                    <span
+                      title="Cuadros por segundo detectados automáticamente del archivo (fijo)"
+                      className="rounded-lg bg-[#111428] border border-white/10 px-2 py-1 text-[11px] font-mono text-zinc-300"
+                    >
+                      {displayFpsLabel}
+                    </span>
+                  </div>
+
+                  {/* CENTER: [ ← 1f ]  [ PLAY / PAUSE ]  [ 1f → ] */}
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      onClick={() => stepFrame(-1)}
+                      className="w-10 h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] border border-white/10 text-white flex items-center justify-center transition cursor-pointer"
+                      title="Retroceder 1 cuadro (←)"
+                    >
+                      <SkipBack className="w-5 h-5" />
+                    </button>
+                    <button
+                      onClick={togglePlay}
+                      className="w-12 h-12 rounded-2xl bg-[#FF6F57] hover:bg-[#ff826d] text-white flex items-center justify-center shadow-lg shadow-[#FF6F57]/30 transition cursor-pointer"
+                      title="Reproducir / Pausar (Espacio)"
+                    >
+                      {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
+                    </button>
+                    <button
+                      onClick={() => stepFrame(1)}
+                      className="w-10 h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] border border-white/10 text-white flex items-center justify-center transition cursor-pointer"
+                      title="Avanzar 1 cuadro (→)"
+                    >
+                      <SkipForward className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  {/* RIGHT: Speed, Loop, Mute */}
+                  <div className="flex items-center justify-center sm:justify-end gap-2">
+                    <button
+                      onClick={() => {
+                        const idx = SPEEDS.indexOf(playbackRate);
+                        const next = SPEEDS[(idx + 1) % SPEEDS.length];
+                        setPlaybackRate(next);
+                        if (videoRef.current) videoRef.current.playbackRate = next;
+                      }}
+                      className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 font-mono text-sm font-semibold cursor-pointer"
+                      title="Velocidad de reproducción"
+                    >
+                      {playbackRate}x
+                    </button>
+                    <button
+                      onClick={() => setLoop((l) => !l)}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center border cursor-pointer transition ${
+                        loop
+                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                          : 'bg-white/10 border-white/10 text-zinc-300 hover:text-white'
+                      }`}
+                      title="Repetir en bucle"
+                    >
+                      <Repeat className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setMuted((m) => !m)}
+                      className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                      title={muted ? 'Activar sonido' : 'Silenciar'}
+                    >
+                      {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* IMAGE / PDF PAGE & ZOOM CONTROLS */}
+            {(asset.media_type === 'image' || asset.media_type === 'pdf') && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                {asset.media_type === 'pdf' ? (
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      disabled={pdfPage <= 1}
+                      onClick={() => {
+                        setActiveCommentId(null);
+                        setPdfPage((p) => Math.max(1, p - 1));
+                      }}
+                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <span className="font-medium text-zinc-200">
+                      Página <strong className="text-amber-400">{pdfPage}</strong> de {pdfTotalPages}
+                    </span>
+                    <button
+                      disabled={pdfPage >= pdfTotalPages}
+                      onClick={() => {
+                        setActiveCommentId(null);
+                        setPdfPage((p) => Math.min(pdfTotalPages, p + 1));
+                      }}
+                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-zinc-300">Haz clic sobre cualquier zona de la imagen para comentar</div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                    className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setZoom(1)}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 font-mono text-sm cursor-pointer"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                    className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ANNOTATION DRAWING TOOLBAR (LARGER & CLEANER) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-white/10">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'pin', label: 'Señalar', icon: <MousePointerClick className="w-4 h-4" /> },
+                    { id: 'freehand', label: 'Lápiz', icon: <Pencil className="w-4 h-4" /> },
+                    { id: 'arrow', label: 'Flecha', icon: <ArrowUpRight className="w-4 h-4" /> },
+                    { id: 'rect', label: 'Cuadro', icon: <Square className="w-4 h-4" /> },
+                    { id: 'circle', label: 'Círculo', icon: <Circle className="w-4 h-4" /> },
+                  ] as const
+                ).map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => setDrawMode(tool.id)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium transition cursor-pointer ${
+                      drawMode === tool.id
+                        ? 'bg-[#FF6F57] text-white font-semibold shadow'
+                        : 'bg-[#2A2F56]/70 text-zinc-200 hover:bg-[#2A2F56] border border-white/10'
+                    }`}
+                  >
+                    {tool.icon}
+                    <span>{tool.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {/* Color picker */}
+                <div className="flex items-center gap-2 bg-[#151822] px-3 py-2 rounded-xl border border-white/10">
+                  {DRAW_COLORS.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      onClick={() => setDrawColor(c.value)}
+                      title={c.name}
+                      className={`w-5 h-5 rounded-full cursor-pointer transition ${
+                        drawColor === c.value ? 'ring-2 ring-white scale-115' : 'opacity-75 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: c.value }}
+                    />
+                  ))}
+                </div>
+
+                {draftShapes.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDraftShapes((s) => s.slice(0, -1))}
+                      title="Deshacer último trazo"
+                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer"
+                    >
+                      <Undo2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftShapes([])}
+                      title="Limpiar dibujo"
+                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-sm font-medium cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT SIDEBAR: COMMENTS & COLLABORATION */}
+        <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col min-h-0 h-[45vh] lg:h-auto">
+          {/* Tabs + Search */}
+          <div className="p-3.5 border-b border-white/10 space-y-2.5 shrink-0">
+            <div className="grid grid-cols-3 gap-1 bg-[#1B1F3B] p-1 rounded-xl border border-white/10 text-sm">
+              <button
+                onClick={() => setFilterTab('open')}
+                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
+                  filterTab === 'open' ? 'bg-[#FF6F57] text-white font-semibold' : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                Abiertos ({openCount})
+              </button>
+              <button
+                onClick={() => setFilterTab('resolved')}
+                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
+                  filterTab === 'resolved'
+                    ? 'bg-emerald-500 text-black font-semibold'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Resueltos ({resolvedCount})
+              </button>
+              <button
+                onClick={() => setFilterTab('all')}
+                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
+                  filterTab === 'all' ? 'bg-white/15 text-white font-semibold' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Todos ({comments.length})
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar comentarios o persona..."
+                className="w-full rounded-xl bg-[#151822] border border-white/10 pl-10 pr-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+          </div>
+
+          {/* COMMENTS FEED */}
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
+            {loadingComments ? (
+              <div className="text-center text-sm text-zinc-500 py-8">Cargando comentarios...</div>
+            ) : filteredComments.length === 0 ? (
+              <div className="text-center py-10 px-5">
+                <MessageSquare className="w-9 h-9 text-zinc-700 mx-auto mb-2.5" />
+                <p className="text-sm font-semibold text-zinc-300">
+                  {filterTab === 'resolved'
+                    ? 'Aún no hay comentarios marcados como resueltos.'
+                    : 'Sin comentarios aquí todavía.'}
+                </p>
+                <p className="text-sm text-zinc-400 mt-1.5 leading-relaxed">
+                  Haz clic en cualquier parte del{' '}
+                  {asset.media_type === 'video' ? 'video' : asset.media_type === 'pdf' ? 'PDF' : 'diseño'} o dibuja encima para dejar una nota.
+                </p>
+              </div>
+            ) : (
+              filteredComments.map((comment) => {
+                const isActive = comment.id === activeCommentId;
+                return (
+                  <div
+                    key={comment.id}
+                    onClick={() => handleSelectComment(comment)}
+                    className={`rounded-2xl border p-4 transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#1A1E2B] border-amber-500/70 shadow-lg shadow-amber-500/10'
+                        : comment.resolved
+                          ? 'bg-[#11131B]/70 border-white/5 opacity-80 hover:opacity-100'
+                          : 'bg-[#141722] border-white/10 hover:border-white/20'
+                    }`}
+                  >
+                    {/* Header row */}
+                    <div className="flex items-start justify-between gap-2 mb-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
+                            comment.resolved
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-amber-500 text-black'
+                          }`}
+                        >
+                          {comment.pin_number ?? getInitials(comment.author_name)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-semibold text-white truncate">
+                              {comment.author_name}
+                            </span>
+                            {comment.author_role === 'studio' && (
+                              <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                                MANGO
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {comment.timestamp_sec != null && (
+                              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                                <Clock className="w-3 h-3" />
+                                {formatTimecode(comment.timestamp_sec)}
+                              </span>
+                            )}
+                            {comment.page_number != null && (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300">
+                                Pág. {comment.page_number}
+                              </span>
+                            )}
+                            {comment.annotations.length > 0 && (
+                              <span
+                                title="Incluye dibujo sobre el cuadro"
+                                className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300"
+                              >
+                                <Pencil className="w-3 h-3" /> Dibujo
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Resolve check & studio delete */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleResolved(comment);
+                          }}
+                          title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                            comment.resolved
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                              : 'bg-white/5 border-white/10 text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40'
+                          }`}
+                        >
+                          {comment.resolved ? (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" /> Reabrir
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> Listo
+                            </>
+                          )}
+                        </button>
+                        {effectiveStudio && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteComment(comment);
+                            }}
+                            title="Eliminar comentario"
+                            className="p-2 rounded-xl bg-white/5 border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Comment body */}
+                    <p
+                      className={`text-sm leading-relaxed whitespace-pre-wrap ${
+                        comment.resolved ? 'line-through text-zinc-400' : 'text-zinc-100'
+                      }`}
+                    >
+                      {comment.body}
+                    </p>
+
+                    {/* Attachments */}
+                    {comment.attachments.length > 0 && (
+                      <div className="mt-3 space-y-2">
+                        {comment.attachments.map((att) => {
+                          const isImg = att.mime_type.startsWith('image/');
+                          const isVid = att.mime_type.startsWith('video/');
+                          const isPdf = isPdfAttachment(att);
+                          return (
+                            <div
+                              key={att.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setLightboxAtt(att);
+                              }}
+                              className="group rounded-xl bg-[#0B0D12] border border-white/10 hover:border-amber-500/50 p-2.5 flex items-center gap-3 transition cursor-pointer"
+                            >
+                              {isImg ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={att.url}
+                                  alt={att.original_filename}
+                                  className="w-12 h-12 rounded-lg object-cover shrink-0 bg-black"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
+                                  {isVid ? (
+                                    <Film className="w-5 h-5 text-amber-400" />
+                                  ) : isPdf ? (
+                                    <FileText className="w-5 h-5 text-rose-400" />
+                                  ) : (
+                                    <Paperclip className="w-5 h-5 text-sky-400" />
+                                  )}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-zinc-100 truncate group-hover:text-amber-300">
+                                  {att.original_filename}
+                                </div>
+                                <div className="flex items-center gap-2 text-xs text-zinc-400 mt-0.5">
+                                  <span>{formatBytes(att.file_size)}</span>
+                                  {isPdf && <span className="text-rose-300">PDF · Clic para ver</span>}
+                                  {att.storage_driver === 'gdrive' && (
+                                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                                      <Cloud className="w-3 h-3" /> Drive
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <ExternalLink className="w-4 h-4 text-zinc-500 group-hover:text-amber-300 shrink-0" />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Resolved badge */}
+                    {comment.resolved && (
+                      <div className="mt-2.5 text-xs text-emerald-400/90 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Resuelto por {comment.resolved_by || 'Editor'}
+                      </div>
+                    )}
+
+                    {/* Replies */}
+                    {comment.replies && comment.replies.length > 0 && (
+                      <div className="mt-3 pl-3.5 border-l-2 border-white/15 space-y-2.5">
+                        {comment.replies.map((rep) => (
+                          <div key={rep.id} className="text-sm">
+                            <span className="font-semibold text-zinc-200">{rep.author_name}</span>
+                            {rep.author_role === 'studio' && (
+                              <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                                MANGO
+                              </span>
+                            )}
+                            <p className="text-zinc-300 mt-0.5 whitespace-pre-wrap">{rep.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Reply trigger / box */}
+                    <div className="mt-2.5 pt-2.5 border-t border-white/5 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setReplyingToId(replyingToId === comment.id ? null : comment.id);
+                          setReplyText('');
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-amber-300 cursor-pointer"
+                      >
+                        <Reply className="w-3.5 h-3.5" /> Responder
+                      </button>
+                      <span className="text-xs text-zinc-500">
+                        {new Date(comment.created_at).toLocaleTimeString('es-MX', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    {replyingToId === comment.id && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-2.5 flex items-center gap-2"
+                      >
+                        <input
+                          autoFocus
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleReplySubmit(comment.id);
+                            }
+                          }}
+                          placeholder="Escribe una respuesta..."
+                          className="flex-1 rounded-xl bg-[#0B0D12] border border-white/15 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleReplySubmit(comment.id)}
+                          className="p-2.5 rounded-xl bg-amber-500 text-black hover:bg-amber-400 cursor-pointer"
+                        >
+                          <Send className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* COMMENT COMPOSER */}
+          <form
+            onSubmit={handleSubmitComment}
+            className="p-3.5 border-t border-white/10 bg-[#12141E] space-y-2.5 shrink-0"
+          >
+            {/* Active context chips (timecode / page / pin / shapes) */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {asset.media_type === 'video' && (
+                <button
+                  type="button"
+                  onClick={() => setIncludeTimestamp((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                    includeTimestamp
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 font-mono font-semibold'
+                      : 'bg-white/5 border-white/10 text-zinc-500 line-through'
+                  }`}
+                  title="Clic para activar/desactivar marca de tiempo"
+                >
+                  <Clock className="w-3.5 h-3.5" /> {formatTimecode(currentTime)}
+                </button>
+              )}
+              {asset.media_type === 'pdf' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold">
+                  Pág. {pdfPage}
+                </span>
+              )}
+              {draftPin && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 font-medium">
+                  <MapPin className="w-3.5 h-3.5" /> Pin fijado
+                  <button
+                    type="button"
+                    onClick={() => setDraftPin(null)}
+                    className="ml-0.5 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {draftShapes.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-300 font-medium">
+                  <Pencil className="w-3.5 h-3.5" /> {draftShapes.length} trazo(s)
+                  <button
+                    type="button"
+                    onClick={() => setDraftShapes([])}
+                    className="ml-0.5 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+
+            {/* Pending file attachments preview */}
+            {draftFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {draftFiles.map((f, idx) => (
+                  <span
+                    key={`${f.name}-${idx}`}
+                    className="inline-flex items-center gap-1.5 text-xs bg-[#0B0D12] border border-amber-500/35 rounded-lg px-2.5 py-1.5 text-zinc-100"
+                  >
+                    {f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') ? (
+                      <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    )}
+                    <span className="max-w-[170px] truncate">{f.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDraftFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-zinc-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              ref={composerRef}
+              rows={2}
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              onFocus={() => {
+                if (asset.media_type === 'video' && videoRef.current && !videoRef.current.paused) {
+                  videoRef.current.pause();
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmitComment();
+                }
+              }}
+              placeholder="Escribe tu comentario... (Enter para enviar)"
+              className="w-full resize-none rounded-xl bg-[#0B0D12] border border-white/15 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => attachInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 transition cursor-pointer"
+                  title="Adjuntar logos, fotos, PDFs o videos de referencia"
+                >
+                  <Paperclip className="w-4 h-4 text-amber-400" /> Adjuntar archivo
+                </button>
+                <input
+                  ref={attachInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,video/*,.pdf,.svg,.ai,.eps"
+                  className="hidden"
+                  onChange={(e) => {
+                    // Capture files into a real array BEFORE clearing input value (avoids React 19 live FileList bug!)
+                    const picked = e.target.files ? Array.from(e.target.files) : [];
+                    e.target.value = '';
+                    if (picked.length > 0) {
+                      setDraftFiles((prev) => [...prev, ...picked]);
+                    }
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold text-sm transition cursor-pointer disabled:opacity-40"
+              >
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {submitting ? 'Enviando...' : 'Comentar'}
+              </button>
+            </div>
+          </form>
+        </aside>
+      </div>
+
+      {/* MODAL: NO-ACCOUNT REVIEWER NAME */}
+      {showNameModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveName}
+            className="w-full max-w-sm rounded-2xl bg-[#151822] border border-white/15 p-6 space-y-4 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-white">¿Cómo te llamas?</h2>
+              <p className="text-sm text-zinc-400 mt-1">
+                No necesitas crear cuenta ni contraseña. Solo escribe tu nombre para identificar tus comentarios.
+              </p>
+            </div>
+            <input
+              required
+              autoFocus
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="Ej. Paola Vázquez"
+              className="w-full rounded-xl bg-[#0B0D12] border border-white/15 px-4 py-3 text-base text-white focus:outline-none focus:border-amber-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNameModal(false);
+                  pendingActionRef.current = null;
+                }}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+              >
+                Continuar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: LIGHTBOX FOR COMMENT ATTACHMENTS (IMAGES, VIDEOS & INLINE PDF PREVIEW) */}
+      {lightboxAtt && (
+        <div
+          onClick={() => setLightboxAtt(null)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-5xl w-full rounded-2xl bg-[#151822] border border-white/15 overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-base font-semibold text-white truncate">
+                  {lightboxAtt.original_filename}
+                </div>
+                <div className="text-xs text-zinc-400">
+                  {formatBytes(lightboxAtt.file_size)} ·{' '}
+                  {lightboxAtt.storage_driver === 'gdrive' ? 'Guardado en Google Drive' : 'Archivo de referencia'}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {lightboxAtt.external_url && (
+                  <a
+                    href={lightboxAtt.external_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 text-sm font-medium"
+                  >
+                    <Cloud className="w-4 h-4" /> Abrir en Drive
+                  </a>
+                )}
+                <a
+                  href={`${lightboxAtt.url}?download=1&name=${encodeURIComponent(lightboxAtt.original_filename)}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 text-black text-sm font-semibold"
+                >
+                  <Download className="w-4 h-4" /> Descargar
+                </a>
+                <button
+                  onClick={() => setLightboxAtt(null)}
+                  className="p-2 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 bg-black flex items-center justify-center max-h-[78vh] overflow-auto">
+              {lightboxAtt.mime_type.startsWith('image/') ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={lightboxAtt.url}
+                  alt={lightboxAtt.original_filename}
+                  className="max-h-[70vh] max-w-full object-contain rounded"
+                />
+              ) : lightboxAtt.mime_type.startsWith('video/') ? (
+                <video
+                  src={lightboxAtt.url}
+                  controls
+                  autoPlay
+                  className="max-h-[70vh] max-w-full rounded"
+                />
+              ) : isPdfAttachment(lightboxAtt) ? (
+                <iframe
+                  src={lightboxAtt.url}
+                  title={lightboxAtt.original_filename}
+                  className="w-full h-[72vh] rounded bg-white"
+                />
+              ) : (
+                <div className="py-12 text-center text-sm text-zinc-400">
+                  Archivo adjunto listo para descargar con el botón de arriba.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: STUDIO QUICK UPLOAD NEW VERSION WITH PROGRESS */}
+      {showUploadVersion && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleQuickUploadVersion}
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/15 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">
+                Subir versión V{versions.length + 1}
+              </h2>
+              <button
+                type="button"
+                disabled={uploadingVer}
+                onClick={() => setShowUploadVersion(false)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <input
+              type="file"
+              required
+              disabled={uploadingVer}
+              accept={
+                asset.media_type === 'video' ? 'video/*' : asset.media_type === 'pdf' ? '.pdf' : 'image/*'
+              }
+              onChange={(e) => setNewVersionFile(e.target.files?.[0] || null)}
+              className="w-full text-sm text-zinc-300 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:bg-amber-500 file:text-black file:font-semibold"
+            />
+            <textarea
+              rows={2}
+              disabled={uploadingVer}
+              value={newVersionNotes}
+              onChange={(e) => setNewVersionNotes(e.target.value)}
+              placeholder="¿Qué cambios incluye esta versión?"
+              className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+            />
+
+            {uploadingVer && versionProgress && (
+              <div className="rounded-xl bg-[#0B0D12] border border-amber-500/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-300 flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                    {versionProgress.percent >= 99 ? 'Procesando versión...' : 'Subiendo archivo...'}
+                  </span>
+                  <span className="font-mono font-bold text-amber-400">{versionProgress.percent}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-200"
+                    style={{ width: `${Math.max(4, versionProgress.percent)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={uploadingVer}
+                onClick={() => setShowUploadVersion(false)}
+                className="px-4 py-2.5 rounded-xl text-sm text-zinc-400 hover:text-white cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingVer || !newVersionFile}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer disabled:opacity-50"
+              >
+                {uploadingVer ? `Subiendo ${versionProgress?.percent ?? 0}%...` : `Subir V${versions.length + 1}`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: MEDIA TECHNICAL INFO (RESOLUCIÓN, FPS, BITRATE, CÓDEC) */}
+      {showInfoModal && currentVersion && (
+        <div
+          onClick={() => setShowInfoModal(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-[#1B1F3B] border border-white/15 p-6 space-y-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#FFC557]">
+                  <Info className="w-4 h-4 text-[#FF6F57]" /> Ficha Técnica · {currentVersion.label}
+                </div>
+                <h2 className="text-lg font-bold text-white mt-1 break-all">
+                  {currentVersion.original_filename}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInfoModal(false)}
+                className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const w = techInfo?.width || videoDimensions?.w || null;
+              const h = techInfo?.height || videoDimensions?.h || null;
+              const dur = techInfo?.durationSec || duration || null;
+              const totalBps =
+                techInfo?.totalBitrateBps ||
+                (dur && dur > 0 ? Math.round((currentVersion.file_size * 8) / dur) : null);
+              const totalFr =
+                techInfo?.totalFrames || (dur && fps > 0 ? Math.round(dur * fps) : null);
+
+              return (
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  {asset.media_type === 'video' && (
+                    <>
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Resolución exacta</div>
+                        <div className="font-bold text-white mt-0.5">
+                          {w && h ? `${w} × ${h} px` : '—'}
+                        </div>
+                        {(techInfo?.resolutionLabel || techInfo?.aspectRatio) && (
+                          <div className="text-xs text-[#FFC557] mt-0.5">
+                            {[techInfo?.resolutionLabel, techInfo?.aspectRatio].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Cuadros por segundo</div>
+                        <div className="font-bold font-mono text-[#FFC557] mt-0.5">
+                          {displayFpsLabel}
+                        </div>
+                        {totalFr != null && (
+                          <div className="text-xs text-zinc-400 mt-0.5">
+                            {totalFr.toLocaleString('es-MX')} cuadros totales
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Bitrate total</div>
+                        <div className="font-bold font-mono text-white mt-0.5">
+                          {formatBitrate(totalBps)}
+                        </div>
+                        {techInfo?.videoBitrateBps && (
+                          <div className="text-xs text-zinc-400 mt-0.5">
+                            Video: {formatBitrate(techInfo.videoBitrateBps)}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Duración</div>
+                        <div className="font-bold font-mono text-white mt-0.5">
+                          {dur ? formatTimecode(dur) : '—'}
+                        </div>
+                        <div className="text-xs text-zinc-400 mt-0.5">
+                          {techInfo?.container || 'Video'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Códec de video</div>
+                        <div className="font-semibold text-white mt-0.5">
+                          {techInfo?.videoCodec || '—'}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Audio</div>
+                        <div className="font-semibold text-white mt-0.5">
+                          {techInfo?.audioCodec || 'Sin pista / N/D'}
+                        </div>
+                        {(techInfo?.audioSampleRate || techInfo?.audioChannels || techInfo?.audioBitrateBps) && (
+                          <div className="text-xs text-zinc-400 mt-0.5">
+                            {[
+                              techInfo?.audioSampleRate
+                                ? `${(techInfo.audioSampleRate / 1000).toFixed(1)} kHz`
+                                : null,
+                              formatAudioChannels(techInfo?.audioChannels),
+                              techInfo?.audioBitrateBps ? formatBitrate(techInfo.audioBitrateBps) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {asset.media_type === 'image' && (
+                    <>
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Dimensiones exactas</div>
+                        <div className="font-bold text-white mt-0.5">
+                          {w && h ? `${w} × ${h} px` : '—'}
+                        </div>
+                        {techInfo?.resolutionLabel && (
+                          <div className="text-xs text-[#FFC557] mt-0.5">{techInfo.resolutionLabel}</div>
+                        )}
+                      </div>
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Proporción y formato</div>
+                        <div className="font-bold text-white mt-0.5">
+                          {techInfo?.aspectRatio || '—'}
+                        </div>
+                        <div className="text-xs text-zinc-400 mt-0.5">{techInfo?.container}</div>
+                      </div>
+                    </>
+                  )}
+
+                  {asset.media_type === 'pdf' && (
+                    <>
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Páginas</div>
+                        <div className="font-bold text-white mt-0.5">
+                          {pdfTotalPages || techInfo?.pdfPages || '—'}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                        <div className="text-xs text-zinc-400">Formato</div>
+                        <div className="font-bold text-white mt-0.5">
+                          PDF {techInfo?.pdfVersion ? `v${techInfo.pdfVersion}` : ''}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                    <div className="text-xs text-zinc-400">Peso del archivo</div>
+                    <div className="font-bold text-white mt-0.5">
+                      {formatBytes(currentVersion.file_size)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#111428] border border-white/10 p-3.5">
+                    <div className="text-xs text-zinc-400">Subido el</div>
+                    <div className="font-semibold text-white mt-0.5">
+                      {new Date(currentVersion.created_at).toLocaleDateString('es-MX', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowInfoModal(false)}
+                className="px-5 py-2.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold text-sm cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST */}
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-xl bg-zinc-900 border border-amber-500/40 px-4 py-3 text-sm font-medium text-white shadow-2xl">
+          <Check className="w-4 h-4 text-amber-400" />
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
