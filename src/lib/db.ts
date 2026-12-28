@@ -138,6 +138,13 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (catalog_slug, section_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS catalog_shot_tags (
+    catalog_slug TEXT NOT NULL,
+    shot_key TEXT NOT NULL,
+    shot_type TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (catalog_slug, shot_key)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -1035,4 +1042,51 @@ export async function upsertCatalogOverride(
 export async function resetCatalogOverrides(catalogSlug: string): Promise<void> {
   const db = await getDb();
   await db.run('DELETE FROM catalog_overrides WHERE catalog_slug = ?', [catalogSlug]);
+}
+
+export async function getCatalogShotTags(
+  catalogSlug: string
+): Promise<Record<string, string>> {
+  const db = await getDb();
+  const rows = await db.all(
+    'SELECT shot_key, shot_type FROM catalog_shot_tags WHERE catalog_slug = ?',
+    [catalogSlug]
+  );
+  const map: Record<string, string> = {};
+  for (const r of rows) {
+    map[String(r.shot_key)] = String(r.shot_type);
+  }
+  return map;
+}
+
+export async function upsertCatalogShotTag(
+  catalogSlug: string,
+  shotKey: string,
+  shotType: string | null
+): Promise<void> {
+  const db = await getDb();
+  const trimmed = shotType?.trim() || '';
+  if (!trimmed) {
+    await db.run(
+      'DELETE FROM catalog_shot_tags WHERE catalog_slug = ? AND shot_key = ?',
+      [catalogSlug, shotKey]
+    );
+    return;
+  }
+  const now = new Date().toISOString();
+  const existing = await db.get(
+    'SELECT shot_key FROM catalog_shot_tags WHERE catalog_slug = ? AND shot_key = ?',
+    [catalogSlug, shotKey]
+  );
+  if (existing) {
+    await db.run(
+      'UPDATE catalog_shot_tags SET shot_type = ?, updated_at = ? WHERE catalog_slug = ? AND shot_key = ?',
+      [trimmed, now, catalogSlug, shotKey]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO catalog_shot_tags (catalog_slug, shot_key, shot_type, updated_at) VALUES (?, ?, ?, ?)',
+      [catalogSlug, shotKey, trimmed, now]
+    );
+  }
 }
