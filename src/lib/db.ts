@@ -131,6 +131,13 @@ const SCHEMA_STATEMENTS = [
     external_url TEXT,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS catalog_overrides (
+    catalog_slug TEXT NOT NULL,
+    section_id TEXT NOT NULL,
+    custom_title TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (catalog_slug, section_id)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -973,4 +980,59 @@ export async function getAttachmentById(attachmentId: string): Promise<CommentAt
     url: buildMediaUrl(driver, key),
     created_at: String(row.created_at),
   };
+}
+
+export async function getCatalogOverrides(
+  catalogSlug: string
+): Promise<Record<string, { title: string; updated_at: string }>> {
+  const db = await getDb();
+  const rows = await db.all(
+    'SELECT section_id, custom_title, updated_at FROM catalog_overrides WHERE catalog_slug = ?',
+    [catalogSlug]
+  );
+  const map: Record<string, { title: string; updated_at: string }> = {};
+  for (const r of rows) {
+    map[String(r.section_id)] = {
+      title: String(r.custom_title),
+      updated_at: String(r.updated_at),
+    };
+  }
+  return map;
+}
+
+export async function upsertCatalogOverride(
+  catalogSlug: string,
+  sectionId: string,
+  customTitle: string | null
+): Promise<void> {
+  const db = await getDb();
+  const trimmed = customTitle?.trim() || '';
+  if (!trimmed) {
+    await db.run(
+      'DELETE FROM catalog_overrides WHERE catalog_slug = ? AND section_id = ?',
+      [catalogSlug, sectionId]
+    );
+    return;
+  }
+  const now = new Date().toISOString();
+  const existing = await db.get(
+    'SELECT section_id FROM catalog_overrides WHERE catalog_slug = ? AND section_id = ?',
+    [catalogSlug, sectionId]
+  );
+  if (existing) {
+    await db.run(
+      'UPDATE catalog_overrides SET custom_title = ?, updated_at = ? WHERE catalog_slug = ? AND section_id = ?',
+      [trimmed, now, catalogSlug, sectionId]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO catalog_overrides (catalog_slug, section_id, custom_title, updated_at) VALUES (?, ?, ?, ?)',
+      [catalogSlug, sectionId, trimmed, now]
+    );
+  }
+}
+
+export async function resetCatalogOverrides(catalogSlug: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM catalog_overrides WHERE catalog_slug = ?', [catalogSlug]);
 }
