@@ -7,7 +7,7 @@ import {
   upsertCatalogShotTag,
 } from '@/lib/db';
 
-const ALLOWED_SLUGS = new Set(['zinc-nacional']);
+const ALLOWED_SLUGS = new Set(['zinc-nacional', 'red-ambiental']);
 
 export async function GET(
   _req: NextRequest,
