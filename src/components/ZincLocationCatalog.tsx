@@ -9,15 +9,12 @@ import {
   CloudOff,
   Download,
   Expand,
-  Film,
   HardDrive,
   Link2,
-  MapPin,
   Menu,
   Pencil,
   RotateCcw,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -63,7 +60,7 @@ export default function ZincLocationCatalog() {
 
   // Load saved custom names (localStorage immediately + cloud sync)
   useEffect(() => {
-    let localMap: Record<string, string> = {};
+    const localMap: Record<string, string> = {};
     try {
       const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
       if (raw) {
@@ -160,7 +157,6 @@ export default function ZincLocationCatalog() {
     return map;
   }, [flatShots]);
 
-  // Focus inline edit input
   useEffect(() => {
     if (editingId && editInputRef.current) {
       editInputRef.current.focus();
@@ -168,7 +164,6 @@ export default function ZincLocationCatalog() {
     }
   }, [editingId]);
 
-  // Scroll spy for sidebar highlight
   useEffect(() => {
     const sections = document.querySelectorAll<HTMLElement>('section[data-loc-section]');
     if (!sections.length) return;
@@ -281,7 +276,7 @@ export default function ZincLocationCatalog() {
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      showToast('Enlace del catálogo copiado');
+      showToast('Enlace copiado');
     } catch {
       showToast('Copia la URL desde la barra del navegador');
     }
@@ -331,7 +326,6 @@ export default function ZincLocationCatalog() {
     showToast('CSV exportado con los nombres actuales');
   };
 
-  // Lightbox keyboard & body scroll lock
   const stepLightbox = useCallback(
     (delta: number) => {
       setLightboxIdx((prev) => {
@@ -375,62 +369,54 @@ export default function ZincLocationCatalog() {
   const currentLbItem = lightboxIdx !== null ? flatShots[lightboxIdx] ?? null : null;
 
   return (
-    <div className="min-h-screen bg-[#0E1225] text-white">
-      {/* Sticky Co-Branded Top Header */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0E1225]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1640px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+    <div className="min-h-screen bg-[#F6F5F2] text-[#2A2F56] font-sans selection:bg-[#FF6F57] selection:text-white">
+      {/* Crisp Editorial Top Bar (White paper + Navy & Coral Brandbook identity) */}
+      <header className="sticky top-0 z-40 border-b border-[#2A2F56]/12 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-16 max-w-[1640px] items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-5">
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white hover:border-[#FF6F57] lg:hidden"
+              className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center border border-[#2A2F56]/20 bg-white text-[#2A2F56] transition hover:border-[#FF6F57] hover:text-[#FF6F57] lg:hidden cursor-pointer"
               aria-label="Abrir índice de locaciones"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
 
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/wordmark-2.svg"
+                src="/brand/wordmark-1.svg"
                 alt="MANGOAMARGO"
-                className="h-5 w-auto shrink-0 sm:h-6"
+                className="h-2.5 w-auto shrink-0 sm:h-5"
               />
-              <span className="hidden h-5 w-px bg-white/20 sm:inline-block" />
+              <span className="h-4 sm:h-5 w-px shrink-0 bg-[#2A2F56]/20" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/catalogo/zinc-nacional/brand/zinc-nacional-white.png"
+                src="/catalogo/zinc-nacional/brand/zinc-nacional-navy.png"
                 alt="Zinc Nacional"
-                className="h-5 w-auto shrink-0 sm:h-7"
+                className="h-3.5 w-auto shrink-0 sm:h-6"
               />
-              <span className="hidden h-6 w-px bg-white/15 md:inline-block" />
-              <div className="hidden min-w-0 md:block">
-                <h1 className="truncate text-sm font-bold tracking-tight text-white lg:text-base">
-                  Catálogo de Locaciones — Zinc Nacional
-                </h1>
-                <p className="text-[11px] text-[#FFC557]">
-                  Guía visual interactiva · {ZINC_CATALOG_LOCATIONS.length} locaciones ·{' '}
-                  {totalShotsAll} capturas
-                </p>
-              </div>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <span
-              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 xl:inline-flex"
+              className="hidden items-center gap-1.5 border border-[#2A2F56]/12 bg-[#F6F5F2] px-2.5 py-1.5 text-[11px] font-medium text-[#2A2F56]/75 xl:inline-flex"
               title={
                 syncState === 'cloud'
-                  ? 'Los nombres editados se guardan en la nube para todo el equipo'
-                  : 'Los nombres editados se guardan en este navegador'
+                  ? 'Nombres sincronizados en la nube'
+                  : 'Nombres guardados en este navegador'
               }
             >
               {syncState === 'cloud' ? (
                 <>
-                  <Cloud className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                   <span>Sincronizado</span>
                 </>
               ) : (
                 <>
-                  <HardDrive className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <HardDrive className="h-3 w-3 text-[#FF6F57]" />
                   <span>Guardado local</span>
                 </>
               )}
@@ -439,18 +425,18 @@ export default function ZincLocationCatalog() {
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1D2342] px-3 py-1.5 text-xs font-medium text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57]/20"
+              className="inline-flex items-center gap-1.5 border border-[#2A2F56]/20 bg-white px-3 py-1.5 text-xs font-semibold text-[#2A2F56] transition hover:border-[#2A2F56] hover:bg-[#2A2F56] hover:text-white cursor-pointer"
             >
-              <Link2 className="h-3.5 w-3.5 text-[#FFC557]" />
+              <Link2 className="h-3.5 w-3.5 text-[#FF6F57]" />
               <span className="hidden sm:inline">Copiar enlace</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1D2342] px-3 py-1.5 text-xs font-medium text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57]/20"
+              className="inline-flex items-center gap-1.5 bg-[#2A2F56] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#FF6F57] cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5 text-[#FF6F57]" />
+              <Download className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Exportar CSV</span>
             </button>
 
@@ -458,7 +444,7 @@ export default function ZincLocationCatalog() {
               <button
                 type="button"
                 onClick={handleResetAll}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-xs font-medium text-[#FFC557] transition hover:bg-amber-400/20"
+                className="inline-flex items-center gap-1.5 border border-[#FF6F57] bg-[#FF6F57]/10 px-2.5 py-1.5 text-xs font-semibold text-[#FF6F57] transition hover:bg-[#FF6F57] hover:text-white cursor-pointer"
                 title="Restablecer nombres originales"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -470,70 +456,68 @@ export default function ZincLocationCatalog() {
       </header>
 
       <div className="mx-auto flex max-w-[1640px]">
-        {/* Mobile Backdrop */}
+        {/* Mobile Drawer Backdrop */}
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs lg:hidden"
+            className="fixed inset-0 z-40 bg-[#2A2F56]/55 backdrop-blur-xs lg:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
 
-        {/* Sticky Categorized Left Sidebar */}
+        {/* Editorial Table of Contents Sidebar (Brandbook Page 2 inspired) */}
         <aside
-          className={`fixed top-0 bottom-0 left-0 z-50 w-80 overflow-y-auto border-r border-white/10 bg-[#12162E] p-4 transition-transform duration-200 lg:sticky lg:top-[61px] lg:z-20 lg:h-[calc(100vh-61px)] lg:w-[310px] lg:shrink-0 lg:translate-x-0 ${
+          className={`fixed top-0 bottom-0 left-0 z-50 w-80 overflow-y-auto border-r border-[#2A2F56]/12 bg-white px-5 py-6 transition-transform duration-200 lg:sticky lg:top-16 lg:z-20 lg:h-[calc(100vh-4rem)] lg:w-[315px] lg:shrink-0 lg:translate-x-0 ${
             sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          <div className="mb-3 flex items-center justify-between lg:hidden">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#FFC557]">
-              Índice de Locaciones
-            </span>
+          <div className="mb-4 flex items-center justify-between lg:hidden">
+            <span className="text-sm font-bold tracking-tight text-[#FF6F57]">Índice</span>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10"
+              className="p-1.5 text-[#2A2F56] hover:text-[#FF6F57] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Search box */}
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          {/* Editorial Underline Search */}
+          <div className="relative mb-5">
+            <Search className="pointer-events-none absolute top-1/2 left-0 h-4 w-4 -translate-y-1/2 text-[#2A2F56]/45" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar locación, zona o clip..."
-              className="w-full rounded-xl border border-white/10 bg-[#0B0E1D] py-2 pr-3 pl-9 text-xs text-white placeholder:text-slate-500 focus:border-[#FF6F57] focus:outline-none"
+              className="w-full border-b border-[#2A2F56]/25 bg-transparent py-2 pr-2 pl-6 text-xs text-[#2A2F56] placeholder:text-[#2A2F56]/40 focus:border-[#FF6F57] focus:outline-none"
             />
           </div>
 
-          {/* Zone filter select (compact & clean) */}
-          <div className="mb-4 flex flex-wrap gap-1.5">
+          {/* Compact Zone Tabs */}
+          <div className="mb-6 flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setActiveGroupFilter('all')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                 activeGroupFilter === 'all'
-                  ? 'bg-[#FF6F57] text-white'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                  ? 'bg-[#2A2F56] text-white'
+                  : 'bg-[#F6F5F2] text-[#2A2F56]/75 hover:bg-[#FF6F57]/12 hover:text-[#FF6F57]'
               }`}
             >
               Todas ({ZINC_CATALOG_LOCATIONS.length})
             </button>
             {ZINC_CATALOG_GROUPS.map((g) => {
               const count = ZINC_CATALOG_LOCATIONS.filter((l) => l.groupId === g.id).length;
-              const shortLabel = g.label.split(' ')[0];
+              const shortLabel = g.label.split(/[\s,]+/)[0];
               return (
                 <button
                   key={g.id}
                   type="button"
                   onClick={() => setActiveGroupFilter(g.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                     activeGroupFilter === g.id
                       ? 'bg-[#FF6F57] text-white'
-                      : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      : 'bg-[#F6F5F2] text-[#2A2F56]/75 hover:bg-[#FF6F57]/12 hover:text-[#FF6F57]'
                   }`}
                   title={g.label}
                 >
@@ -543,17 +527,18 @@ export default function ZincLocationCatalog() {
             })}
           </div>
 
-          {/* Grouped navigation list */}
-          <nav className="space-y-4 pb-8" aria-label="Locaciones por zona">
+          {/* Table of Contents List (Brandbook Page 2 Coral Dots) */}
+          <nav className="space-y-6 pb-8" aria-label="Locaciones por zona">
             {ZINC_CATALOG_GROUPS.map((group) => {
               const locs = filteredLocations.filter((l) => l.groupId === group.id);
               if (locs.length === 0) return null;
               return (
                 <div key={group.id}>
-                  <div className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-widest text-[#FFC557]">
-                    {group.label}
+                  <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#FF6F57]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#FF6F57]" />
+                    <span>{group.label}</span>
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 border-l border-[#2A2F56]/10 pl-2">
                     {locs.map((loc) => {
                       const title = getTitle(loc);
                       const isActive = activeLocId === loc.id;
@@ -563,15 +548,19 @@ export default function ZincLocationCatalog() {
                           key={loc.id}
                           href={`#${loc.id}`}
                           onClick={() => setSidebarOpen(false)}
-                          className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
+                          className={`group flex items-baseline justify-between gap-2 border-l-2 py-1.5 pr-2 pl-2.5 text-xs transition -ml-[9px] ${
                             isActive
-                              ? 'bg-[#FF6F57]/20 font-medium text-white ring-1 ring-[#FF6F57]/40'
-                              : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                              ? 'border-[#FF6F57] bg-[#F6F5F2] font-semibold text-[#2A2F56]'
+                              : 'border-transparent text-[#2A2F56]/75 hover:border-[#2A2F56]/30 hover:text-[#2A2F56]'
                           }`}
                           title={title}
                         >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="shrink-0 font-mono text-[11px] font-bold text-[#FF6F57]">
+                          <div className="flex min-w-0 items-baseline gap-2">
+                            <span
+                              className={`shrink-0 text-[11px] font-bold tabular-nums ${
+                                isActive ? 'text-[#FF6F57]' : 'text-[#2A2F56]/40'
+                              }`}
+                            >
                               {String(loc.index).padStart(2, '0')}
                             </span>
                             <span className="truncate">{title}</span>
@@ -583,7 +572,7 @@ export default function ZincLocationCatalog() {
                                 title="Nombre personalizado"
                               />
                             )}
-                            <span className="rounded-full bg-white/8 px-1.5 py-0.5 text-[10px] text-slate-400">
+                            <span className="text-[10px] font-medium tabular-nums text-[#2A2F56]/45">
                               {loc.shots.length}
                             </span>
                           </div>
@@ -597,73 +586,70 @@ export default function ZincLocationCatalog() {
           </nav>
         </aside>
 
-        {/* Main Content */}
-        <main className="min-w-0 flex-1 px-4 py-5 sm:px-7 sm:py-6">
-          {/* Mobile Title Banner */}
-          <div className="mb-4 md:hidden">
-            <h1 className="text-lg font-bold text-white">Catálogo de Locaciones — Zinc Nacional</h1>
-            <p className="text-xs text-[#FFC557]">Guía visual interactiva de espacios y referencias</p>
-          </div>
+        {/* Main Editorial Content */}
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10">
+          {/* Signature MANGOAMARGO Brandbook Masthead (Page 1 Navy + Oversized Cropped Arch Watermark) */}
+          <section className="relative mb-10 overflow-hidden bg-[#2A2F56] px-6 py-8 text-white sm:px-10 sm:py-11">
+            {/* Giant Subtle Cropped MANGOAMARGO Arch Watermark (Brandbook Page 1) */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 200 200"
+              className="pointer-events-none absolute -right-10 -bottom-16 h-64 w-64 text-white/[0.045] sm:h-80 sm:w-80"
+              fill="currentColor"
+            >
+              <path d="M58 112 L84 44 C90 28 110 28 116 44 L142 112 L118 112 L100 62 L82 112 Z" />
+              <path d="M32 178 C46 134 154 134 168 178 L142 178 C132 156 68 156 58 178 Z" />
+            </svg>
 
-          {/* Clean Executive Summary Strip */}
-          <section className="mb-6 rounded-2xl border border-white/10 bg-gradient-to-br from-[#1B2142] to-[#141833] p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
-              <div className="grid grid-cols-3 gap-3 sm:flex sm:gap-7">
-                <div>
-                  <div className="text-xl font-bold text-[#FF6F57] sm:text-2xl">
-                    {filteredLocations.length}
-                  </div>
-                  <div className="text-[11px] text-slate-400 sm:text-xs">Locaciones</div>
+            <div className="relative z-10 flex flex-col justify-between gap-8 xl:flex-row xl:items-end">
+              <div className="max-w-2xl">
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="inline-block h-2 w-2 bg-[#FF6F57]" />
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#FFC557]">
+                    Production Lookbook · Scouting Visual
+                  </span>
                 </div>
-                <div>
-                  <div className="text-xl font-bold text-[#FFC557] sm:text-2xl">
-                    {flatShots.length}
-                  </div>
-                  <div className="text-[11px] text-slate-400 sm:text-xs">Capturas</div>
-                </div>
-                <div>
-                  <div className="text-xl font-bold text-white sm:text-2xl">
-                    {ZINC_CATALOG_GROUPS.length}
-                  </div>
-                  <div className="text-[11px] text-slate-400 sm:text-xs">Zonas</div>
-                </div>
+                <h1 className="text-3xl font-bold tracking-[-0.03em] text-white sm:text-4xl lg:text-[42px] lg:leading-[1.08]">
+                  Catálogo de Locaciones
+                  <span className="block text-[#FF6F57]">Zinc Nacional</span>
+                </h1>
+                <p className="mt-4 max-w-xl text-xs leading-relaxed text-white/75 sm:text-sm">
+                  Selección visual de espacios industriales, operativos, deportivos y comunitarios.
+                  Haz clic en cualquier título para adaptarlo al nombre oficial de planta, o abre
+                  cualquier captura en pantalla completa y navega con{' '}
+                  <span className="font-semibold text-[#FFC557]">← →</span> y{' '}
+                  <span className="font-semibold text-[#FFC557]">Esc</span>.
+                </p>
               </div>
 
-              <div className="flex flex-col gap-1.5 rounded-xl border border-white/8 bg-[#0E1225]/70 px-4 py-3 text-xs text-slate-300 sm:text-[12.5px]">
-                <div className="flex items-start gap-2">
-                  <Pencil className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                  <span>
-                    <strong className="text-white">Nombres editables:</strong> haz clic en cualquier
-                    título o en <strong className="text-[#FFC557]">Renombrar</strong> para ajustarlo
-                    al nombre interno de planta.
-                  </span>
+              {/* Clean Brandbook Page-16 1px Coral Hairline Metrics Box */}
+              <div className="grid shrink-0 grid-cols-3 border border-[#FF6F57]/75 bg-[#23274A]/70">
+                <div className="border-r border-[#FF6F57]/40 px-4 py-3.5 sm:px-6">
+                  <div className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    {filteredLocations.length}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-[#FFC557]">Locaciones</div>
                 </div>
-                <div className="flex items-start gap-2">
-                  <Expand className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF6F57]" />
-                  <span>
-                    <strong className="text-white">Visualizador grande:</strong> haz clic en
-                    cualquier foto para ampliarla y navega con{' '}
-                    <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white">
-                      ←
-                    </kbd>{' '}
-                    <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white">
-                      →
-                    </kbd>{' '}
-                    y{' '}
-                    <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white">
-                      Esc
-                    </kbd>
-                    .
-                  </span>
+                <div className="border-r border-[#FF6F57]/40 px-4 py-3.5 sm:px-6">
+                  <div className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                    {flatShots.length}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-white/70">Capturas</div>
+                </div>
+                <div className="px-4 py-3.5 sm:px-6">
+                  <div className="text-2xl font-bold tracking-tight text-[#FF6F57] sm:text-3xl">
+                    {ZINC_CATALOG_GROUPS.length}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-white/70">Zonas</div>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Grouped Location Cards */}
+          {/* Grouped Editorial Lookbook Sections */}
           {filteredLocations.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-[#171C36] p-12 text-center">
-              <p className="text-sm text-slate-300">
+            <div className="border border-[#2A2F56]/15 bg-white p-12 text-center">
+              <p className="text-sm font-medium text-[#2A2F56]">
                 No hay locaciones que coincidan con &ldquo;{query}&rdquo;.
               </p>
               <button
@@ -672,24 +658,27 @@ export default function ZincLocationCatalog() {
                   setQuery('');
                   setActiveGroupFilter('all');
                 }}
-                className="mt-3 rounded-lg bg-[#FF6F57] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e85a43]"
+                className="mt-4 bg-[#FF6F57] px-5 py-2 text-xs font-semibold text-white hover:bg-[#2A2F56] cursor-pointer"
               >
                 Limpiar filtros
               </button>
             </div>
           ) : (
-            <div className="space-y-8">
+            <div className="space-y-12">
               {ZINC_CATALOG_GROUPS.map((group) => {
                 const locs = filteredLocations.filter((l) => l.groupId === group.id);
                 if (locs.length === 0) return null;
                 return (
-                  <div key={group.id} className="space-y-5">
-                    <div className="flex items-center gap-3 pt-1">
-                      <MapPin className="h-4 w-4 shrink-0 text-[#FFC557]" />
-                      <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-[#FFC557]">
+                  <div key={group.id} className="space-y-6">
+                    {/* Crisp Editorial Chapter Header */}
+                    <div className="flex items-center gap-4 border-b-2 border-[#2A2F56] pb-2.5">
+                      <span className="h-2.5 w-2.5 shrink-0 bg-[#FF6F57]" />
+                      <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-[#2A2F56] sm:text-sm">
                         {group.label}
                       </h2>
-                      <div className="h-px flex-1 bg-white/10" />
+                      <span className="ml-auto text-xs font-semibold text-[#2A2F56]/45">
+                        {locs.length} {locs.length === 1 ? 'espacio' : 'espacios'}
+                      </span>
                     </div>
 
                     {locs.map((loc) => {
@@ -701,119 +690,121 @@ export default function ZincLocationCatalog() {
                           key={loc.id}
                           id={loc.id}
                           data-loc-section={loc.id}
-                          className="scroll-mt-20 rounded-2xl border border-white/10 bg-[#171C36] p-4 sm:p-6"
+                          className="scroll-mt-20 border border-[#2A2F56]/12 bg-white p-5 sm:p-7"
                         >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FF6F57]/40 bg-[#FF6F57]/15 px-3 py-0.5 text-[11.5px] font-semibold text-[#FFC557]">
-                                  <span>{String(loc.index).padStart(2, '0')}</span>
-                                  <span>·</span>
-                                  <span>{loc.defaultBlock}</span>
-                                </span>
-                                {isEdited && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                                    <Sparkles className="h-3 w-3" />
-                                    Renombrado
-                                  </span>
-                                )}
+                          {/* Section Header with Editorial Oversized Numeral */}
+                          <div className="flex flex-col justify-between gap-4 border-b border-[#2A2F56]/10 pb-5 sm:flex-row sm:items-start">
+                            <div className="flex min-w-0 flex-1 items-start gap-4">
+                              <div className="shrink-0 text-3xl font-bold leading-none tracking-[-0.04em] text-[#FF6F57] sm:text-4xl">
+                                {String(loc.index).padStart(2, '0')}
                               </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#2A2F56]/55">
+                                    {loc.defaultBlock}
+                                  </span>
+                                  {isEdited && (
+                                    <span className="bg-[#FFC557]/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#2A2F56]">
+                                      Renombrado
+                                    </span>
+                                  )}
+                                </div>
 
-                              {/* Editable Section Heading */}
-                              <div className="mt-2.5">
-                                {isEditing ? (
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <input
-                                      ref={editInputRef}
-                                      type="text"
-                                      value={draftTitle}
-                                      onChange={(e) => setDraftTitle(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          void commitEditing(loc);
-                                        } else if (e.key === 'Escape') {
-                                          e.preventDefault();
-                                          cancelEditing();
-                                        }
-                                      }}
-                                      maxLength={160}
-                                      className="min-w-[260px] flex-1 rounded-xl border border-[#FF6F57] bg-[#0B0E1D] px-3 py-2 text-base font-semibold text-white focus:outline-none sm:text-lg"
-                                      placeholder={loc.defaultTitle}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => void commitEditing(loc)}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6F57] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#e85a43]"
-                                    >
-                                      <Check className="h-3.5 w-3.5" />
-                                      Guardar
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={cancelEditing}
-                                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-white/10"
-                                    >
-                                      Cancelar
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-wrap items-center gap-2.5">
-                                    <h3
-                                      onClick={() => startEditing(loc)}
-                                      className="cursor-pointer text-lg font-bold text-white transition hover:text-[#FFC557] sm:text-xl"
-                                      title="Haz clic para cambiar el nombre de esta locación"
-                                    >
-                                      {title}
-                                    </h3>
-                                    <button
-                                      type="button"
-                                      onClick={() => startEditing(loc)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#FF6F57] hover:bg-[#FF6F57]/15 hover:text-white"
-                                    >
-                                      <Pencil className="h-3 w-3" />
-                                      Renombrar
-                                    </button>
-                                    {isEdited && (
+                                {/* Inline Editable Heading */}
+                                <div className="mt-1">
+                                  {isEditing ? (
+                                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                                      <input
+                                        ref={editInputRef}
+                                        type="text"
+                                        value={draftTitle}
+                                        onChange={(e) => setDraftTitle(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            void commitEditing(loc);
+                                          } else if (e.key === 'Escape') {
+                                            e.preventDefault();
+                                            cancelEditing();
+                                          }
+                                        }}
+                                        maxLength={160}
+                                        className="min-w-[260px] flex-1 border border-[#FF6F57] bg-[#F6F5F2] px-3 py-1.5 text-base font-bold text-[#2A2F56] focus:outline-none sm:text-lg"
+                                        placeholder={loc.defaultTitle}
+                                      />
                                       <button
                                         type="button"
-                                        onClick={() => void revertSingleLocation(loc)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-slate-400 transition hover:border-amber-400/40 hover:text-[#FFC557]"
-                                        title={`Original: ${loc.defaultTitle}`}
+                                        onClick={() => void commitEditing(loc)}
+                                        className="inline-flex items-center gap-1 bg-[#2A2F56] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#FF6F57] cursor-pointer"
                                       >
-                                        <RotateCcw className="h-3 w-3" />
-                                        Original
+                                        <Check className="h-3.5 w-3.5" />
+                                        Guardar
                                       </button>
-                                    )}
-                                  </div>
-                                )}
+                                      <button
+                                        type="button"
+                                        onClick={cancelEditing}
+                                        className="border border-[#2A2F56]/20 bg-white px-3 py-2 text-xs font-semibold text-[#2A2F56]/75 hover:border-[#2A2F56] cursor-pointer"
+                                      >
+                                        Cancelar
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center gap-2.5">
+                                      <h3
+                                        onClick={() => startEditing(loc)}
+                                        className="cursor-pointer text-lg font-bold tracking-[-0.02em] text-[#2A2F56] transition hover:text-[#FF6F57] sm:text-xl"
+                                        title="Haz clic para cambiar el nombre de esta locación"
+                                      >
+                                        {title}
+                                      </h3>
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditing(loc)}
+                                        className="inline-flex items-center gap-1 border border-[#2A2F56]/18 bg-[#F6F5F2] px-2 py-0.5 text-[11px] font-semibold text-[#2A2F56]/75 transition hover:border-[#FF6F57] hover:bg-[#FF6F57] hover:text-white cursor-pointer"
+                                      >
+                                        <Pencil className="h-3 w-3" />
+                                        Renombrar
+                                      </button>
+                                      {isEdited && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void revertSingleLocation(loc)}
+                                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2A2F56]/50 underline underline-offset-2 hover:text-[#FF6F57] cursor-pointer"
+                                          title={`Original: ${loc.defaultTitle}`}
+                                        >
+                                          Restaurar original
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </div>
 
-                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#0E1225] px-3 py-1.5 text-xs font-medium text-slate-300">
-                              <Film className="h-3.5 w-3.5 text-[#FF6F57]" />
-                              {loc.shots.length} {loc.shots.length === 1 ? 'captura' : 'capturas'}
-                            </span>
-                          </div>
-
-                          {/* Production Notes */}
-                          <div className="mt-4 grid gap-2 rounded-xl border border-white/6 bg-[#0E1225] p-3.5 text-xs leading-relaxed text-slate-300 sm:grid-cols-2 sm:gap-4 sm:text-[13px]">
-                            <div>
-                              <span className="font-semibold text-[#FFC557]">
-                                Planos sugeridos:{' '}
-                              </span>
-                              {loc.shotsNote}
-                            </div>
-                            <div>
-                              <span className="font-semibold text-[#FFC557]">
-                                Luz / Equipo / EPP:{' '}
-                              </span>
-                              {loc.lightEpp}
+                            <div className="shrink-0 text-xs font-bold uppercase tracking-wider text-[#2A2F56]/55 sm:text-right">
+                              {loc.shots.length}{' '}
+                              {loc.shots.length === 1 ? 'referencia' : 'referencias'}
                             </div>
                           </div>
 
-                          {/* Photo Grid */}
-                          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                          {/* Production Notes (Brandbook Page 16 1px Coral Accent Frame) */}
+                          <div className="my-5 grid gap-4 border-l-2 border-[#FF6F57] bg-[#F6F5F2] px-4 py-3.5 text-xs leading-relaxed text-[#2A2F56]/85 sm:grid-cols-2 sm:text-[13px]">
+                            <div>
+                              <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-[#FF6F57]">
+                                Planos sugeridos
+                              </span>
+                              <span className="mt-1 block">{loc.shotsNote}</span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-[#2A2F56]">
+                                Luz / Equipo / EPP
+                              </span>
+                              <span className="mt-1 block">{loc.lightEpp}</span>
+                            </div>
+                          </div>
+
+                          {/* Editorial Contact Sheet Grid */}
+                          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
                             {loc.shots.map((shot) => {
                               const gIdx = shotIndexByKey.get(`${loc.id}:${shot.id}`) ?? 0;
                               return (
@@ -821,29 +812,33 @@ export default function ZincLocationCatalog() {
                                   key={`${loc.id}-${shot.id}`}
                                   type="button"
                                   onClick={() => setLightboxIdx(gIdx)}
-                                  className="group relative overflow-hidden rounded-xl border border-white/10 bg-[#0B0E1D] text-left transition hover:-translate-y-0.5 hover:border-[#FF6F57] focus:outline-none focus:ring-2 focus:ring-[#FF6F57]"
+                                  className="group relative overflow-hidden border border-[#2A2F56]/12 bg-[#F6F5F2] text-left transition hover:border-[#FF6F57] focus:outline-none focus:ring-2 focus:ring-[#FF6F57] cursor-pointer"
                                 >
-                                  <div className="relative aspect-video w-full overflow-hidden bg-black/40">
+                                  <div className="relative aspect-video w-full overflow-hidden bg-[#191D33]">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
                                     <img
                                       src={shot.src}
                                       alt={`${title} — ${shot.clipName}`}
                                       loading="lazy"
-                                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                                      className="h-full w-full object-cover object-[50%_20%] transition duration-300 group-hover:scale-[1.03]"
                                     />
-                                    <div className="absolute inset-0 flex items-center justify-center bg-black/0 transition group-hover:bg-black/35">
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 transition group-hover:opacity-100">
-                                        <Expand className="h-3 w-3 text-[#FFC557]" />
-                                        Ver grande
+                                    <div className="absolute inset-0 flex items-end justify-end bg-gradient-to-t from-[#2A2F56]/60 via-transparent to-transparent p-2 opacity-0 transition group-hover:opacity-100">
+                                      <span className="inline-flex items-center gap-1 bg-[#FF6F57] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                                        <Expand className="h-3 w-3" />
+                                        Ampliar
                                       </span>
                                     </div>
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-[11px] text-slate-400">
-                                    <span className="truncate font-medium text-slate-300">
-                                      #{shot.id} · {shot.clipName}
+                                  <div className="flex items-center justify-between gap-2 border-t border-[#2A2F56]/8 bg-white px-2.5 py-2 text-[11px]">
+                                    <span className="truncate font-medium text-[#2A2F56]">
+                                      <span className="font-bold text-[#FF6F57]">#{shot.id}</span> ·{' '}
+                                      {shot.clipName}
                                     </span>
-                                    <span className="shrink-0 text-[10px] text-slate-500">
-                                      {shot.durationSec}s
-                                    </span>
+                                    {shot.durationSec > 0 && (
+                                      <span className="shrink-0 font-mono text-[10px] text-[#2A2F56]/45">
+                                        {shot.durationSec}s
+                                      </span>
+                                    )}
                                   </div>
                                 </button>
                               );
@@ -858,33 +853,31 @@ export default function ZincLocationCatalog() {
             </div>
           )}
 
-          {/* Subtle Co-Branded Footer */}
-          <footer className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-6 text-xs text-slate-500 sm:flex-row">
-            <div className="flex items-center gap-3">
+          {/* Editorial Co-Branded Footer */}
+          <footer className="mt-14 flex flex-col items-center justify-between gap-4 border-t-2 border-[#2A2F56] pt-6 text-xs text-[#2A2F56]/65 sm:flex-row">
+            <div className="flex items-center gap-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/wordmark-1.svg" alt="MANGOAMARGO" className="h-4 w-auto" />
+              <span className="text-[#FF6F57] font-bold">×</span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/brand/wordmark-2.svg"
-                alt="MANGOAMARGO"
-                className="h-4 w-auto opacity-80"
-              />
-              <span>×</span>
-              <img
-                src="/catalogo/zinc-nacional/brand/zinc-nacional-white.png"
+                src="/catalogo/zinc-nacional/brand/zinc-nacional-navy.png"
                 alt="Zinc Nacional"
-                className="h-4 w-auto opacity-80"
+                className="h-4 w-auto"
               />
             </div>
-            <div>Catálogo visual de locaciones · Uso interno de producción</div>
+            <div className="font-medium">Catálogo de Locaciones · Uso interno de producción</div>
           </footer>
         </main>
       </div>
 
-      {/* Full-Screen Keyboard Lightbox */}
+      {/* Cinema Full-Screen Lightbox (Pure dark room for optimal photo inspection + keyboard ← → Esc) */}
       {currentLbItem && lightboxIdx !== null && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Visualizador de capturas"
-          className="fixed inset-0 z-[100] flex flex-col justify-between bg-[#070A17]/95 p-3 backdrop-blur-md sm:p-5"
+          className="fixed inset-0 z-[100] flex flex-col justify-between bg-[#0B0D14]/96 p-3 backdrop-blur-md sm:p-5"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxIdx(null);
           }}
@@ -901,64 +894,65 @@ export default function ZincLocationCatalog() {
             }
           }}
         >
-          {/* Top info bar */}
+          {/* Top bar */}
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-[#FF6F57]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="bg-[#FF6F57] px-2 py-0.5 text-xs font-bold text-white">
                   {String(currentLbItem.loc.index).padStart(2, '0')}
                 </span>
-                <span className="truncate text-sm font-semibold text-white sm:text-base">
+                <span className="truncate text-sm font-bold text-white sm:text-base">
                   {getTitle(currentLbItem.loc)}
                 </span>
               </div>
-              <div className="mt-0.5 text-xs text-slate-400">
-                #{currentLbItem.shot.id} · {currentLbItem.shot.clipName} (
-                {currentLbItem.shot.durationSec}s) · Captura {currentLbItem.idxInLoc + 1} de{' '}
-                {currentLbItem.totalInLoc} en esta locación
+              <div className="mt-1 text-xs text-white/60">
+                #{currentLbItem.shot.id} · {currentLbItem.shot.clipName}
+                {currentLbItem.shot.durationSec > 0 ? ` (${currentLbItem.shot.durationSec}s)` : ''}{' '}
+                · Captura {currentLbItem.idxInLoc + 1} de {currentLbItem.totalInLoc} en esta locación
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => setLightboxIdx(null)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-medium text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57]"
+              className="inline-flex shrink-0 items-center gap-1.5 border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] cursor-pointer"
             >
               <X className="h-4 w-4" />
               <span className="hidden sm:inline">Cerrar (Esc)</span>
             </button>
           </div>
 
-          {/* Center Image Stage */}
+          {/* Main Photo Stage */}
           <div className="relative my-3 flex min-h-0 flex-1 items-center justify-center">
             <button
               type="button"
               onClick={() => stepLightbox(-1)}
-              className="absolute left-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-[#12162E]/85 text-white shadow-lg transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:left-4 sm:h-12 sm:w-12"
+              className="absolute left-1 z-10 flex h-11 w-11 items-center justify-center border border-white/25 bg-[#2A2F56]/90 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:left-4 sm:h-12 sm:w-12 cursor-pointer"
               aria-label="Foto anterior"
             >
               <ChevronLeft className="h-6 w-6" />
             </button>
 
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={currentLbItem.shot.src}
               alt={`${getTitle(currentLbItem.loc)} — ${currentLbItem.shot.clipName}`}
-              className="max-h-[70vh] max-w-[90vw] rounded-xl border border-white/10 object-contain shadow-2xl sm:max-h-[74vh] sm:max-w-[82vw]"
+              className="max-h-[75vh] max-w-[92vw] object-contain shadow-2xl sm:max-h-[78vh] sm:max-w-[84vw]"
             />
 
             <button
               type="button"
               onClick={() => stepLightbox(1)}
-              className="absolute right-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-[#12162E]/85 text-white shadow-lg transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:right-4 sm:h-12 sm:w-12"
+              className="absolute right-1 z-10 flex h-11 w-11 items-center justify-center border border-white/25 bg-[#2A2F56]/90 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:right-4 sm:h-12 sm:w-12 cursor-pointer"
               aria-label="Foto siguiente"
             >
               <ChevronRight className="h-6 w-6" />
             </button>
           </div>
 
-          {/* Bottom Filmstrip of Current Location + Hint */}
+          {/* Bottom Filmstrip */}
           <div className="mx-auto w-full max-w-5xl space-y-2">
-            <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1">
+            <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-1">
               {currentLbItem.loc.shots.map((s) => {
                 const targetIdx = shotIndexByKey.get(`${currentLbItem.loc.id}:${s.id}`);
                 const isSelected = targetIdx === lightboxIdx;
@@ -969,32 +963,37 @@ export default function ZincLocationCatalog() {
                     onClick={() => {
                       if (targetIdx !== undefined) setLightboxIdx(targetIdx);
                     }}
-                    className={`h-12 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${
+                    className={`h-12 w-20 shrink-0 overflow-hidden border-2 transition cursor-pointer ${
                       isSelected
-                        ? 'border-[#FF6F57] ring-2 ring-[#FF6F57]/40'
-                        : 'border-white/10 opacity-55 hover:opacity-100'
+                        ? 'border-[#FF6F57]'
+                        : 'border-white/15 opacity-50 hover:opacity-100'
                     }`}
                   >
-                    <img src={s.src} alt={s.clipName} className="h-full w-full object-cover" />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={s.src}
+                      alt={s.clipName}
+                      className="h-full w-full object-cover object-[50%_20%]"
+                    />
                   </button>
                 );
               })}
             </div>
-            <div className="text-center text-[11px] text-slate-400">
+            <div className="text-center text-[11px] text-white/55">
               {lightboxIdx + 1} / {flatShots.length} total · Usa las flechas{' '}
-              <span className="font-mono text-slate-200">←</span> y{' '}
-              <span className="font-mono text-slate-200">→</span> del teclado para cambiar ·{' '}
-              <span className="font-mono text-slate-200">Esc</span> para cerrar
+              <span className="font-mono text-[#FFC557]">←</span> y{' '}
+              <span className="font-mono text-[#FFC557]">→</span> para navegar ·{' '}
+              <span className="font-mono text-[#FFC557]">Esc</span> para cerrar
             </div>
           </div>
         </div>
       )}
 
-      {/* Toast Notification */}
+      {/* Flat Editorial Toast */}
       {toast && (
-        <div className="fixed right-5 bottom-5 z-[110] flex items-center gap-2 rounded-xl border border-[#FF6F57]/40 bg-[#1B2142] px-4 py-2.5 text-xs font-medium text-white shadow-xl">
+        <div className="fixed right-5 bottom-5 z-[110] flex items-center gap-2.5 border-l-4 border-[#FF6F57] bg-[#2A2F56] px-4 py-3 text-xs font-semibold text-white shadow-xl">
           {syncState === 'cloud' ? (
-            <Cloud className="h-4 w-4 text-emerald-400" />
+            <Cloud className="h-4 w-4 text-[#FFC557]" />
           ) : (
             <CloudOff className="h-4 w-4 text-[#FFC557]" />
           )}

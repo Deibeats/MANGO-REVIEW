@@ -1,4 +1,4 @@
-// Auto-generated from Zinc Nacional visual scouting catalog
+// Auto-generated from Zinc Nacional visual scouting catalog (v3 visually curated)
 export interface CatalogGroup {
   id: string;
   label: string;
@@ -55,10 +55,10 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
     "id": "01_Hornos_Rotatorios_Waelz",
     "groupId": "procesos",
     "folder": "01_Hornos_Rotatorios_Waelz",
-    "defaultTitle": "Hornos Rotatorios Waelz (Exterior, Ductos y Cabina)",
+    "defaultTitle": "Hornos Rotatorios Waelz (Exterior, Ductos y Horno Activo)",
     "defaultBlock": "Corazón Industrial / Escala",
-    "shotsNote": "Contrapicada épica al horno rotatorio, ingenieros revisando planos con horno de fondo, vista interior desde cabina de control con monitores.",
-    "lightEpp": "Luz natural nublada/hora dorada en exterior; cabina con luz interior mixta. EPP completo: casco, lentes, chaleco/uniforme y botas.",
+    "shotsNote": "Contrapicada épica al horno rotatorio, vaciado de metal fundido en horno activo, ingenieros revisando planos con horno de fondo y retratos heroicos.",
+    "lightEpp": "Luz natural nublada/hora dorada en exterior; alto contraste en zona de hornos activos. EPP completo: casco, lentes, traje térmico/uniforme y botas.",
     "shots": [
       {
         "id": 1,
@@ -97,15 +97,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
       },
       {
-        "id": 5,
-        "file": "005_C1547.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/005_C1547.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/005_C1547.jpg",
-        "clipName": "C1547.MP4",
-        "durationSec": 11.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
-      },
-      {
         "id": 6,
         "file": "006_C1549.jpg",
         "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/006_C1549.jpg",
@@ -124,39 +115,12 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
       },
       {
-        "id": 62,
-        "file": "062_C2270.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/062_C2270.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/062_C2270.jpg",
-        "clipName": "C2270.MP4",
-        "durationSec": 17.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
         "id": 63,
         "file": "063_C2271.jpg",
         "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/063_C2271.jpg",
         "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/063_C2271.jpg",
         "clipName": "C2271.MP4",
         "durationSec": 11.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 64,
-        "file": "064_C2274.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/064_C2274.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/064_C2274.jpg",
-        "clipName": "C2274.MP4",
-        "durationSec": 10.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 65,
-        "file": "065_C2276.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/065_C2276.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/065_C2276.jpg",
-        "clipName": "C2276.MP4",
-        "durationSec": 14.0,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
       },
       {
@@ -169,22 +133,40 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Footage compartido por Zinc\\OneDrive_2025-10-20\\Recorrido 26 Sept\\Horizontales"
       },
       {
-        "id": 154,
-        "file": "154_C7366.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/154_C7366.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/154_C7366.jpg",
-        "clipName": "C7366.MP4",
-        "durationSec": 20.0,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
+        "id": 301,
+        "file": "301__DSC2588.jpg",
+        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/301__DSC2588.jpg",
+        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/301__DSC2588.jpg",
+        "clipName": "_DSC2588.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Hornero"
       },
       {
-        "id": 155,
-        "file": "155_C7367.jpg",
-        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/155_C7367.jpg",
-        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/155_C7367.jpg",
-        "clipName": "C7367.MP4",
-        "durationSec": 11.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
+        "id": 302,
+        "file": "302__DSC2616.jpg",
+        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/302__DSC2616.jpg",
+        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/302__DSC2616.jpg",
+        "clipName": "_DSC2616.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Hornero"
+      },
+      {
+        "id": 303,
+        "file": "303__DSC2540.jpg",
+        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/303__DSC2540.jpg",
+        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/303__DSC2540.jpg",
+        "clipName": "_DSC2540.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Planta 1"
+      },
+      {
+        "id": 304,
+        "file": "304__DSC2561.jpg",
+        "src": "/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/304__DSC2561.jpg",
+        "localSrc": "Locaciones_Por_Espacio/01_Hornos_Rotatorios_Waelz/304__DSC2561.jpg",
+        "clipName": "_DSC2561.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Planta 1"
       }
     ]
   },
@@ -235,15 +217,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
       },
       {
-        "id": 11,
-        "file": "011_C1559.jpg",
-        "src": "/catalogo/zinc-nacional/shots/02_Grua_Viajera_y_Bandas/011_C1559.jpg",
-        "localSrc": "Locaciones_Por_Espacio/02_Grua_Viajera_y_Bandas/011_C1559.jpg",
-        "clipName": "C1559.MP4",
-        "durationSec": 4.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
-      },
-      {
         "id": 12,
         "file": "012_C1560.jpg",
         "src": "/catalogo/zinc-nacional/shots/02_Grua_Viajera_y_Bandas/012_C1560.jpg",
@@ -268,15 +241,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/02_Grua_Viajera_y_Bandas/014_C1562.jpg",
         "clipName": "C1562.MP4",
         "durationSec": 12.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
-      },
-      {
-        "id": 15,
-        "file": "015_C1565.jpg",
-        "src": "/catalogo/zinc-nacional/shots/02_Grua_Viajera_y_Bandas/015_C1565.jpg",
-        "localSrc": "Locaciones_Por_Espacio/02_Grua_Viajera_y_Bandas/015_C1565.jpg",
-        "clipName": "C1565.MP4",
-        "durationSec": 8.5,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
       },
       {
@@ -355,30 +319,12 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
       },
       {
-        "id": 52,
-        "file": "052_C2209.jpg",
-        "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/052_C2209.jpg",
-        "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/052_C2209.jpg",
-        "clipName": "C2209.MP4",
-        "durationSec": 13.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
-      },
-      {
         "id": 53,
         "file": "053_C2215.jpg",
         "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/053_C2215.jpg",
         "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/053_C2215.jpg",
         "clipName": "C2215.MP4",
         "durationSec": 8.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
-      },
-      {
-        "id": 54,
-        "file": "054_C2217.jpg",
-        "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/054_C2217.jpg",
-        "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/054_C2217.jpg",
-        "clipName": "C2217.MP4",
-        "durationSec": 4.0,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
       },
       {
@@ -425,33 +371,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "clipName": "C6738.MP4",
         "durationSec": 7.5,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 111,
-        "file": "111_C6740.jpg",
-        "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/111_C6740.jpg",
-        "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/111_C6740.jpg",
-        "clipName": "C6740.MP4",
-        "durationSec": 6.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 112,
-        "file": "112_C6744.jpg",
-        "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/112_C6744.jpg",
-        "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/112_C6744.jpg",
-        "clipName": "C6744.MP4",
-        "durationSec": 15.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 114,
-        "file": "114_C6753.jpg",
-        "src": "/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/114_C6753.jpg",
-        "localSrc": "Locaciones_Por_Espacio/03_Oxzinal_Silos_y_Envasadora/114_C6753.jpg",
-        "clipName": "C6753.MP4",
-        "durationSec": 6.5,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
       }
     ]
   },
@@ -472,15 +391,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/04_Patio_Lingotes_Zinc/024_C1720.jpg",
         "clipName": "C1720.MP4",
         "durationSec": 8.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
-      },
-      {
-        "id": 25,
-        "file": "025_C1723.jpg",
-        "src": "/catalogo/zinc-nacional/shots/04_Patio_Lingotes_Zinc/025_C1723.jpg",
-        "localSrc": "Locaciones_Por_Espacio/04_Patio_Lingotes_Zinc/025_C1723.jpg",
-        "clipName": "C1723.MP4",
-        "durationSec": 9.0,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
       },
       {
@@ -568,24 +478,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
       },
       {
-        "id": 33,
-        "file": "033_C1738.jpg",
-        "src": "/catalogo/zinc-nacional/shots/05_Vias_Ferrocarril_y_Tolvas/033_C1738.jpg",
-        "localSrc": "Locaciones_Por_Espacio/05_Vias_Ferrocarril_y_Tolvas/033_C1738.jpg",
-        "clipName": "C1738.MP4",
-        "durationSec": 5.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
-      },
-      {
-        "id": 34,
-        "file": "034_C1739.jpg",
-        "src": "/catalogo/zinc-nacional/shots/05_Vias_Ferrocarril_y_Tolvas/034_C1739.jpg",
-        "localSrc": "Locaciones_Por_Espacio/05_Vias_Ferrocarril_y_Tolvas/034_C1739.jpg",
-        "clipName": "C1739.MP4",
-        "durationSec": 17.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
-      },
-      {
         "id": 35,
         "file": "035_C1742.jpg",
         "src": "/catalogo/zinc-nacional/shots/05_Vias_Ferrocarril_y_Tolvas/035_C1742.jpg",
@@ -634,15 +526,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
       },
       {
-        "id": 39,
-        "file": "039_C2116.jpg",
-        "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/039_C2116.jpg",
-        "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/039_C2116.jpg",
-        "clipName": "C2116.MP4",
-        "durationSec": 5.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
-      },
-      {
         "id": 40,
         "file": "040_C2119.jpg",
         "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/040_C2119.jpg",
@@ -679,15 +562,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
       },
       {
-        "id": 44,
-        "file": "044_C2134.jpg",
-        "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/044_C2134.jpg",
-        "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/044_C2134.jpg",
-        "clipName": "C2134.MP4",
-        "durationSec": 10.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 2"
-      },
-      {
         "id": 45,
         "file": "045_C2140.jpg",
         "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/045_C2140.jpg",
@@ -703,33 +577,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/066_C2279.jpg",
         "clipName": "C2279.MP4",
         "durationSec": 21.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 67,
-        "file": "067_C2281.jpg",
-        "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/067_C2281.jpg",
-        "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/067_C2281.jpg",
-        "clipName": "C2281.MP4",
-        "durationSec": 16.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 68,
-        "file": "068_C2282.jpg",
-        "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/068_C2282.jpg",
-        "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/068_C2282.jpg",
-        "clipName": "C2282.MP4",
-        "durationSec": 19.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 69,
-        "file": "069_C2283.jpg",
-        "src": "/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/069_C2283.jpg",
-        "localSrc": "Locaciones_Por_Espacio/06_Almacen_SuperSacos_y_Montacargas/069_C2283.jpg",
-        "clipName": "C2283.MP4",
-        "durationSec": 6.5,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
       },
       {
@@ -790,39 +637,12 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
       },
       {
-        "id": 128,
-        "file": "128_C6958.jpg",
-        "src": "/catalogo/zinc-nacional/shots/07_Planta_Cartoncillo/128_C6958.jpg",
-        "localSrc": "Locaciones_Por_Espacio/07_Planta_Cartoncillo/128_C6958.jpg",
-        "clipName": "C6958.MP4",
-        "durationSec": 7.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
-      },
-      {
         "id": 129,
         "file": "129_C6965.jpg",
         "src": "/catalogo/zinc-nacional/shots/07_Planta_Cartoncillo/129_C6965.jpg",
         "localSrc": "Locaciones_Por_Espacio/07_Planta_Cartoncillo/129_C6965.jpg",
         "clipName": "C6965.MP4",
         "durationSec": 8.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
-      },
-      {
-        "id": 130,
-        "file": "130_C6968.jpg",
-        "src": "/catalogo/zinc-nacional/shots/07_Planta_Cartoncillo/130_C6968.jpg",
-        "localSrc": "Locaciones_Por_Espacio/07_Planta_Cartoncillo/130_C6968.jpg",
-        "clipName": "C6968.MP4",
-        "durationSec": 5.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
-      },
-      {
-        "id": 131,
-        "file": "131_C6969.jpg",
-        "src": "/catalogo/zinc-nacional/shots/07_Planta_Cartoncillo/131_C6969.jpg",
-        "localSrc": "Locaciones_Por_Espacio/07_Planta_Cartoncillo/131_C6969.jpg",
-        "clipName": "C6969.MP4",
-        "durationSec": 6.0,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
       },
       {
@@ -908,24 +728,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "clipName": "C7004.MP4",
         "durationSec": 8.5,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
-      },
-      {
-        "id": 140,
-        "file": "140_C7005.jpg",
-        "src": "/catalogo/zinc-nacional/shots/08_Tratamiento_Agua_Clarificador/140_C7005.jpg",
-        "localSrc": "Locaciones_Por_Espacio/08_Tratamiento_Agua_Clarificador/140_C7005.jpg",
-        "clipName": "C7005.MP4",
-        "durationSec": 7.5,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
-      },
-      {
-        "id": 141,
-        "file": "141_C7007.jpg",
-        "src": "/catalogo/zinc-nacional/shots/08_Tratamiento_Agua_Clarificador/141_C7007.jpg",
-        "localSrc": "Locaciones_Por_Espacio/08_Tratamiento_Agua_Clarificador/141_C7007.jpg",
-        "clipName": "C7007.MP4",
-        "durationSec": 6.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Cartoncillo"
       }
     ]
   },
@@ -946,15 +748,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/09_Laboratorios_Calidad/055_C2253.jpg",
         "clipName": "C2253.MP4",
         "durationSec": 26.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
-      },
-      {
-        "id": 56,
-        "file": "056_C2255.jpg",
-        "src": "/catalogo/zinc-nacional/shots/09_Laboratorios_Calidad/056_C2255.jpg",
-        "localSrc": "Locaciones_Por_Espacio/09_Laboratorios_Calidad/056_C2255.jpg",
-        "clipName": "C2255.MP4",
-        "durationSec": 22.5,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Día 3"
       },
       {
@@ -1029,8 +822,8 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
     "folder": "10_Cuartos_Control_y_Subestacion",
     "defaultTitle": "Cuartos de Control y Tableros Eléctricos",
     "defaultBlock": "Tecnología / Operación Segura",
-    "shotsNote": "Monitoreo en pantallas de control, técnico inspeccionando tableros Square D con guantes dieléctricos y casco amarillo.",
-    "lightEpp": "Espacios compactos; lente angular (24–35mm) + detalle cerrado de manos y pantallas.",
+    "shotsNote": "Cabina de control con ventanal panorámico hacia planta Waelz, monitoreo en pantallas SCADA y técnico inspeccionando tableros Square D con guantes dieléctricos.",
+    "lightEpp": "Espacios con mezcla de luz de pantallas y ventanal; lente angular (24–35mm) + detalle cerrado de manos y monitores.",
     "shots": [
       {
         "id": 17,
@@ -1039,15 +832,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/10_Cuartos_Control_y_Subestacion/017_C1570.jpg",
         "clipName": "C1570.MP4",
         "durationSec": 4.5,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
-      },
-      {
-        "id": 18,
-        "file": "018_C1572.jpg",
-        "src": "/catalogo/zinc-nacional/shots/10_Cuartos_Control_y_Subestacion/018_C1572.jpg",
-        "localSrc": "Locaciones_Por_Espacio/10_Cuartos_Control_y_Subestacion/018_C1572.jpg",
-        "clipName": "C1572.MP4",
-        "durationSec": 6.5,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Scouting"
       },
       {
@@ -1076,6 +860,24 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "clipName": "C6844.MP4",
         "durationSec": 8.0,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
+      },
+      {
+        "id": 305,
+        "file": "305__DSC2511.jpg",
+        "src": "/catalogo/zinc-nacional/shots/10_Cuartos_Control_y_Subestacion/305__DSC2511.jpg",
+        "localSrc": "Locaciones_Por_Espacio/10_Cuartos_Control_y_Subestacion/305__DSC2511.jpg",
+        "clipName": "_DSC2511.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Planta 1"
+      },
+      {
+        "id": 306,
+        "file": "306__DSC2521.jpg",
+        "src": "/catalogo/zinc-nacional/shots/10_Cuartos_Control_y_Subestacion/306__DSC2521.jpg",
+        "localSrc": "Locaciones_Por_Espacio/10_Cuartos_Control_y_Subestacion/306__DSC2521.jpg",
+        "clipName": "_DSC2521.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 2\\Entregable\\Planta 1"
       }
     ]
   },
@@ -1108,15 +910,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Footage compartido por Zinc\\OneDrive_2025-10-20\\Recorrido 26 Sept\\Horizontales"
       },
       {
-        "id": 83,
-        "file": "083_IMG_1765.jpg",
-        "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/083_IMG_1765.jpg",
-        "localSrc": "Locaciones_Por_Espacio/11_Talleres_Mantenimiento_y_Maquinaria/083_IMG_1765.jpg",
-        "clipName": "IMG_1765.MOV",
-        "durationSec": 13.3,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Footage compartido por Zinc\\OneDrive_2025-10-20\\Recorrido 26 Sept\\Horizontales"
-      },
-      {
         "id": 84,
         "file": "084_IMG_1775.jpg",
         "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/084_IMG_1775.jpg",
@@ -1135,39 +928,12 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Footage compartido por Zinc\\OneDrive_2025-10-20\\Recorrido 26 Sept\\Horizontales"
       },
       {
-        "id": 115,
-        "file": "115_C6756.jpg",
-        "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/115_C6756.jpg",
-        "localSrc": "Locaciones_Por_Espacio/11_Talleres_Mantenimiento_y_Maquinaria/115_C6756.jpg",
-        "clipName": "C6756.MP4",
-        "durationSec": 9.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
         "id": 116,
         "file": "116_C6760.jpg",
         "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/116_C6760.jpg",
         "localSrc": "Locaciones_Por_Espacio/11_Talleres_Mantenimiento_y_Maquinaria/116_C6760.jpg",
         "clipName": "C6760.MP4",
         "durationSec": 13.0,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 117,
-        "file": "117_C6763.jpg",
-        "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/117_C6763.jpg",
-        "localSrc": "Locaciones_Por_Espacio/11_Talleres_Mantenimiento_y_Maquinaria/117_C6763.jpg",
-        "clipName": "C6763.MP4",
-        "durationSec": 9.5,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 118,
-        "file": "118_C6767.jpg",
-        "src": "/catalogo/zinc-nacional/shots/11_Talleres_Mantenimiento_y_Maquinaria/118_C6767.jpg",
-        "localSrc": "Locaciones_Por_Espacio/11_Talleres_Mantenimiento_y_Maquinaria/118_C6767.jpg",
-        "clipName": "C6767.MP4",
-        "durationSec": 10.0,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
       },
       {
@@ -1186,19 +952,91 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
     "id": "12_Servicio_Medico_Salud",
     "groupId": "soporte",
     "folder": "12_Servicio_Medico_Salud",
-    "defaultTitle": "Servicio Médico / Enfermería en Planta",
+    "defaultTitle": "Servicio Médico, Enfermería y Sala de Lactancia",
     "defaultBlock": "Gente / Salud y Bienestar",
-    "shotsNote": "Chequeo de salud/toma de presión a colaboradores.",
-    "lightEpp": "Interior blanco bien iluminado; toma breve de respaldo para bloque de bienestar laboral.",
+    "shotsNote": "Toma de presión arterial, cabina de audiometría (operadora y paciente), consultorio médico, estación de enfermería y sala de lactancia.",
+    "lightEpp": "Interiores blancos muy limpios y bien iluminados; usar luz suave de relleno (Amaran 120W) para tonos de piel cálidos.",
     "shots": [
       {
-        "id": 80,
-        "file": "080_IMG_1738.jpg",
-        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/080_IMG_1738.jpg",
-        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/080_IMG_1738.jpg",
-        "clipName": "IMG_1738.MOV",
-        "durationSec": 3.1,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Footage compartido por Zinc\\OneDrive_2025-10-20\\Recorrido 26 Sept\\Horizontales"
+        "id": 307,
+        "file": "307__DSC2045.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/307__DSC2045.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/307__DSC2045.jpg",
+        "clipName": "_DSC2045.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 308,
+        "file": "308__DSC2050.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/308__DSC2050.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/308__DSC2050.jpg",
+        "clipName": "_DSC2050.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 309,
+        "file": "309__DSC2053.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/309__DSC2053.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/309__DSC2053.jpg",
+        "clipName": "_DSC2053.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 310,
+        "file": "310__DSC2068.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/310__DSC2068.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/310__DSC2068.jpg",
+        "clipName": "_DSC2068.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 311,
+        "file": "311__DSC2083.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/311__DSC2083.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/311__DSC2083.jpg",
+        "clipName": "_DSC2083.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 312,
+        "file": "312__DSC2095.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/312__DSC2095.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/312__DSC2095.jpg",
+        "clipName": "_DSC2095.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 313,
+        "file": "313__DSC2115.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/313__DSC2115.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/313__DSC2115.jpg",
+        "clipName": "_DSC2115.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 314,
+        "file": "314__DSC2133.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/314__DSC2133.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/314__DSC2133.jpg",
+        "clipName": "_DSC2133.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Area Medica"
+      },
+      {
+        "id": 315,
+        "file": "315__DSC1980.jpg",
+        "src": "/catalogo/zinc-nacional/shots/12_Servicio_Medico_Salud/315__DSC1980.jpg",
+        "localSrc": "Locaciones_Por_Espacio/12_Servicio_Medico_Salud/315__DSC1980.jpg",
+        "clipName": "_DSC1980.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 1\\Entregable\\Dia 1\\Cuarto de Maternidad"
       }
     ]
   },
@@ -1249,39 +1087,12 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
       },
       {
-        "id": 125,
-        "file": "125_C6859.jpg",
-        "src": "/catalogo/zinc-nacional/shots/13_Oficinas_y_Sala_Capacitacion/125_C6859.jpg",
-        "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/125_C6859.jpg",
-        "clipName": "C6859.MP4",
-        "durationSec": 4.5,
-        "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 159,
-        "file": "159_C7374.jpg",
-        "src": "/catalogo/zinc-nacional/shots/13_Oficinas_y_Sala_Capacitacion/159_C7374.jpg",
-        "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/159_C7374.jpg",
-        "clipName": "C7374.MP4",
-        "durationSec": 3.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
         "id": 201,
         "file": "201_C5264.jpg",
         "src": "/catalogo/zinc-nacional/shots/13_Oficinas_y_Sala_Capacitacion/201_C5264.jpg",
         "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/201_C5264.jpg",
         "clipName": "C5264.MP4",
         "durationSec": 15.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Feria Ambiental\\FX3"
-      },
-      {
-        "id": 203,
-        "file": "203_C5266.jpg",
-        "src": "/catalogo/zinc-nacional/shots/13_Oficinas_y_Sala_Capacitacion/203_C5266.jpg",
-        "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/203_C5266.jpg",
-        "clipName": "C5266.MP4",
-        "durationSec": 19.5,
         "subfolder": "2026\\Proyectos\\Eventos\\Feria Ambiental\\FX3"
       },
       {
@@ -1300,15 +1111,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/214_C5279.jpg",
         "clipName": "C5279.MP4",
         "durationSec": 28.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Feria Ambiental\\FX3"
-      },
-      {
-        "id": 215,
-        "file": "215_C5280.jpg",
-        "src": "/catalogo/zinc-nacional/shots/13_Oficinas_y_Sala_Capacitacion/215_C5280.jpg",
-        "localSrc": "Locaciones_Por_Espacio/13_Oficinas_y_Sala_Capacitacion/215_C5280.jpg",
-        "clipName": "C5280.MP4",
-        "durationSec": 67.1,
         "subfolder": "2026\\Proyectos\\Eventos\\Feria Ambiental\\FX3"
       }
     ]
@@ -1330,24 +1132,6 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/019_C1691.jpg",
         "clipName": "C1691.MP4",
         "durationSec": 23.0,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
-      },
-      {
-        "id": 20,
-        "file": "020_C1692.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/020_C1692.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/020_C1692.jpg",
-        "clipName": "C1692.MP4",
-        "durationSec": 83.1,
-        "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
-      },
-      {
-        "id": 21,
-        "file": "021_C1693.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/021_C1693.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/021_C1693.jpg",
-        "clipName": "C1693.MP4",
-        "durationSec": 12.5,
         "subfolder": "2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\FX3"
       },
       {
@@ -1385,180 +1169,144 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
         "clipName": "C6734.MP4",
         "durationSec": 8.0,
         "subfolder": "2026\\Proyectos\\Homenaje a la lealtad\\Filmaciones\\FX3\\Metalúrgica\\Diversos tiros"
-      },
-      {
-        "id": 147,
-        "file": "147_C7329.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/147_C7329.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/147_C7329.jpg",
-        "clipName": "C7329.MP4",
-        "durationSec": 9.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 148,
-        "file": "148_C7332.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/148_C7332.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/148_C7332.jpg",
-        "clipName": "C7332.MP4",
-        "durationSec": 14.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 149,
-        "file": "149_C7338.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/149_C7338.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/149_C7338.jpg",
-        "clipName": "C7338.MP4",
-        "durationSec": 12.0,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 150,
-        "file": "150_C7345.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/150_C7345.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/150_C7345.jpg",
-        "clipName": "C7345.MP4",
-        "durationSec": 12.0,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 151,
-        "file": "151_C7353.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/151_C7353.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/151_C7353.jpg",
-        "clipName": "C7353.MP4",
-        "durationSec": 12.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 152,
-        "file": "152_C7358.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/152_C7358.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/152_C7358.jpg",
-        "clipName": "C7358.MP4",
-        "durationSec": 3.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
-      },
-      {
-        "id": 153,
-        "file": "153_C7360.jpg",
-        "src": "/catalogo/zinc-nacional/shots/14_Accesos_Exteriores_y_Camiones/153_C7360.jpg",
-        "localSrc": "Locaciones_Por_Espacio/14_Accesos_Exteriores_y_Camiones/153_C7360.jpg",
-        "clipName": "C7360.MP4",
-        "durationSec": 11.5,
-        "subfolder": "2026\\Proyectos\\Reel Orgullo que trasciende fronteras\\Videos\\Originales"
       }
     ]
   },
   {
     "index": 15,
-    "id": "15_Campo_Deportivo_y_Brigadistas",
+    "id": "15_Campos_Deportivos_y_Eventos",
     "groupId": "cultura",
-    "folder": "15_Campo_Deportivo_y_Brigadistas",
-    "defaultTitle": "Campo Deportivo y Zona de Prácticas de Brigadistas",
-    "defaultBlock": "Seguridad / Trabajo en Equipo",
-    "shotsNote": "Prácticas de brigada contra incendios con camión de bomberos y trabajo coordinado en campo abierto.",
-    "lightEpp": "Exterior abierto con pasto; gran impacto visual para el pilar de seguridad industrial.",
+    "folder": "15_Campos_Deportivos_y_Eventos",
+    "defaultTitle": "Campos Deportivos y de Eventos Zinc Nacional",
+    "defaultBlock": "Deporte / Eventos y Convivencia",
+    "shotsNote": "Partidos de fútbol (Club Delfines / Christmas Cup), actividades de Feria Mundialista, Posadas familiares y tomas aéreas del campo verde.",
+    "lightEpp": "Exterior amplio con pasto y montaña de fondo; ideal en mañana o tarde para eventos deportivos, convivencia familiar y tomas con dron.",
     "shots": [
       {
-        "id": 183,
-        "file": "183_C6516.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/183_C6516.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/183_C6516.jpg",
-        "clipName": "C6516.MP4",
-        "durationSec": 8.5,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 173,
+        "file": "173_DJI_20261206123708_0535_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/173_DJI_20261206123708_0535_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/173_DJI_20261206123708_0535_D.jpg",
+        "clipName": "DJI_20261206123708_0535_D.MP4",
+        "durationSec": 15.2,
+        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
       },
       {
-        "id": 190,
-        "file": "190_C6534.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/190_C6534.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/190_C6534.jpg",
-        "clipName": "C6534.MP4",
-        "durationSec": 5.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 316,
+        "file": "316__DSC4471.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/316__DSC4471.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/316__DSC4471.jpg",
+        "clipName": "_DSC4471.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Delfines"
       },
       {
-        "id": 192,
-        "file": "192_C6540.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/192_C6540.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/192_C6540.jpg",
-        "clipName": "C6540.MP4",
-        "durationSec": 8.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 317,
+        "file": "317__DSC4617.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/317__DSC4617.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/317__DSC4617.jpg",
+        "clipName": "_DSC4617.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Delfines"
       },
       {
-        "id": 193,
-        "file": "193_C6542.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/193_C6542.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/193_C6542.jpg",
-        "clipName": "C6542.MP4",
-        "durationSec": 7.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 318,
+        "file": "318_C9607.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/318_C9607.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/318_C9607.jpg",
+        "clipName": "C9607.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Christmas Cup 2026\\Seleccion_Editor\\03_FUTBOL_ACCION_Y_GOLES"
       },
       {
-        "id": 194,
-        "file": "194_C6544.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/194_C6544.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/194_C6544.jpg",
-        "clipName": "C6544.MP4",
-        "durationSec": 4.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 319,
+        "file": "319_DJI_20261218143049_0015_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/319_DJI_20261218143049_0015_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/319_DJI_20261218143049_0015_D.jpg",
+        "clipName": "DJI_20261218143049_0015_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Christmas Cup 2026\\FOOTAGE\\Drone"
       },
       {
-        "id": 195,
-        "file": "195_C6546.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/195_C6546.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/195_C6546.jpg",
-        "clipName": "C6546.MP4",
-        "durationSec": 4.5,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 320,
+        "file": "320_DJI_20261218143732_0031_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/320_DJI_20261218143732_0031_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/320_DJI_20261218143732_0031_D.jpg",
+        "clipName": "DJI_20261218143732_0031_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Christmas Cup 2026\\FOOTAGE\\Drone"
       },
       {
-        "id": 197,
-        "file": "197_C6552.jpg",
-        "src": "/catalogo/zinc-nacional/shots/15_Campo_Deportivo_y_Brigadistas/197_C6552.jpg",
-        "localSrc": "Locaciones_Por_Espacio/15_Campo_Deportivo_y_Brigadistas/197_C6552.jpg",
-        "clipName": "C6552.MP4",
-        "durationSec": 5.5,
-        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+        "id": 321,
+        "file": "321__DSC0001.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/321__DSC0001.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/321__DSC0001.jpg",
+        "clipName": "_DSC0001.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Feria Mundialista\\Fotos\\Fotos Feria Mundialista"
+      },
+      {
+        "id": 322,
+        "file": "322__DSC0015.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/322__DSC0015.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/322__DSC0015.jpg",
+        "clipName": "_DSC0015.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Feria Mundialista\\Fotos\\Fotos Feria Mundialista"
+      },
+      {
+        "id": 323,
+        "file": "323__DSC0029.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/323__DSC0029.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/323__DSC0029.jpg",
+        "clipName": "_DSC0029.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Feria Mundialista\\Fotos\\Fotos Feria Mundialista"
+      },
+      {
+        "id": 324,
+        "file": "324_DJI_20260609123649_0118_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/324_DJI_20260609123649_0118_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/324_DJI_20260609123649_0118_D.jpg",
+        "clipName": "DJI_20260609123649_0118_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Eventos\\Feria Mundialista\\Drone"
+      },
+      {
+        "id": 325,
+        "file": "325_DJI_20251207132955_0001_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/325_DJI_20251207132955_0001_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/15_Campos_Deportivos_y_Eventos/325_DJI_20251207132955_0001_D.jpg",
+        "clipName": "DJI_20251207132955_0001_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2025\\Coberturas\\Posada familiar domingo 07-12-25\\Footage Posada Zinc Nacional\\Drone"
       }
     ]
   },
   {
     "index": 16,
-    "id": "16_Comunidad_Parque_y_Educacion",
+    "id": "16_Locaciones_Externas_Escuelas_Parque_Vivero",
     "groupId": "cultura",
-    "folder": "16_Comunidad_Parque_y_Educacion",
-    "defaultTitle": "Parque Comunitario, Vivero y Escuela ('Apoyando la Educación')",
+    "folder": "16_Locaciones_Externas_Escuelas_Parque_Vivero",
+    "defaultTitle": "Locaciones Externas — Escuelas, Parque Comunitario y Vivero",
     "defaultBlock": "Comunidad / Responsabilidad Social",
-    "shotsNote": "Mantenimiento de áreas verdes comunitarias, mural 'Apoyando la Educación', entrega de plantas y convivencia comunitaria.",
-    "lightEpp": "Exteriores luminosos; ideal para bloques humanos, comunidad y responsabilidad social.",
+    "shotsNote": "Escuelas ('Apoyando la Educación') a nivel de piso y con dron, mantenimiento de parque comunitario, vivero y entrega de plantas.",
+    "lightEpp": "Exteriores comunitarios fuera de planta; coordinar permisos escolares y luz de mañana/tarde para calidez humana.",
     "shots": [
       {
         "id": 91,
         "file": "091_ZINC NACIONAL.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/091_ZINC NACIONAL.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/091_ZINC NACIONAL.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/091_ZINC NACIONAL.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/091_ZINC NACIONAL.jpg",
         "clipName": "ZINC NACIONAL.mp4",
         "durationSec": 45.6,
         "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Preview"
       },
       {
-        "id": 92,
-        "file": "092_Parque - 1.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/092_Parque - 1.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/092_Parque - 1.jpg",
-        "clipName": "Parque - 1.MOV",
-        "durationSec": 10.8,
-        "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Recursos\\Videos"
-      },
-      {
         "id": 95,
         "file": "095_Parque - 14.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/095_Parque - 14.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/095_Parque - 14.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/095_Parque - 14.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/095_Parque - 14.jpg",
         "clipName": "Parque - 14.MOV",
         "durationSec": 9.9,
         "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Recursos\\Videos"
@@ -1566,26 +1314,17 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
       {
         "id": 96,
         "file": "096_Parque - 15.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/096_Parque - 15.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/096_Parque - 15.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/096_Parque - 15.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/096_Parque - 15.jpg",
         "clipName": "Parque - 15.MOV",
         "durationSec": 4.5,
         "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Recursos\\Videos"
       },
       {
-        "id": 102,
-        "file": "102_Parque - 20.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/102_Parque - 20.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/102_Parque - 20.jpg",
-        "clipName": "Parque - 20.MOV",
-        "durationSec": 7.6,
-        "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Recursos\\Videos"
-      },
-      {
         "id": 107,
         "file": "107_Parque - 28.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/107_Parque - 28.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/107_Parque - 28.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/107_Parque - 28.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/107_Parque - 28.jpg",
         "clipName": "Parque - 28.MOV",
         "durationSec": 4.1,
         "subfolder": "2025\\Videos\\Redes Sociales\\Parque\\Recursos\\Videos"
@@ -1593,8 +1332,8 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
       {
         "id": 166,
         "file": "166_04_EntregaPlantas_C4912.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/166_04_EntregaPlantas_C4912.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/166_04_EntregaPlantas_C4912.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/166_04_EntregaPlantas_C4912.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/166_04_EntregaPlantas_C4912.jpg",
         "clipName": "04_EntregaPlantas_C4912.MP4",
         "durationSec": 3.5,
         "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
@@ -1602,8 +1341,8 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
       {
         "id": 167,
         "file": "167_C3919.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/167_C3919.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/167_C3919.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/167_C3919.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/167_C3919.jpg",
         "clipName": "C3919.MP4",
         "durationSec": 20.0,
         "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
@@ -1611,35 +1350,53 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
       {
         "id": 170,
         "file": "170_C5517.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/170_C5517.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/170_C5517.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/170_C5517.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/170_C5517.jpg",
         "clipName": "C5517.MP4",
         "durationSec": 22.0,
         "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
       },
       {
-        "id": 222,
-        "file": "222_C4707.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/222_C4707.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/222_C4707.jpg",
-        "clipName": "C4707.MP4",
-        "durationSec": 6.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Día 1\\Videos"
+        "id": 171,
+        "file": "171_DJI_20260527092250_0087_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/171_DJI_20260527092250_0087_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/171_DJI_20260527092250_0087_D.jpg",
+        "clipName": "DJI_20260527092250_0087_D.MP4",
+        "durationSec": 17.1,
+        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
       },
       {
-        "id": 223,
-        "file": "223_C4711.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/223_C4711.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/223_C4711.jpg",
-        "clipName": "C4711.MP4",
-        "durationSec": 7.0,
-        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Día 1\\Videos"
+        "id": 172,
+        "file": "172_DJI_20260719084811_0007_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/172_DJI_20260719084811_0007_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/172_DJI_20260719084811_0007_D.jpg",
+        "clipName": "DJI_20260719084811_0007_D.MP4",
+        "durationSec": 12.0,
+        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
+      },
+      {
+        "id": 220,
+        "file": "220_DJI_20260527092404_0090_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/220_DJI_20260527092404_0090_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/220_DJI_20260527092404_0090_D.jpg",
+        "clipName": "DJI_20260527092404_0090_D.MP4",
+        "durationSec": 9.9,
+        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Drone"
+      },
+      {
+        "id": 221,
+        "file": "221_DJI_20260527092734_0100_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/221_DJI_20260527092734_0100_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/221_DJI_20260527092734_0100_D.jpg",
+        "clipName": "DJI_20260527092734_0100_D.MP4",
+        "durationSec": 9.4,
+        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Drone"
       },
       {
         "id": 226,
         "file": "226_C4720.jpg",
-        "src": "/catalogo/zinc-nacional/shots/16_Comunidad_Parque_y_Educacion/226_C4720.jpg",
-        "localSrc": "Locaciones_Por_Espacio/16_Comunidad_Parque_y_Educacion/226_C4720.jpg",
+        "src": "/catalogo/zinc-nacional/shots/16_Locaciones_Externas_Escuelas_Parque_Vivero/226_C4720.jpg",
+        "localSrc": "Locaciones_Por_Espacio/16_Locaciones_Externas_Escuelas_Parque_Vivero/226_C4720.jpg",
         "clipName": "C4720.MP4",
         "durationSec": 8.5,
         "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Día 1\\Videos"
@@ -1648,67 +1405,178 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
   },
   {
     "index": 17,
-    "id": "17_Tomas_Aereas_Drone",
+    "id": "17_Tomas_Aereas_Planta_Drone",
     "groupId": "cultura",
-    "folder": "17_Tomas_Aereas_Drone",
-    "defaultTitle": "Tomas Aéreas con Dron (Planta, Fachadas y Campos)",
-    "defaultBlock": "Apertura y Cierre Épico (Establecimiento)",
-    "shotsNote": "Cenitales y panorámicas con DJI Air 3S mostrando complejo completo, fachada ZN y entorno urbano/montaña.",
-    "lightEpp": "Solicitar permiso de vuelo interno en planta con anticipación; grabar en amanecer o atardecer para luz dramática.",
+    "folder": "17_Tomas_Aereas_Planta_Drone",
+    "defaultTitle": "Tomas Aéreas de la Planta (Dron)",
+    "defaultBlock": "Establecimiento / Escala Industrial",
+    "shotsNote": "Panorámicas de toda la planta industrial con Cerro de la Silla de fondo, cenitales de naves y silos blancos, torres Waelz y atardeceres dorados con DJI Air 3S.",
+    "lightEpp": "Solicitar permiso de vuelo interno en planta con anticipación; las horas doradas (amanecer/atardecer) dan el mayor impacto cinematográfico.",
     "shots": [
       {
-        "id": 171,
-        "file": "171_DJI_20260527092250_0087_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/171_DJI_20260527092250_0087_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/171_DJI_20260527092250_0087_D.jpg",
-        "clipName": "DJI_20260527092250_0087_D.MP4",
-        "durationSec": 17.1,
-        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
+        "id": 326,
+        "file": "326_DJI_20260609163853_0145_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/326_DJI_20260609163853_0145_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/326_DJI_20260609163853_0145_D.jpg",
+        "clipName": "DJI_20260609163853_0145_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
       },
       {
-        "id": 172,
-        "file": "172_DJI_20260719084811_0007_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/172_DJI_20260719084811_0007_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/172_DJI_20260719084811_0007_D.jpg",
-        "clipName": "DJI_20260719084811_0007_D.MP4",
-        "durationSec": 12.0,
-        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
+        "id": 327,
+        "file": "327_DJI_20260609164518_0155_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/327_DJI_20260609164518_0155_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/327_DJI_20260609164518_0155_D.jpg",
+        "clipName": "DJI_20260609164518_0155_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
       },
       {
-        "id": 173,
-        "file": "173_DJI_20261206123708_0535_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/173_DJI_20261206123708_0535_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/173_DJI_20261206123708_0535_D.jpg",
-        "clipName": "DJI_20261206123708_0535_D.MP4",
-        "durationSec": 15.2,
-        "subfolder": "2026\\Proyectos\\Videos\\Recap Zinc Nacional 2026\\00_APERTURA"
+        "id": 328,
+        "file": "328_DJI_20260609164742_0159_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/328_DJI_20260609164742_0159_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/328_DJI_20260609164742_0159_D.jpg",
+        "clipName": "DJI_20260609164742_0159_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
       },
       {
-        "id": 219,
-        "file": "219_DJI_20260527092250_0087_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/219_DJI_20260527092250_0087_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/219_DJI_20260527092250_0087_D.jpg",
-        "clipName": "DJI_20260527092250_0087_D.MP4",
-        "durationSec": 17.1,
-        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Drone"
+        "id": 329,
+        "file": "329_DJI_20260626124952_0187_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/329_DJI_20260626124952_0187_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/329_DJI_20260626124952_0187_D.jpg",
+        "clipName": "DJI_20260626124952_0187_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
       },
       {
-        "id": 220,
-        "file": "220_DJI_20260527092404_0090_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/220_DJI_20260527092404_0090_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/220_DJI_20260527092404_0090_D.jpg",
-        "clipName": "DJI_20260527092404_0090_D.MP4",
-        "durationSec": 9.9,
-        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Drone"
+        "id": 330,
+        "file": "330_DJI_20260626125327_0202_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/330_DJI_20260626125327_0202_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/330_DJI_20260626125327_0202_D.jpg",
+        "clipName": "DJI_20260626125327_0202_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
       },
       {
-        "id": 221,
-        "file": "221_DJI_20260527092734_0100_D.jpg",
-        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Drone/221_DJI_20260527092734_0100_D.jpg",
-        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Drone/221_DJI_20260527092734_0100_D.jpg",
-        "clipName": "DJI_20260527092734_0100_D.MP4",
-        "durationSec": 9.4,
-        "subfolder": "2026\\Proyectos\\Eventos\\Entrega de Plantas\\Grabaciones\\Drone"
+        "id": 331,
+        "file": "331_DJI_20260626125523_0211_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/331_DJI_20260626125523_0211_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/331_DJI_20260626125523_0211_D.jpg",
+        "clipName": "DJI_20260626125523_0211_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
+      },
+      {
+        "id": 332,
+        "file": "332_DJI_20260626125851_0224_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/332_DJI_20260626125851_0224_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/332_DJI_20260626125851_0224_D.jpg",
+        "clipName": "DJI_20260626125851_0224_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
+      },
+      {
+        "id": 333,
+        "file": "333_DJI_20260626131233_0239_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/333_DJI_20260626131233_0239_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/333_DJI_20260626131233_0239_D.jpg",
+        "clipName": "DJI_20260626131233_0239_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
+      },
+      {
+        "id": 334,
+        "file": "334_DJI_20260626132053_0247_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/334_DJI_20260626132053_0247_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/334_DJI_20260626132053_0247_D.jpg",
+        "clipName": "DJI_20260626132053_0247_D.jpg",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2026\\Proyectos\\Sesión de Stock\\Día 4\\Entregable\\Drone"
+      },
+      {
+        "id": 335,
+        "file": "335_DJI_20251113164743_0001_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/335_DJI_20251113164743_0001_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/335_DJI_20251113164743_0001_D.jpg",
+        "clipName": "DJI_20251113164743_0001_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\Día 1 Drone"
+      },
+      {
+        "id": 336,
+        "file": "336_DJI_20251113165214_0002_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/336_DJI_20251113165214_0002_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/336_DJI_20251113165214_0002_D.jpg",
+        "clipName": "DJI_20251113165214_0002_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\Día 1 Drone"
+      },
+      {
+        "id": 337,
+        "file": "337_DJI_20251113165539_0006_D.jpg",
+        "src": "/catalogo/zinc-nacional/shots/17_Tomas_Aereas_Planta_Drone/337_DJI_20251113165539_0006_D.jpg",
+        "localSrc": "Locaciones_Por_Espacio/17_Tomas_Aereas_Planta_Drone/337_DJI_20251113165539_0006_D.jpg",
+        "clipName": "DJI_20251113165539_0006_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Zinc Nacional\\2025\\Videos\\Producción audiovisual\\Un Compromiso de Transformación\\Footage\\Filmaciones\\Dia 1\\Día 1 Drone"
+      }
+    ]
+  },
+  {
+    "index": 18,
+    "id": "18_Tomas_Extras_Brigadistas",
+    "groupId": "cultura",
+    "folder": "18_Tomas_Extras_Brigadistas",
+    "defaultTitle": "Tomas Extras — Prácticas de Brigadistas (Evento Anual)",
+    "defaultBlock": "Seguridad / Material Especial",
+    "shotsNote": "Simulacros y prácticas anuales de brigada contra incendios con equipo completo y mangueras de alta presión.",
+    "lightEpp": "Actividad especial que ocurre una vez al año (no representa el uso cotidiano del campo deportivo); útil como material de respaldo de seguridad industrial.",
+    "shots": [
+      {
+        "id": 183,
+        "file": "183_C6516.jpg",
+        "src": "/catalogo/zinc-nacional/shots/18_Tomas_Extras_Brigadistas/183_C6516.jpg",
+        "localSrc": "Locaciones_Por_Espacio/18_Tomas_Extras_Brigadistas/183_C6516.jpg",
+        "clipName": "C6516.MP4",
+        "durationSec": 8.5,
+        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+      },
+      {
+        "id": 190,
+        "file": "190_C6534.jpg",
+        "src": "/catalogo/zinc-nacional/shots/18_Tomas_Extras_Brigadistas/190_C6534.jpg",
+        "localSrc": "Locaciones_Por_Espacio/18_Tomas_Extras_Brigadistas/190_C6534.jpg",
+        "clipName": "C6534.MP4",
+        "durationSec": 5.0,
+        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+      },
+      {
+        "id": 193,
+        "file": "193_C6542.jpg",
+        "src": "/catalogo/zinc-nacional/shots/18_Tomas_Extras_Brigadistas/193_C6542.jpg",
+        "localSrc": "Locaciones_Por_Espacio/18_Tomas_Extras_Brigadistas/193_C6542.jpg",
+        "clipName": "C6542.MP4",
+        "durationSec": 7.0,
+        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+      },
+      {
+        "id": 194,
+        "file": "194_C6544.jpg",
+        "src": "/catalogo/zinc-nacional/shots/18_Tomas_Extras_Brigadistas/194_C6544.jpg",
+        "localSrc": "Locaciones_Por_Espacio/18_Tomas_Extras_Brigadistas/194_C6544.jpg",
+        "clipName": "C6544.MP4",
+        "durationSec": 4.0,
+        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
+      },
+      {
+        "id": 195,
+        "file": "195_C6546.jpg",
+        "src": "/catalogo/zinc-nacional/shots/18_Tomas_Extras_Brigadistas/195_C6546.jpg",
+        "localSrc": "Locaciones_Por_Espacio/18_Tomas_Extras_Brigadistas/195_C6546.jpg",
+        "clipName": "C6546.MP4",
+        "durationSec": 4.5,
+        "subfolder": "2026\\Proyectos\\Eventos\\Rally de Brigadistas\\Videos\\FX3"
       }
     ]
   }

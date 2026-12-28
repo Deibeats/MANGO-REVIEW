@@ -715,7 +715,7 @@ export default function ReviewWorkspace({
           };
 
   return (
-    <div className="min-h-screen lg:h-screen flex flex-col bg-[#0E1022] text-white lg:overflow-hidden">
+    <div className="min-h-screen lg:h-screen w-full max-w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-[#0E1022] text-white">
       {/* CLIENT PREVIEW BANNER (only when David toggles preview) */}
       {isStudio && clientPreviewMode && (
         <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-white">
@@ -734,10 +734,10 @@ export default function ReviewWorkspace({
         </div>
       )}
 
-      {/* RESPONSIVE TOP BAR (Clean 2-row stack on mobile, single row on desktop) */}
-      <header className="shrink-0 border-b border-white/10 bg-[#1B1F3B] px-3 sm:px-5 py-2.5 lg:py-0 lg:h-16 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 z-30">
+      {/* RESPONSIVE TOP BAR (Clean 2-row stack on mobile portrait, compact single row on landscape/desktop md+) */}
+      <header className="shrink-0 border-b border-white/10 bg-[#1B1F3B] px-3 sm:px-4 lg:px-5 py-2 md:py-0 md:h-14 lg:h-16 flex flex-col md:flex-row md:items-center md:justify-between gap-2 z-30">
         {/* Row 1: Brand/Back + Breadcrumb & Title */}
-        <div className="flex items-center justify-between gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 min-w-0 md:max-w-[38%] lg:max-w-[42%]">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {effectiveStudio ? (
               <Link
@@ -769,22 +769,22 @@ export default function ReviewWorkspace({
             </div>
           </div>
 
-          {/* Mobile Reviewer Name pill on top-right */}
+          {/* Mobile Reviewer Name pill on top-right (portrait only; landscape/desktop uses right cluster) */}
           <button
             onClick={() => {
               setNameInput(reviewerName);
               setShowNameModal(true);
             }}
             title="Cambiar tu nombre de revisor"
-            className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-200 cursor-pointer shrink-0"
+            className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-200 cursor-pointer shrink-0"
           >
             <User className="w-3.5 h-3.5 text-amber-400" />
             <span className="max-w-[85px] truncate">{reviewerName || 'Nombre'}</span>
           </button>
         </div>
 
-        {/* Row 2 on mobile / Right cluster on desktop: Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0 lg:overflow-visible shrink-0">
+        {/* Row 2 on portrait / Right cluster on landscape & desktop: Actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0 lg:overflow-visible shrink-0">
           {/* Version switcher */}
           <div className="flex items-center bg-[#111428] border border-white/10 rounded-xl p-0.5 sm:p-1 shrink-0">
             {versions.map((v) => (
@@ -955,25 +955,25 @@ export default function ReviewWorkspace({
             </button>
           )}
 
-          {/* Desktop Reviewer identity pill */}
+          {/* Desktop / Landscape Reviewer identity pill */}
           <button
             onClick={() => {
               setNameInput(reviewerName);
               setShowNameModal(true);
             }}
             title="Cambiar tu nombre de revisor"
-            className="hidden lg:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-200 cursor-pointer shrink-0"
+            className="hidden md:inline-flex items-center gap-2 px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs lg:text-sm text-zinc-200 cursor-pointer shrink-0"
           >
             <User className="w-4 h-4 text-amber-400" />
-            <span className="max-w-[130px] truncate">{reviewerName || 'Tu nombre'}</span>
+            <span className="max-w-[100px] lg:max-w-[130px] truncate">{reviewerName || 'Tu nombre'}</span>
           </button>
         </div>
       </header>
 
       {/* MAIN BODY: Natural vertical stack on mobile/tablet, locked split-screen on desktop (lg:) */}
-      <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0 lg:overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row w-full max-w-full lg:min-h-0 lg:overflow-hidden">
         {/* LEFT/CENTER MEDIA STAGE */}
-        <section className="flex flex-col lg:flex-1 min-w-0 lg:min-h-0 bg-[#07080B]">
+        <section className="flex flex-col w-full max-w-full lg:flex-1 min-w-0 lg:min-h-0 bg-[#07080B]">
           {/* Version notes banner if editor wrote changelog */}
           {currentVersion?.notes && (
             <div className="px-3 sm:px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs sm:text-sm text-amber-200 flex items-center gap-2">
@@ -984,9 +984,15 @@ export default function ReviewWorkspace({
           )}
 
           {/* CANVAS VIEWPORT */}
-          <div className="relative flex items-center justify-center overflow-auto p-2 sm:p-4 lg:flex-1 lg:min-h-0 min-h-[220px]">
+          <div className="relative flex items-center justify-center overflow-hidden sm:overflow-auto p-2 sm:p-3 lg:p-4 lg:flex-1 lg:min-h-0">
             {currentVersion && asset.media_type === 'video' && (
-              <div className="relative inline-flex items-center justify-center max-w-full shadow-2xl rounded-lg overflow-hidden bg-black">
+              <div
+                className={`relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black ${
+                  !videoDimensions || videoDimensions.w >= videoDimensions.h
+                    ? 'w-full md:w-auto max-w-full'
+                    : 'w-auto max-w-full'
+                }`}
+              >
                 <video
                   ref={videoRef}
                   key={currentVersion.media_url}
@@ -1022,7 +1028,13 @@ export default function ReviewWorkspace({
                   }}
                   onPause={() => setIsPlaying(false)}
                   onEnded={() => setIsPlaying(false)}
-                  className="block max-h-[52vh] lg:max-h-[calc(100vh-265px)] max-w-full w-auto h-auto object-contain"
+                  className={`block object-contain ${
+                    !videoDimensions
+                      ? 'w-full aspect-video max-h-[60dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
+                      : videoDimensions.w >= videoDimensions.h
+                        ? 'w-full md:w-auto h-auto max-w-full max-h-[60dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
+                        : 'w-auto h-auto max-w-full max-h-[62dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
+                  }`}
                 />
                 <AnnotationOverlay
                   mode={drawMode}
