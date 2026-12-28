@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MapPin,
   Menu,
   MessageSquare,
   Plus,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 import type { Asset, AssetStatus, Client, Project } from '@/lib/types';
 import { smartUploadReviewFile, type UploadProgressInfo } from '@/lib/upload-client';
+import { CLIENT_CATALOGS } from '@/lib/catalogs/registry';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -79,6 +81,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [clients, setClients] = useState<Client[]>([]);
+  const [activeSection, setActiveSection] = useState<'projects' | 'catalogs'>('projects');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -523,22 +526,46 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
       </div>
 
       <div className="p-3.5 flex-1 overflow-y-auto">
-        <button
-          onClick={() => {
-            setSelectedClientId(null);
-            setSelectedProject(null);
-            setMobileMenuOpen(false);
-          }}
-          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition mb-4 cursor-pointer ${
-            selectedClientId === null
-              ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
-              : 'text-zinc-300 hover:bg-white/5'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <Layers className="w-4 h-4 text-[#FF6F57]" /> Todos los proyectos
-          </span>
-        </button>
+        <div className="space-y-1.5 mb-5">
+          <button
+            onClick={() => {
+              setActiveSection('projects');
+              setSelectedClientId(null);
+              setSelectedProject(null);
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+              activeSection === 'projects' && selectedClientId === null
+                ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
+                : 'text-zinc-300 hover:bg-white/5'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-[#FF6F57]" /> Todos los proyectos
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveSection('catalogs');
+              setSelectedClientId(null);
+              setSelectedProject(null);
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+              activeSection === 'catalogs'
+                ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
+                : 'text-zinc-300 hover:bg-white/5'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <MapPin className="w-4 h-4 text-[#FFC557]" /> Catálogos de locaciones
+            </span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 font-semibold">
+              {CLIENT_CATALOGS.length}
+            </span>
+          </button>
+        </div>
 
         <div className="flex items-center justify-between px-3 mb-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
@@ -563,6 +590,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               <button
                 key={client.id}
                 onClick={() => {
+                  setActiveSection('projects');
                   setSelectedClientId(client.id);
                   setSelectedProject(null);
                   setMobileMenuOpen(false);
@@ -685,7 +713,105 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
             </button>
           </div>
         )}
-        {!selectedProject ? (
+        {activeSection === 'catalogs' ? (
+          /* PRIVATE CLIENT LOCATION CATALOGS HUB */
+          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+              <div>
+                <div className="inline-flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#FFC557] mb-1">
+                  <Lock className="w-3.5 h-3.5 text-[#FF6F57]" /> Vista privada de agencia
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-white">
+                  Catálogos de Locaciones por Cliente
+                </h1>
+                <p className="text-sm text-zinc-400 mt-1">
+                  Solo tú ves todos tus clientes aquí. Cada enlace compartido abre únicamente el catálogo de ese cliente, sin mostrar a ningún otro.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {CLIENT_CATALOGS.map((cat) => (
+                <div
+                  key={cat.slug}
+                  className="group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 transition flex flex-col"
+                >
+                  <div className="relative aspect-video w-full bg-[#0A0A0D] overflow-hidden">
+                    {cat.coverImage && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={cat.coverImage}
+                        alt={cat.title}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1B1F3B] via-black/25 to-transparent" />
+                    <span
+                      className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white bg-black/70 backdrop-blur-md border border-white/15"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: cat.accentColor }}
+                      />
+                      {cat.clientName}
+                    </span>
+                    <span className="absolute top-3 right-3 rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-mono text-[#FFC557]">
+                      {cat.locationCount} locaciones · {cat.shotCount} tomas HD
+                    </span>
+                  </div>
+
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-white">{cat.title}</h2>
+                      <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">{cat.subtitle}</p>
+                      <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-zinc-300">
+                        <span className="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1">
+                          {cat.tiersLabel}
+                        </span>
+                        <span className="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1">
+                          {cat.updatedLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                      <a
+                        href={cat.path}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-4 py-2.5 text-xs transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Abrir catálogo
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const fullUrl = `${window.location.origin}${cat.path}`;
+                          await navigator.clipboard.writeText(fullUrl);
+                          showToast(`Enlace exclusivo de ${cat.clientName} copiado`);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-4 py-2.5 text-xs transition cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace cliente
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {/* Placeholder card for upcoming client catalogs */}
+              <div className="rounded-2xl border border-dashed border-white/15 bg-[#14172E]/60 p-6 flex flex-col items-center justify-center text-center min-h-[260px]">
+                <MapPin className="w-9 h-9 text-zinc-600 mb-3" />
+                <h3 className="text-sm font-semibold text-zinc-200">
+                  ¿Sumamos otro cliente? (Calidra, Red Ambiental, Celestica…)
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
+                  Cada nuevo catálogo se monta en su propia ruta privada <code className="text-[#FFC557]">/catalogo/cliente</code> visible aquí en tu panel Studio y aislada para cada cliente.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : !selectedProject ? (
           /* PROJECTS OVERVIEW */
           <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
