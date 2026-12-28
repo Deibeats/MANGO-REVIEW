@@ -18,13 +18,16 @@ import {
   Info,
   Link2,
   List,
+  Monitor,
   Pencil,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   X,
 } from 'lucide-react';
+import { buildPublicShareUrl } from '@/lib/public-url';
 import {
   ENVIRONMENT_TYPES,
   LIGHTING_TYPES,
@@ -37,6 +40,7 @@ import {
   type CatalogShot,
   type EnvironmentType,
   type LightingType,
+  type OrientationType,
   type ShotType,
   type TierId,
 } from '@/lib/catalogs/zinc-nacional-data';
@@ -90,6 +94,7 @@ export default function ZincLocationCatalog() {
   const [query, setQuery] = useState('');
   const [activeTier, setActiveTier] = useState<TierId | 'all'>('all');
   const [activeGroupFilter, setActiveGroupFilter] = useState<string>('all');
+  const [activeOrientation, setActiveOrientation] = useState<OrientationType | 'all'>('all');
   const [activeEnv, setActiveEnv] = useState<EnvironmentType | 'all'>('all');
   const [activeShotTypeFilter, setActiveShotTypeFilter] = useState<ShotType | 'all'>('all');
   const [activeLighting, setActiveLighting] = useState<LightingType | 'all'>('all');
@@ -213,6 +218,7 @@ export default function ZincLocationCatalog() {
   const hasAnyFilter =
     activeTier !== 'all' ||
     activeGroupFilter !== 'all' ||
+    activeOrientation !== 'all' ||
     activeEnv !== 'all' ||
     activeShotTypeFilter !== 'all' ||
     activeLighting !== 'all' ||
@@ -223,11 +229,24 @@ export default function ZincLocationCatalog() {
     setQuery('');
     setActiveTier('all');
     setActiveGroupFilter('all');
+    setActiveOrientation('all');
     setActiveEnv('all');
     setActiveShotTypeFilter('all');
     setActiveLighting('all');
     setActiveTags([]);
   };
+
+  const orientationCounts = useMemo(() => {
+    let h = 0;
+    let v = 0;
+    for (const loc of ZINC_CATALOG_LOCATIONS) {
+      for (const s of loc.shots) {
+        if (s.orientation === 'vertical') v++;
+        else h++;
+      }
+    }
+    return { h, v };
+  }, []);
 
   const editedCount = Object.keys(overrides).length;
   const totalShotsAll = useMemo(
@@ -264,6 +283,7 @@ export default function ZincLocationCatalog() {
 
       const matchingShots = loc.shots.filter((shot) => {
         const sType = getShotType(loc.id, shot);
+        if (activeOrientation !== 'all' && shot.orientation !== activeOrientation) return false;
         if (activeEnv !== 'all' && shot.environment !== activeEnv) return false;
         if (activeShotTypeFilter !== 'all' && sType !== activeShotTypeFilter) return false;
         if (activeLighting !== 'all' && shot.lighting !== activeLighting) return false;
@@ -292,6 +312,7 @@ export default function ZincLocationCatalog() {
     query,
     activeTier,
     activeGroupFilter,
+    activeOrientation,
     activeEnv,
     activeShotTypeFilter,
     activeLighting,
@@ -408,8 +429,8 @@ export default function ZincLocationCatalog() {
 
   const handleCopyLink = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      showToast('Enlace copiado');
+      await navigator.clipboard.writeText(buildPublicShareUrl(window.location.pathname));
+      showToast('Enlace público copiado');
     } catch {
       showToast('Copia la URL desde tu navegador');
     }
@@ -822,6 +843,53 @@ export default function ZincLocationCatalog() {
           {/* Row 2: INT / EXT + Shot-Type Pills + Advanced Storyboard Filters Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {/* Orientation Switch: All / Horizontal 16:9 / Vertical 9:16 */}
+              <div className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-black/40 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveOrientation('all')}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                    activeOrientation === 'all'
+                      ? 'bg-white/15 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Todas
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveOrientation(activeOrientation === 'horizontal' ? 'all' : 'horizontal')
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                    activeOrientation === 'horizontal'
+                      ? 'bg-[#FF6F57] text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                  title="Solo tomas horizontales (16:9)"
+                >
+                  <Monitor className="h-3 w-3" />
+                  <span>16:9 ({orientationCounts.h})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveOrientation(activeOrientation === 'vertical' ? 'all' : 'vertical')
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                    activeOrientation === 'vertical'
+                      ? 'bg-fuchsia-500 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                  title="Solo tomas verticales (9:16 / Reels)"
+                >
+                  <Smartphone className="h-3 w-3" />
+                  <span>9:16 ({orientationCounts.v})</span>
+                </button>
+              </div>
+
+              <span className="h-4 w-px shrink-0 bg-white/12" />
+
               {/* INT / EXT Segmented Filter */}
               <div className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-black/40 p-0.5">
                 <button
@@ -1143,13 +1211,20 @@ export default function ZincLocationCatalog() {
                           </div>
                         )}
 
-                        {/* Large Cinema Frame Grid */}
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                        {/* Large Cinema Frame Grid (automatically flips to sleek 9:16 Reels grid when Vertical filter is active!) */}
+                        <div
+                          className={
+                            activeOrientation === 'vertical'
+                              ? 'grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5'
+                              : 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'
+                          }
+                        >
                           {shots.map((shot) => {
                             const shotKey = getShotKey(loc.id, shot.id);
                             const gIdx = shotIndexByKey.get(shotKey) ?? 0;
                             const currentType = getShotType(loc.id, shot);
                             const menuOpen = openTagMenuKey === shotKey;
+                            const isVertical = shot.orientation === 'vertical';
 
                             return (
                               <div
@@ -1159,14 +1234,22 @@ export default function ZincLocationCatalog() {
                                 <button
                                   type="button"
                                   onClick={() => setLightboxIdx(gIdx)}
-                                  className="relative block aspect-video w-full overflow-hidden bg-black text-left cursor-pointer focus:outline-none"
+                                  className={`relative block w-full overflow-hidden bg-black text-left cursor-pointer focus:outline-none ${
+                                    activeOrientation === 'vertical'
+                                      ? 'aspect-[9/16]'
+                                      : 'aspect-video'
+                                  }`}
                                 >
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
                                   <img
                                     src={shot.src}
                                     alt={`${title} — ${shot.clipName}`}
                                     loading="lazy"
-                                    className="h-full w-full object-cover object-[50%_20%] transition duration-500 group-hover:scale-[1.04]"
+                                    className={`h-full w-full transition duration-500 group-hover:scale-[1.04] ${
+                                      isVertical && activeOrientation !== 'vertical'
+                                        ? 'object-contain bg-[#09090D]'
+                                        : 'object-cover object-[50%_20%]'
+                                    }`}
                                   />
                                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/35 opacity-70 transition group-hover:opacity-90" />
 
@@ -1238,6 +1321,12 @@ export default function ZincLocationCatalog() {
                                   >
                                     {shot.environment === 'Exterior' ? 'EXT' : 'INT'}
                                   </span>
+
+                                  {isVertical && (
+                                    <span className="rounded-full border border-fuchsia-400/45 bg-fuchsia-950/80 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-fuchsia-200 backdrop-blur-md">
+                                      9:16
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             );

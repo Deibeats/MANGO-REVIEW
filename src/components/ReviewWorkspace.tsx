@@ -61,6 +61,7 @@ import {
   type DirectPresignResponse,
   type UploadProgressInfo,
 } from '@/lib/upload-client';
+import { buildPublicShareUrl } from '@/lib/public-url';
 import type {
   AnnotationPoint,
   AnnotationShape,
@@ -691,8 +692,9 @@ export default function ReviewWorkspace({
   };
 
   const copyShareUrl = async () => {
-    await navigator.clipboard.writeText(window.location.href);
-    showToast('Enlace copiado (tu cliente solo verá este archivo)');
+    const publicUrl = buildPublicShareUrl(`${window.location.pathname}${window.location.search}`);
+    await navigator.clipboard.writeText(publicUrl);
+    showToast('Enlace público copiado (tu cliente solo verá este archivo, sin login de Vercel)');
   };
 
   const statusMeta =

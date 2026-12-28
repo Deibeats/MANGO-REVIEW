@@ -36,6 +36,7 @@ import {
 import type { Asset, AssetStatus, Client, Project } from '@/lib/types';
 import { smartUploadReviewFile, type UploadProgressInfo } from '@/lib/upload-client';
 import { CLIENT_CATALOGS } from '@/lib/catalogs/registry';
+import { buildPublicShareUrl, isVercelPreviewHost } from '@/lib/public-url';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -439,10 +440,17 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   };
 
   const copyLink = async (relativePath: string, label: string) => {
-    const full = `${window.location.origin}${relativePath}`;
+    const full = buildPublicShareUrl(relativePath);
     await navigator.clipboard.writeText(full);
-    showToast(`${label} copiado (solo abre este material, nunca otros clientes)`);
+    showToast(`${label} copiado (enlace público sin login de Vercel; solo abre este material)`);
   };
+
+  const [isPreviewOrigin, setIsPreviewOrigin] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setIsPreviewOrigin(isVercelPreviewHost(window.location.hostname));
+    }
+  }, []);
 
   if (!authenticated) {
     return (
@@ -696,6 +704,22 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
       {/* MAIN AREA */}
       <main className="flex-1 flex flex-col min-w-0">
+        {isPreviewOrigin && (
+          <div className="mx-4 sm:mx-8 mt-4 sm:mt-6 rounded-xl bg-amber-500/15 border border-amber-400/40 px-4 py-3 text-sm text-amber-100 flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                Estás viendo una URL temporal de despliegue de Vercel. Los botones <strong>Copiar enlace</strong> ya usan automáticamente <code className="text-amber-300">mango-review.vercel.app</code> para que tus clientes nunca vean bloqueo SSO.
+              </span>
+            </span>
+            <a
+              href="https://mango-review.vercel.app/studio"
+              className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#111428] hover:bg-amber-300 text-xs font-bold shrink-0"
+            >
+              Ir al dominio oficial
+            </a>
+          </div>
+        )}
         {dbErrorBanner && (
           <div className="mx-4 sm:mx-8 mt-4 sm:mt-6 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-200 flex flex-wrap items-center justify-between gap-3">
             <span className="flex items-center gap-2">
@@ -786,9 +810,9 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                       <button
                         type="button"
                         onClick={async () => {
-                          const fullUrl = `${window.location.origin}${cat.path}`;
+                          const fullUrl = buildPublicShareUrl(cat.path);
                           await navigator.clipboard.writeText(fullUrl);
-                          showToast(`Enlace exclusivo de ${cat.clientName} copiado`);
+                          showToast(`Enlace público exclusivo de ${cat.clientName} copiado`);
                         }}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-4 py-2.5 text-xs transition cursor-pointer"
                       >
