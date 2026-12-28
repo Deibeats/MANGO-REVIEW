@@ -144,12 +144,22 @@ async function initAdapter(): Promise<SqlAdapter> {
   let adapter: SqlAdapter;
 
   if (process.env.DATABASE_URL) {
-    const connStr = process.env.DATABASE_URL;
-    const isLocalhost = /localhost|127\.0\.0\.1/.test(connStr);
+    const rawConnStr = process.env.DATABASE_URL.trim();
+    const isLocalhost = /localhost|127\.0\.0\.1/.test(rawConnStr);
+    // Remove sslmode query param so pg honors ssl: { rejectUnauthorized: false } cleanly with Supabase pooler
+    let connStr = rawConnStr;
+    try {
+      const parsed = new URL(rawConnStr);
+      parsed.searchParams.delete('sslmode');
+      connStr = parsed.toString();
+    } catch {
+      connStr = rawConnStr;
+    }
     const pool = new Pool({
       connectionString: connStr,
       ssl: isLocalhost ? undefined : { rejectUnauthorized: false },
       max: 5,
+      connectionTimeoutMillis: 10000,
     });
 
     adapter = {
@@ -170,6 +180,11 @@ async function initAdapter(): Promise<SqlAdapter> {
       },
     };
   } else {
+    if (process.env.VERCEL) {
+      throw new Error(
+        'Falta configurar la variable DATABASE_URL (Supabase) en Vercel → Settings → Environment Variables y hacer Redeploy.'
+      );
+    }
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
     const sqliteMod = (getBuiltin ? getBuiltin('node:sqlite') : null) as

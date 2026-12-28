@@ -105,10 +105,13 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   const [newClientNotes, setNewClientNotes] = useState('');
 
   const [showProjectModal, setShowProjectModal] = useState(false);
+  const [newProjClientId, setNewProjClientId] = useState('');
   const [newProjName, setNewProjName] = useState('');
   const [newProjDesc, setNewProjDesc] = useState('');
   const [newProjPwd, setNewProjPwd] = useState('');
   const [newProjAllowDl, setNewProjAllowDl] = useState(true);
+  const [projectFormError, setProjectFormError] = useState('');
+  const [dbErrorBanner, setDbErrorBanner] = useState<string | null>(null);
 
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<
@@ -137,7 +140,13 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
       setAuthenticated(false);
       return;
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setDbErrorBanner(data.error || 'No se pudo conectar a la base de datos.');
+      setClients([]);
+      return;
+    }
+    setDbErrorBanner(null);
     setClients(data.clients || []);
   }, []);
 
@@ -231,17 +240,35 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
     }
   };
 
+  const openProjectModal = () => {
+    setProjectFormError('');
+    setNewProjClientId(selectedClientId || clients[0]?.id || '');
+    setShowProjectModal(true);
+  };
+
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetClientId = selectedClientId || clients[0]?.id;
-    if (!targetClientId || !newProjName.trim()) return;
+    setProjectFormError('');
+    const targetClientId = newProjClientId || selectedClientId || clients[0]?.id;
+    if (!targetClientId) {
+      setProjectFormError('Debes seleccionar un cliente (o crear uno primero).');
+      return;
+    }
+    if (!newProjName.trim()) {
+      setProjectFormError('El nombre del proyecto es obligatorio.');
+      return;
+    }
+    if (!newProjDesc.trim()) {
+      setProjectFormError('La descripción del proyecto es obligatoria.');
+      return;
+    }
     const res = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         client_id: targetClientId,
-        name: newProjName,
-        description: newProjDesc,
+        name: newProjName.trim(),
+        description: newProjDesc.trim(),
         password: newProjPwd || undefined,
         allow_download: newProjAllowDl,
       }),
@@ -252,11 +279,15 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
       setNewProjDesc('');
       setNewProjPwd('');
       setNewProjAllowDl(true);
+      setProjectFormError('');
       setShowProjectModal(false);
       await loadClients();
       await loadProjects(selectedClientId);
       await loadProjectDetail(project.id);
       showToast(`Proyecto "${project.name}" creado`);
+    } else {
+      const d = await res.json().catch(() => ({}));
+      setProjectFormError(d.error || 'No se pudo crear el proyecto.');
     }
   };
 
@@ -577,6 +608,23 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
       {/* MAIN AREA */}
       <main className="flex-1 flex flex-col min-w-0">
+        {dbErrorBanner && (
+          <div className="mx-8 mt-6 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-200 flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>
+                <strong>Error de base de datos:</strong> {dbErrorBanner}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => loadClients()}
+              className="px-3 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
         {!selectedProject ? (
           /* PROJECTS OVERVIEW */
           <div className="flex-1 p-8 max-w-6xl w-full mx-auto">
@@ -599,7 +647,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                 </p>
               </div>
               <button
-                onClick={() => setShowProjectModal(true)}
+                onClick={openProjectModal}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-5 py-2.5 text-sm shadow-lg shadow-[#FF6F57]/20 transition cursor-pointer"
               >
                 <FolderPlus className="w-4 h-4" /> Nuevo Proyecto
@@ -618,7 +666,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                   Crea un proyecto para subir videos (MP4/MOV), imágenes o PDFs y enviar el enlace de revisión a tu cliente.
                 </p>
                 <button
-                  onClick={() => setShowProjectModal(true)}
+                  onClick={openProjectModal}
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold px-5 py-2.5 text-sm transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" /> Crear primer proyecto
@@ -999,10 +1047,10 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
       {/* MODAL: NEW PROJECT */}
       {showProjectModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateProject}
-            className="w-full max-w-md rounded-2xl bg-[#151822] border border-white/10 p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl bg-[#1B1F3B] border border-white/15 p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-white">Nuevo Proyecto</h2>
@@ -1011,65 +1059,108 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </button>
             </div>
             <div>
-              <label className="block text-sm text-zinc-300 mb-1.5">Cliente</label>
-              <select
-                value={selectedClientId || clients[0]?.id || ''}
-                onChange={(e) => setSelectedClientId(e.target.value)}
-                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
-              >
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-sm font-medium text-zinc-200 mb-1.5">
+                Cliente <span className="text-[#FF6F57]">*</span>
+              </label>
+              {clients.length === 0 ? (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200 flex items-center justify-between gap-2">
+                  <span>{dbErrorBanner || 'No hay clientes disponibles todavía.'}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProjectModal(false);
+                      setShowClientModal(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#FF6F57] text-white font-semibold shrink-0 cursor-pointer"
+                  >
+                    + Cliente
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto rounded-xl bg-[#111428] border border-white/15 p-2">
+                  {clients.map((c) => {
+                    const isSelected = (newProjClientId || selectedClientId || clients[0]?.id) === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setNewProjClientId(c.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#FF6F57]/20 border border-[#FF6F57] text-white font-semibold'
+                            : 'text-zinc-300 hover:bg-white/5 border border-transparent'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 truncate">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <span className="truncate">{c.name}</span>
+                        </span>
+                        {isSelected && <Check className="w-4 h-4 text-[#FFC557] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             <div>
-              <label className="block text-sm text-zinc-300 mb-1.5">Nombre del proyecto</label>
+              <label className="block text-sm font-medium text-zinc-200 mb-1.5">
+                Nombre del proyecto <span className="text-[#FF6F57]">*</span>
+              </label>
               <input
                 required
                 value={newProjName}
                 onChange={(e) => setNewProjName(e.target.value)}
                 placeholder="Ej. Video Inducción Seguridad 2026"
-                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                className="w-full rounded-xl bg-[#111428] border border-white/15 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF6F57]"
               />
             </div>
             <div>
-              <label className="block text-sm text-zinc-300 mb-1.5">Descripción (opcional)</label>
+              <label className="block text-sm font-medium text-zinc-200 mb-1.5">
+                Descripción <span className="text-[#FF6F57]">*</span>
+              </label>
               <textarea
+                required
                 rows={2}
                 value={newProjDesc}
                 onChange={(e) => setNewProjDesc(e.target.value)}
                 placeholder="Notas de entrega o alcance..."
-                className="w-full rounded-xl bg-[#0B0D12] border border-white/10 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                className="w-full rounded-xl bg-[#111428] border border-white/15 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF6F57]"
               />
             </div>
-            <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4 space-y-3">
-              <div className="text-sm font-medium text-amber-300 flex items-center gap-1.5">
+            <div className="rounded-xl bg-[#111428] border border-white/10 p-4 space-y-3">
+              <div className="text-sm font-medium text-[#FFC557] flex items-center gap-1.5">
                 <Shield className="w-4 h-4" /> Seguridad NDA (Opcional)
               </div>
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">
-                  Contraseña del enlace de carpeta (vacío = acceso abierto)
+                  Contraseña del enlace de carpeta (opcional — vacío = acceso abierto)
                 </label>
                 <input
                   type="text"
                   value={newProjPwd}
                   onChange={(e) => setNewProjPwd(e.target.value)}
                   placeholder="Ej. celestica2026"
-                  className="w-full rounded-lg bg-[#151822] border border-white/10 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                  className="w-full rounded-lg bg-[#1B1F3B] border border-white/15 px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#FF6F57]"
                 />
               </div>
-              <label className="flex items-center justify-between text-sm text-zinc-300 cursor-pointer">
+              <label className="flex items-center justify-between text-sm text-zinc-200 cursor-pointer">
                 <span>Permitir descarga al cliente</span>
                 <input
                   type="checkbox"
                   checked={newProjAllowDl}
                   onChange={(e) => setNewProjAllowDl(e.target.checked)}
-                  className="accent-amber-500 w-4 h-4"
+                  className="accent-[#FF6F57] w-4 h-4"
                 />
               </label>
             </div>
+            {projectFormError && (
+              <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-lg px-3 py-2">
+                {projectFormError}
+              </p>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1080,7 +1171,8 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm cursor-pointer"
+                disabled={clients.length === 0 || !newProjName.trim() || !newProjDesc.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold text-sm cursor-pointer disabled:opacity-40"
               >
                 Crear Proyecto
               </button>
