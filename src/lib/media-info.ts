@@ -207,11 +207,8 @@ function findBox(buf: Buffer, start: number, end: number, target: string): BoxSl
   return iterateBoxes(buf, start, end).find((b) => b.type === target) || null;
 }
 
-function parseMp4Mov(filePath: string, fileSize: number, info: MediaTechInfo): MediaTechInfo {
-  const { moov, brand } = readMoovBuffer(filePath, fileSize);
+function parseMoovBuffer(moov: Buffer, brand: string, fileSize: number, info: MediaTechInfo): MediaTechInfo {
   info.container = brand;
-  if (!moov) return info;
-
   const end = moov.length;
   const mvhd = findBox(moov, 0, end, 'mvhd');
   if (mvhd) {
@@ -377,6 +374,107 @@ function parseMp4Mov(filePath: string, fileSize: number, info: MediaTechInfo): M
   if (info.durationSec && info.durationSec > 0) {
     info.totalBitrateBps = Math.round((fileSize * 8) / info.durationSec);
   }
+  return info;
+}
+
+function parseMp4Mov(filePath: string, fileSize: number, info: MediaTechInfo): MediaTechInfo {
+  const { moov, brand } = readMoovBuffer(filePath, fileSize);
+  info.container = brand;
+  if (!moov) return info;
+  return parseMoovBuffer(moov, brand, fileSize, info);
+}
+
+/**
+ * Fetches ONLY the MP4/MOV box headers + `moov` metadata atom from a remote HTTP URL (Cloudflare R2)
+ * using HTTP Range requests — never downloads the full multi-GB video body!
+ */
+async function readRemoteRange(url: string, start: number, endInclusive: number): Promise<Buffer | null> {
+  const res = await fetch(url, {
+    headers: { Range: `bytes=${start}-${endInclusive}` },
+  });
+  if (!res.ok && res.status !== 206) return null;
+  return Buffer.from(await res.arrayBuffer());
+}
+
+export async function extractRemoteMediaInfo(
+  url: string,
+  originalFilename: string,
+  mimeType: string,
+  fileSize: number
+): Promise<MediaTechInfo> {
+  const info: MediaTechInfo = {
+    filename: originalFilename,
+    mimeType,
+    fileSize,
+    container: originalFilename.split('.').pop()?.toUpperCase() || 'ARCHIVO',
+    width: null,
+    height: null,
+    resolutionLabel: null,
+    aspectRatio: null,
+    fps: null,
+    fpsExact: null,
+    durationSec: null,
+    totalFrames: null,
+    totalBitrateBps: null,
+    videoBitrateBps: null,
+    audioBitrateBps: null,
+    videoCodec: null,
+    audioCodec: null,
+    audioSampleRate: null,
+    audioChannels: null,
+  };
+
+  const lower = originalFilename.toLowerCase();
+  if (!(mimeType.includes('mp4') || mimeType.includes('quicktime') || /\.(mp4|mov|m4v)$/i.test(lower))) {
+    return info;
+  }
+
+  try {
+    let offset = 0;
+    let brand = 'MP4';
+    let steps = 0;
+    while (offset + 8 <= fileSize && steps < 25) {
+      steps++;
+      const hdr = await readRemoteRange(url, offset, Math.min(fileSize - 1, offset + 15));
+      if (!hdr || hdr.length < 8) break;
+
+      let size = hdr.readUInt32BE(0);
+      const type = hdr.toString('ascii', 4, 8);
+      let headerLen = 8;
+      if (size === 1 && hdr.length >= 16) {
+        size = Number(hdr.readBigUInt64BE(8));
+        headerLen = 16;
+      } else if (size === 0) {
+        size = fileSize - offset;
+      }
+      if (size < headerLen) break;
+
+      if (type === 'ftyp') {
+        const ftypBuf = await readRemoteRange(url, offset, Math.min(fileSize - 1, offset + 31));
+        if (ftypBuf && ftypBuf.length >= 12) {
+          const major = ftypBuf.toString('ascii', 8, 12).trim();
+          if (major === 'qt') brand = 'QuickTime (MOV)';
+          else if (major.startsWith('mp4') || major === 'isom' || major === 'M4V') brand = 'MP4 (ISOBMFF)';
+          else if (major) brand = major.toUpperCase();
+        }
+      }
+
+      if (type === 'moov') {
+        const payloadSize = size - headerLen;
+        if (payloadSize > 0 && payloadSize <= 16 * 1024 * 1024) {
+          const moovBuf = await readRemoteRange(url, offset + headerLen, offset + size - 1);
+          if (moovBuf) {
+            return parseMoovBuffer(moovBuf, brand, fileSize, info);
+          }
+        }
+        break;
+      }
+      offset += size;
+    }
+  } catch {
+    // fallback cleanly
+  }
+
   return info;
 }
 

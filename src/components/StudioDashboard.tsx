@@ -32,7 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Asset, AssetStatus, Client, Project } from '@/lib/types';
-import { uploadFormDataWithProgress, type UploadProgressInfo } from '@/lib/upload-client';
+import { smartUploadReviewFile, type UploadProgressInfo } from '@/lib/upload-client';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -85,8 +85,10 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   const [loading, setLoading] = useState(false);
 
   const [storageStatus, setStorageStatus] = useState<{
+    db_driver?: string;
     media_driver: string;
     attachments_driver: string;
+    r2_configured?: boolean;
     gdrive_configured: boolean;
   } | null>(null);
 
@@ -280,18 +282,25 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           totalFiles: files.length,
         });
 
-        const res = await uploadFormDataWithProgress<{ error?: string }>(
-          '/api/assets',
-          fd,
-          file.name,
-          (info) => {
+        const res = await smartUploadReviewFile<{ error?: string }>({
+          file,
+          kind: 'media',
+          subdir: selectedProject.id,
+          registerUrl: '/api/assets',
+          registerJsonBody: {
+            project_id: selectedProject.id,
+            title: file.name.replace(/\.[^.]+$/, ''),
+            allow_download: selectedProject.allow_download,
+          },
+          fallbackFormData: fd,
+          onProgress: (info) => {
             setUploadProgress({
               ...info,
               fileIndex: i + 1,
               totalFiles: files.length,
             });
-          }
-        );
+          },
+        });
 
         if (!res.ok) {
           showToast(res.data?.error || `Error subiendo ${file.name}`);
@@ -322,12 +331,17 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
       fd.append('file', versionFile);
       fd.append('notes', versionNotes);
 
-      const res = await uploadFormDataWithProgress<{ version?: { label: string }; error?: string }>(
-        `/api/assets/${encodeURIComponent(versionModalAsset.id)}/versions`,
-        fd,
-        versionFile.name,
-        setVersionProgress
-      );
+      const res = await smartUploadReviewFile<{ version?: { label: string }; error?: string }>({
+        file: versionFile,
+        kind: 'media',
+        subdir: versionModalAsset.project_id,
+        registerUrl: `/api/assets/${encodeURIComponent(versionModalAsset.id)}/versions`,
+        registerJsonBody: {
+          notes: versionNotes,
+        },
+        fallbackFormData: fd,
+        onProgress: setVersionProgress,
+      });
 
       if (res.ok && res.data.version) {
         setVersionModalAsset(null);
@@ -548,9 +562,13 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </span>
             </div>
             <div className="text-xs text-zinc-400">
-              Media: <span className="text-zinc-200">Local PC</span> · Adjuntos:{' '}
-              <span className={storageStatus?.attachments_driver === 'gdrive' ? 'text-emerald-400' : 'text-amber-300'}>
-                {storageStatus?.attachments_driver === 'gdrive' ? 'Google Drive' : 'Local'}
+              DB:{' '}
+              <span className={storageStatus?.db_driver === 'postgres' ? 'text-emerald-400' : 'text-zinc-200'}>
+                {storageStatus?.db_driver === 'postgres' ? 'Supabase' : 'Local'}
+              </span>{' '}
+              · Media:{' '}
+              <span className={storageStatus?.media_driver === 'r2' ? 'text-emerald-400' : 'text-zinc-200'}>
+                {storageStatus?.media_driver === 'r2' ? 'Cloudflare R2' : 'Local'}
               </span>
             </div>
           </button>

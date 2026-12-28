@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { MediaType, StorageDriver } from './types';
 
 export const UPLOADS_ROOT = path.join(process.cwd(), '.data', 'uploads');
@@ -54,19 +56,136 @@ export interface StoredFileResult {
   external_url?: string | null;
 }
 
-/**
- * Saves primary review media (Video, Image, PDF).
- * Currently uses local disk (.data/uploads/media/...) for instant local testing.
- * Ready to swap to Cloudflare R2 when deploying to Vercel.
- */
+// ==================== CLOUDFLARE R2 (S3-COMPATIBLE) ====================
+
+export function isR2Configured(): boolean {
+  return Boolean(
+    process.env.R2_ACCOUNT_ID &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY &&
+      process.env.R2_BUCKET_NAME
+  );
+}
+
+export function isR2Active(): boolean {
+  const driver = (process.env.MEDIA_STORAGE_DRIVER || '').toLowerCase();
+  if (driver === 'local') return false;
+  if (driver === 'r2') return isR2Configured();
+  // Auto-enable R2 if configured (especially on Vercel!)
+  return isR2Configured();
+}
+
+let cachedR2Client: S3Client | null = null;
+
+function getR2Client(): S3Client {
+  if (cachedR2Client) return cachedR2Client;
+  cachedR2Client = new S3Client({
+    region: 'auto',
+    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+    },
+  });
+  return cachedR2Client;
+}
+
+export function buildR2PublicUrl(storageKey: string): string {
+  const pubBase = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '');
+  if (pubBase) {
+    return `${pubBase}/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export function buildMediaUrl(storageDriver: string, storageKey: string): string {
+  if (storageDriver === 'r2') {
+    return buildR2PublicUrl(storageKey);
+  }
+  return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export function generateStorageKey(
+  kind: 'media' | 'attachments',
+  originalFilename: string,
+  subdir = 'general'
+): string {
+  const safeSubdir = subdir.replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+  const unique = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${sanitizeFilename(originalFilename)}`;
+  return kind === 'media' ? `media/${safeSubdir}/${unique}` : `attachments/${safeSubdir}/${unique}`;
+}
+
+export async function createR2PresignedUploadUrl(input: {
+  storageKey: string;
+  contentType: string;
+  expiresInSec?: number;
+}): Promise<{ uploadUrl: string; storageKey: string; publicUrl: string }> {
+  const client = getR2Client();
+  const cmd = new PutObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: input.storageKey,
+    ContentType: input.contentType || 'application/octet-stream',
+  });
+  const uploadUrl = await getSignedUrl(client, cmd, {
+    expiresIn: input.expiresInSec ?? 3600, // 1 hour for large 4K video uploads
+  });
+  return {
+    uploadUrl,
+    storageKey: input.storageKey,
+    publicUrl: buildR2PublicUrl(input.storageKey),
+  };
+}
+
+export async function createR2PresignedDownloadUrl(
+  storageKey: string,
+  downloadFilename?: string
+): Promise<string> {
+  const client = getR2Client();
+  const cmd = new GetObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: storageKey,
+    ResponseContentDisposition: downloadFilename
+      ? `attachment; filename="${downloadFilename.replace(/"/g, '')}"`
+      : undefined,
+  });
+  return getSignedUrl(client, cmd, { expiresIn: 3600 });
+}
+
+export async function uploadBufferToR2(
+  buffer: Buffer,
+  storageKey: string,
+  contentType: string
+): Promise<StoredFileResult> {
+  const client = getR2Client();
+  await client.send(
+    new PutObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME!,
+      Key: storageKey,
+      Body: buffer,
+      ContentType: contentType || 'application/octet-stream',
+    })
+  );
+  return {
+    storage_driver: 'r2',
+    storage_key: storageKey,
+    external_url: buildR2PublicUrl(storageKey),
+  };
+}
+
+// ==================== LOCAL DISK STORAGE ====================
+
 export async function saveReviewMediaFile(
   buffer: Buffer,
   originalFilename: string,
-  subdir: string
+  subdir: string,
+  contentType = 'application/octet-stream'
 ): Promise<StoredFileResult> {
-  const safeSubdir = subdir.replace(/[^a-zA-Z0-9_-]/g, '');
-  const unique = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${sanitizeFilename(originalFilename)}`;
-  const relKey = `media/${safeSubdir}/${unique}`;
+  const relKey = generateStorageKey('media', originalFilename, subdir);
+
+  if (isR2Active()) {
+    return uploadBufferToR2(buffer, relKey, contentType);
+  }
+
   const fullPath = path.join(UPLOADS_ROOT, relKey);
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, buffer);
@@ -76,11 +195,6 @@ export async function saveReviewMediaFile(
   };
 }
 
-/**
- * Saves comment reference attachments (photos, videos, logos, PDFs).
- * Supports saving directly to Google Drive when ATTACHMENTS_STORAGE_DRIVER=gdrive
- * and Drive OAuth credentials are configured; otherwise saves locally.
- */
 export async function saveAttachmentFile(input: {
   buffer: Buffer;
   originalFilename: string;
@@ -88,18 +202,22 @@ export async function saveAttachmentFile(input: {
   clientName?: string;
   projectName?: string;
 }): Promise<StoredFileResult> {
-  const driver = process.env.ATTACHMENTS_STORAGE_DRIVER || 'local';
+  const driver = (process.env.ATTACHMENTS_STORAGE_DRIVER || '').toLowerCase();
 
   if (driver === 'gdrive' && isGoogleDriveConfigured()) {
     try {
       return await uploadAttachmentToGoogleDrive(input);
     } catch (err) {
-      console.error('[MANGO REVIEW] Google Drive upload failed, falling back to local:', err);
+      console.error('[MANGO REVIEW] Google Drive upload failed, falling back:', err);
     }
   }
 
-  const unique = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${sanitizeFilename(input.originalFilename)}`;
-  const relKey = `attachments/${unique}`;
+  const relKey = generateStorageKey('attachments', input.originalFilename, 'refs');
+
+  if (isR2Active()) {
+    return uploadBufferToR2(input.buffer, relKey, input.mimeType);
+  }
+
   const fullPath = path.join(UPLOADS_ROOT, relKey);
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, input.buffer);

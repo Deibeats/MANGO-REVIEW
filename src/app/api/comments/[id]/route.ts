@@ -13,7 +13,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
   const isStudio = await isStudioAuthenticated();
   const actor = body.resolved_by?.trim() || (isStudio ? 'MANGOAMARGO' : 'Editor');
-  const updated = toggleCommentResolved(id, body.resolved, actor);
+  const updated = await toggleCommentResolved(id, body.resolved, actor);
   if (!updated) {
     return NextResponse.json({ error: 'Comentario no encontrado' }, { status: 404 });
   }
@@ -25,6 +25,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ error: 'Solo el equipo MANGOAMARGO puede eliminar comentarios' }, { status: 403 });
   }
   const { id } = await ctx.params;
-  deleteComment(id);
+  await deleteComment(id);
   return NextResponse.json({ ok: true });
 }

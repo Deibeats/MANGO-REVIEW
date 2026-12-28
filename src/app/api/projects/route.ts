@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   }
   const { searchParams } = new URL(req.url);
   const clientId = searchParams.get('clientId') || undefined;
-  return NextResponse.json({ projects: listProjects(clientId) });
+  return NextResponse.json({ projects: await listProjects(clientId) });
 }
 
 export async function POST(req: Request) {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (!body.client_id || !body.name?.trim()) {
     return NextResponse.json({ error: 'Cliente y nombre del proyecto son obligatorios' }, { status: 400 });
   }
-  const project = createProject({
+  const project = await createProject({
     client_id: body.client_id,
     name: body.name,
     description: body.description,

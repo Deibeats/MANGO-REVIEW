@@ -13,7 +13,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
   const { id } = await ctx.params;
-  const asset = getAssetWithVersions({ id });
+  const asset = await getAssetWithVersions({ id });
   if (!asset) {
     return NextResponse.json({ error: 'Archivo no encontrado' }, { status: 404 });
   }
@@ -34,27 +34,27 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     updated_by?: string;
   };
 
-  let asset = getAssetWithVersions({ id });
+  let asset = await getAssetWithVersions({ id });
   if (!asset) {
     return NextResponse.json({ error: 'Archivo no encontrado' }, { status: 404 });
   }
 
   if (body.status) {
-    updateAssetStatus(id, body.status, body.updated_by || 'MANGOAMARGO');
+    await updateAssetStatus(id, body.status, body.updated_by || 'MANGOAMARGO');
   }
   if (
     body.title !== undefined ||
     body.password !== undefined ||
     body.allow_download !== undefined
   ) {
-    updateAssetSettings(id, {
+    await updateAssetSettings(id, {
       title: body.title,
       password: body.password,
       allow_download: body.allow_download,
     });
   }
 
-  asset = getAssetWithVersions({ id })!;
+  asset = (await getAssetWithVersions({ id }))!;
   const { password_hash: _ph, ...safe } = asset;
   return NextResponse.json({ asset: safe });
 }
@@ -64,6 +64,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
   const { id } = await ctx.params;
-  deleteAsset(id);
+  await deleteAsset(id);
   return NextResponse.json({ ok: true });
 }

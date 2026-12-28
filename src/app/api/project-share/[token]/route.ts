@@ -9,7 +9,7 @@ import { getProjectByShareToken, listAssetsByProject } from '@/lib/db';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const project = getProjectByShareToken(token);
+  const project = await getProjectByShareToken(token);
   if (!project) {
     return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
   }
@@ -32,7 +32,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
   }
 
   const { password_hash: _ph, ...safeProject } = project;
-  const assets = listAssetsByProject(project.id);
+  const assets = await listAssetsByProject(project.id);
   return NextResponse.json({
     locked: false,
     project: safeProject,
@@ -43,7 +43,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
 
 export async function POST(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const project = getProjectByShareToken(token);
+  const project = await getProjectByShareToken(token);
   if (!project) {
     return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
   }

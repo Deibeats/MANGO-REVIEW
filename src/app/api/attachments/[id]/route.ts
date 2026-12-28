@@ -2,15 +2,24 @@ import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { getAttachmentById } from '@/lib/db';
-import { fetchGoogleDriveFileStream, resolveLocalMediaPath } from '@/lib/storage';
+import {
+  createR2PresignedDownloadUrl,
+  fetchGoogleDriveFileStream,
+  resolveLocalMediaPath,
+} from '@/lib/storage';
 
 export const runtime = 'nodejs';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const att = getAttachmentById(id);
+  const att = await getAttachmentById(id);
   if (!att) {
     return NextResponse.json({ error: 'Adjunto no encontrado' }, { status: 404 });
+  }
+
+  if (att.storage_driver === 'r2') {
+    const signed = await createR2PresignedDownloadUrl(att.storage_key);
+    return NextResponse.redirect(signed, 302);
   }
 
   if (att.storage_driver === 'gdrive') {

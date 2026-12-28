@@ -7,11 +7,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
   const { id } = await ctx.params;
-  const project = getProjectById(id);
+  const project = await getProjectById(id);
   if (!project) {
     return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
   }
-  const assets = listAssetsByProject(id);
+  const assets = await listAssetsByProject(id);
   return NextResponse.json({ project, assets });
 }
 
@@ -26,7 +26,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     password?: string | null;
     allow_download?: boolean;
   };
-  const project = updateProjectSettings(id, body);
+  const project = await updateProjectSettings(id, body);
   if (!project) {
     return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 });
   }
@@ -38,6 +38,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
   const { id } = await ctx.params;
-  deleteProject(id);
+  await deleteProject(id);
   return NextResponse.json({ ok: true });
 }

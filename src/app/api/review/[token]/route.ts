@@ -10,7 +10,7 @@ import type { AssetStatus } from '@/lib/types';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const asset = getAssetWithVersions({ shareToken: token });
+  const asset = await getAssetWithVersions({ shareToken: token });
   if (!asset) {
     return NextResponse.json({ error: 'Enlace de revisión no encontrado' }, { status: 404 });
   }
@@ -44,7 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
 
 export async function POST(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const asset = getAssetWithVersions({ shareToken: token });
+  const asset = await getAssetWithVersions({ shareToken: token });
   if (!asset) {
     return NextResponse.json({ error: 'Enlace no encontrado' }, { status: 404 });
   }
@@ -65,7 +65,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const asset = getAssetWithVersions({ shareToken: token });
+  const asset = await getAssetWithVersions({ shareToken: token });
   if (!asset) {
     return NextResponse.json({ error: 'Enlace no encontrado' }, { status: 404 });
   }
@@ -84,7 +84,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ token: string
     return NextResponse.json({ error: 'Estado inválido' }, { status: 400 });
   }
   const actor = body.author_name?.trim() || 'Revisor';
-  const updated = updateAssetStatus(asset.id, body.status, actor);
-  const project = getProjectById(asset.project_id);
+  const updated = await updateAssetStatus(asset.id, body.status, actor);
+  const project = await getProjectById(asset.project_id);
   return NextResponse.json({ asset: updated, project_name: project?.name });
 }

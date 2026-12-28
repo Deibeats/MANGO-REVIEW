@@ -6,7 +6,7 @@ export async function GET() {
   if (!(await isStudioAuthenticated())) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
-  return NextResponse.json({ clients: listClients() });
+  return NextResponse.json({ clients: await listClients() });
 }
 
 export async function POST(req: Request) {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!body.name?.trim()) {
     return NextResponse.json({ error: 'El nombre del cliente es obligatorio' }, { status: 400 });
   }
-  const client = createClient({
+  const client = await createClient({
     name: body.name,
     color: body.color,
     notes: body.notes,

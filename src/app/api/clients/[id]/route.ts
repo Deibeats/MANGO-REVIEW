@@ -7,6 +7,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
   const { id } = await ctx.params;
-  deleteClient(id);
+  await deleteClient(id);
   return NextResponse.json({ ok: true });
 }

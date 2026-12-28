@@ -12,9 +12,9 @@ import type { AnnotationShape, StorageDriver } from '@/lib/types';
 export const runtime = 'nodejs';
 
 async function checkAccess(versionId: string) {
-  const version = getVersionById(versionId);
+  const version = await getVersionById(versionId);
   if (!version) return { error: 'Versión no encontrada', status: 404 as const };
-  const asset = getAssetWithVersions({ id: version.asset_id });
+  const asset = await getAssetWithVersions({ id: version.asset_id });
   if (!asset) return { error: 'Archivo no encontrado', status: 404 as const };
 
   const isStudio = await isStudioAuthenticated();
@@ -34,7 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ versionId: str
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const comments = listCommentsByVersion(versionId);
+  const comments = await listCommentsByVersion(versionId);
   return NextResponse.json({ comments });
 }
 
@@ -117,6 +117,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
       pin_x?: number | null;
       pin_y?: number | null;
       annotations?: AnnotationShape[];
+      attachments?: Array<{
+        original_filename: string;
+        mime_type: string;
+        file_size: number;
+        storage_driver: StorageDriver;
+        storage_key: string;
+        external_url?: string | null;
+      }>;
     };
     authorName = (json.author_name || '').trim();
     bodyText = (json.body || '').trim();
@@ -126,6 +134,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
     pinX = json.pin_x ?? null;
     pinY = json.pin_y ?? null;
     annotations = json.annotations || [];
+    if (Array.isArray(json.attachments)) {
+      uploadedAttachments.push(...json.attachments);
+    }
   }
 
   if (!authorName) {
@@ -135,7 +146,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
     return NextResponse.json({ error: 'El comentario no puede estar vacío' }, { status: 400 });
   }
 
-  const comment = createComment({
+  const comment = await createComment({
     version_id: versionId,
     parent_id: parentId,
     author_name: authorName,

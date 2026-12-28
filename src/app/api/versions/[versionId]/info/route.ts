@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getVersionById, updateVersionMetadata } from '@/lib/db';
-import { resolveLocalMediaPath } from '@/lib/storage';
-import { extractLocalMediaInfo } from '@/lib/media-info';
+import { createR2PresignedDownloadUrl, resolveLocalMediaPath } from '@/lib/storage';
+import { extractLocalMediaInfo, extractRemoteMediaInfo } from '@/lib/media-info';
 
 export const runtime = 'nodejs';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ versionId: string }> }) {
   const { versionId } = await ctx.params;
-  const version = getVersionById(versionId);
+  const version = await getVersionById(versionId);
   if (!version) {
     return NextResponse.json({ error: 'Versión no encontrada' }, { status: 404 });
   }
@@ -17,9 +17,27 @@ export async function GET(_req: Request, ctx: { params: Promise<{ versionId: str
     if (fullPath) {
       const info = extractLocalMediaInfo(fullPath, version.original_filename, version.mime_type);
       if (info.fps || info.durationSec) {
-        updateVersionMetadata(version.id, info.fps, info.durationSec);
+        await updateVersionMetadata(version.id, info.fps, info.durationSec);
       }
       return NextResponse.json({ info });
+    }
+  }
+
+  if (version.storage_driver === 'r2') {
+    try {
+      const signedUrl = await createR2PresignedDownloadUrl(version.storage_key);
+      const info = await extractRemoteMediaInfo(
+        signedUrl,
+        version.original_filename,
+        version.mime_type,
+        version.file_size
+      );
+      if (info.fps || info.durationSec) {
+        await updateVersionMetadata(version.id, info.fps, info.durationSec);
+      }
+      return NextResponse.json({ info });
+    } catch {
+      // fall through cleanly
     }
   }
 

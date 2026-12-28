@@ -55,7 +55,12 @@ import AnnotationOverlay, { type InteractionMode } from './AnnotationOverlay';
 import PdfPageCanvas from './PdfPageCanvas';
 import { formatTimecode } from '@/lib/premiere-export';
 import type { MediaTechInfo } from '@/lib/media-info';
-import { uploadFormDataWithProgress, type UploadProgressInfo } from '@/lib/upload-client';
+import {
+  putFileToPresignedUrl,
+  smartUploadReviewFile,
+  type DirectPresignResponse,
+  type UploadProgressInfo,
+} from '@/lib/upload-client';
 import type {
   AnnotationPoint,
   AnnotationShape,
@@ -443,30 +448,113 @@ export default function ReviewWorkspace({
 
     setSubmitting(true);
     try {
-      const fd = new FormData();
-      fd.append('author_name', author);
-      fd.append('body', draftText.trim());
-      if (asset.media_type === 'video' && includeTimestamp) {
-        fd.append('timestamp_sec', String(Number(currentTime.toFixed(2))));
-      }
-      if (asset.media_type === 'pdf') {
-        fd.append('page_number', String(pdfPage));
-      }
-      if (draftPin) {
-        fd.append('pin_x', String(Number(draftPin.x.toFixed(4))));
-        fd.append('pin_y', String(Number(draftPin.y.toFixed(4))));
-      }
-      if (draftShapes.length > 0) {
-        fd.append('annotations', JSON.stringify(draftShapes));
-      }
-      for (const f of draftFiles) {
-        fd.append('attachments', f);
+      // Check if direct R2 upload is active for attachments (allows large reference videos on Vercel!)
+      let usedDirectR2 = false;
+      const r2UploadedAttachments: Array<{
+        original_filename: string;
+        mime_type: string;
+        file_size: number;
+        storage_driver: 'r2';
+        storage_key: string;
+        external_url: string | null;
+      }> = [];
+
+      if (draftFiles.length > 0) {
+        const probeRes = await fetch('/api/uploads/presign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'attachments',
+            filename: draftFiles[0].name,
+            contentType: draftFiles[0].type || 'application/octet-stream',
+            subdir: asset.id,
+          }),
+        });
+        if (probeRes.ok) {
+          const probe = (await probeRes.json()) as DirectPresignResponse;
+          if (probe.direct && probe.uploadUrl && probe.storageKey) {
+            usedDirectR2 = true;
+            for (let i = 0; i < draftFiles.length; i++) {
+              const f = draftFiles[i];
+              let uploadUrl = probe.uploadUrl;
+              let storageKey = probe.storageKey;
+              let publicUrl = probe.publicUrl || null;
+              if (i > 0) {
+                const nextP = (await (
+                  await fetch('/api/uploads/presign', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      kind: 'attachments',
+                      filename: f.name,
+                      contentType: f.type || 'application/octet-stream',
+                      subdir: asset.id,
+                    }),
+                  })
+                ).json()) as DirectPresignResponse;
+                uploadUrl = nextP.uploadUrl!;
+                storageKey = nextP.storageKey!;
+                publicUrl = nextP.publicUrl || null;
+              }
+              const okPut = await putFileToPresignedUrl(uploadUrl, f);
+              if (!okPut) throw new Error(`Error subiendo ${f.name} a R2`);
+              r2UploadedAttachments.push({
+                original_filename: f.name,
+                mime_type: f.type || 'application/octet-stream',
+                file_size: f.size,
+                storage_driver: 'r2',
+                storage_key: storageKey,
+                external_url: publicUrl,
+              });
+            }
+          }
+        }
       }
 
-      const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/comments`, {
-        method: 'POST',
-        body: fd,
-      });
+      let res: Response;
+      if (usedDirectR2 || draftFiles.length === 0) {
+        res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/comments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            author_name: author,
+            body: draftText.trim(),
+            timestamp_sec:
+              asset.media_type === 'video' && includeTimestamp
+                ? Number(currentTime.toFixed(2))
+                : null,
+            page_number: asset.media_type === 'pdf' ? pdfPage : null,
+            pin_x: draftPin ? Number(draftPin.x.toFixed(4)) : null,
+            pin_y: draftPin ? Number(draftPin.y.toFixed(4)) : null,
+            annotations: draftShapes,
+            attachments: r2UploadedAttachments,
+          }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append('author_name', author);
+        fd.append('body', draftText.trim());
+        if (asset.media_type === 'video' && includeTimestamp) {
+          fd.append('timestamp_sec', String(Number(currentTime.toFixed(2))));
+        }
+        if (asset.media_type === 'pdf') {
+          fd.append('page_number', String(pdfPage));
+        }
+        if (draftPin) {
+          fd.append('pin_x', String(Number(draftPin.x.toFixed(4))));
+          fd.append('pin_y', String(Number(draftPin.y.toFixed(4))));
+        }
+        if (draftShapes.length > 0) {
+          fd.append('annotations', JSON.stringify(draftShapes));
+        }
+        for (const f of draftFiles) {
+          fd.append('attachments', f);
+        }
+        res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/comments`, {
+          method: 'POST',
+          body: fd,
+        });
+      }
 
       if (res.ok) {
         const { comment } = await res.json();
@@ -576,12 +664,15 @@ export default function ReviewWorkspace({
       const fd = new FormData();
       fd.append('file', newVersionFile);
       fd.append('notes', newVersionNotes);
-      const res = await uploadFormDataWithProgress<{ version?: AssetVersion; error?: string }>(
-        `/api/assets/${encodeURIComponent(asset.id)}/versions`,
-        fd,
-        newVersionFile.name,
-        setVersionProgress
-      );
+      const res = await smartUploadReviewFile<{ version?: AssetVersion; error?: string }>({
+        file: newVersionFile,
+        kind: 'media',
+        subdir: asset.project_id,
+        registerUrl: `/api/assets/${encodeURIComponent(asset.id)}/versions`,
+        registerJsonBody: { notes: newVersionNotes },
+        fallbackFormData: fd,
+        onProgress: setVersionProgress,
+      });
       if (res.ok && res.data.version) {
         const refreshed = await fetch(`/api/review/${encodeURIComponent(shareToken)}`).then((r) => r.json());
         if (refreshed.asset) {

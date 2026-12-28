@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Pool } from 'pg';
 import type {
   AnnotationShape,
   Asset,
@@ -13,11 +14,22 @@ import type {
   StorageDriver,
 } from './types';
 import { generateId, generateShareToken, hashPassword } from './auth';
+import { buildMediaUrl } from './storage';
+
+type Row = Record<string, unknown>;
+
+interface SqlAdapter {
+  driver: 'postgres' | 'sqlite';
+  all: (sql: string, params?: unknown[]) => Promise<Row[]>;
+  get: (sql: string, params?: unknown[]) => Promise<Row | undefined>;
+  run: (sql: string, params?: unknown[]) => Promise<void>;
+  exec: (sql: string) => Promise<void>;
+}
 
 type SqliteStatement = {
-  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
-  get: (...params: unknown[]) => Record<string, unknown> | undefined;
-  all: (...params: unknown[]) => Record<string, unknown>[];
+  run: (...params: unknown[]) => unknown;
+  get: (...params: unknown[]) => Row | undefined;
+  all: (...params: unknown[]) => Row[];
 };
 
 type SqliteDatabase = {
@@ -30,157 +42,202 @@ const DB_PATH = path.join(DATA_DIR, 'mango-review.sqlite');
 
 declare global {
   // eslint-disable-next-line no-var
-  var __mangoSqliteDb: SqliteDatabase | undefined;
+  var __mangoSqlAdapter: SqlAdapter | undefined;
+  // eslint-disable-next-line no-var
+  var __mangoDbInitPromise: Promise<SqlAdapter> | undefined;
 }
 
-function openDatabase(): SqliteDatabase {
-  if (globalThis.__mangoSqliteDb) {
-    return globalThis.__mangoSqliteDb;
-  }
-
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-
-  // Use Node 22 built-in SQLite via process.getBuiltinModule so Next.js bundler never chokes
-  const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
-  const sqliteMod = (getBuiltin ? getBuiltin('node:sqlite') : null) as
-    | { DatabaseSync: new (path: string) => SqliteDatabase }
-    | null;
-
-  if (!sqliteMod?.DatabaseSync) {
-    throw new Error('Node.js 22+ built-in node:sqlite is required.');
-  }
-
-  const db = new sqliteMod.DatabaseSync(DB_PATH);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA journal_mode = WAL;');
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS clients (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      color TEXT NOT NULL DEFAULT '#F59E0B',
-      notes TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS projects (
-      id TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      description TEXT,
-      share_token TEXT NOT NULL UNIQUE,
-      password_hash TEXT,
-      allow_download INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS assets (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      media_type TEXT NOT NULL,
-      share_token TEXT NOT NULL UNIQUE,
-      status TEXT NOT NULL DEFAULT 'in_review',
-      status_updated_by TEXT,
-      status_updated_at TEXT,
-      password_hash TEXT,
-      allow_download INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS asset_versions (
-      id TEXT PRIMARY KEY,
-      asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-      version_number INTEGER NOT NULL,
-      label TEXT NOT NULL,
-      original_filename TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      file_size INTEGER NOT NULL,
-      storage_driver TEXT NOT NULL DEFAULT 'local',
-      storage_key TEXT NOT NULL,
-      duration_seconds REAL,
-      fps REAL NOT NULL DEFAULT 24,
-      notes TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS comments (
-      id TEXT PRIMARY KEY,
-      version_id TEXT NOT NULL REFERENCES asset_versions(id) ON DELETE CASCADE,
-      parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
-      pin_number INTEGER,
-      author_name TEXT NOT NULL,
-      author_role TEXT NOT NULL DEFAULT 'reviewer',
-      body TEXT NOT NULL,
-      timestamp_sec REAL,
-      page_number INTEGER,
-      pin_x REAL,
-      pin_y REAL,
-      annotation_json TEXT,
-      resolved INTEGER NOT NULL DEFAULT 0,
-      resolved_by TEXT,
-      resolved_at TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS comment_attachments (
-      id TEXT PRIMARY KEY,
-      comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
-      original_filename TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      file_size INTEGER NOT NULL,
-      storage_driver TEXT NOT NULL DEFAULT 'local',
-      storage_key TEXT NOT NULL,
-      external_url TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id);
-    CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
-    CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id);
-    CREATE INDEX IF NOT EXISTS idx_comments_version ON comments(version_id);
-    CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id);
-  `);
-
-  globalThis.__mangoSqliteDb = db;
-  seedInitialClientsIfEmpty(db);
-  return db;
+export function getDatabaseDriver(): 'postgres' | 'sqlite' {
+  return process.env.DATABASE_URL ? 'postgres' : 'sqlite';
 }
 
-function seedInitialClientsIfEmpty(db: SqliteDatabase): void {
-  const countRow = db.prepare('SELECT COUNT(*) as cnt FROM clients').get();
+function toPgSql(sql: string): string {
+  let idx = 0;
+  return sql.replace(/\?/g, () => `$${++idx}`);
+}
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '#FF6F57',
+    notes TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT,
+    share_token TEXT NOT NULL UNIQUE,
+    password_hash TEXT,
+    allow_download INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS assets (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    share_token TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'in_review',
+    status_updated_by TEXT,
+    status_updated_at TEXT,
+    password_hash TEXT,
+    allow_download INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS asset_versions (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    version_number INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    original_filename TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size BIGINT NOT NULL,
+    storage_driver TEXT NOT NULL DEFAULT 'local',
+    storage_key TEXT NOT NULL,
+    duration_seconds DOUBLE PRECISION,
+    fps DOUBLE PRECISION NOT NULL DEFAULT 24,
+    notes TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    version_id TEXT NOT NULL REFERENCES asset_versions(id) ON DELETE CASCADE,
+    parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+    pin_number INTEGER,
+    author_name TEXT NOT NULL,
+    author_role TEXT NOT NULL DEFAULT 'reviewer',
+    body TEXT NOT NULL,
+    timestamp_sec DOUBLE PRECISION,
+    page_number INTEGER,
+    pin_x DOUBLE PRECISION,
+    pin_y DOUBLE PRECISION,
+    annotation_json TEXT,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    resolved_by TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS comment_attachments (
+    id TEXT PRIMARY KEY,
+    comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size BIGINT NOT NULL,
+    storage_driver TEXT NOT NULL DEFAULT 'local',
+    storage_key TEXT NOT NULL,
+    external_url TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_comments_version ON comments(version_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id)`,
+];
+
+async function initAdapter(): Promise<SqlAdapter> {
+  if (globalThis.__mangoSqlAdapter) return globalThis.__mangoSqlAdapter;
+
+  let adapter: SqlAdapter;
+
+  if (process.env.DATABASE_URL) {
+    const connStr = process.env.DATABASE_URL;
+    const isLocalhost = /localhost|127\.0\.0\.1/.test(connStr);
+    const pool = new Pool({
+      connectionString: connStr,
+      ssl: isLocalhost ? undefined : { rejectUnauthorized: false },
+      max: 5,
+    });
+
+    adapter = {
+      driver: 'postgres',
+      all: async (sql, params = []) => {
+        const res = await pool.query(toPgSql(sql), params);
+        return res.rows as Row[];
+      },
+      get: async (sql, params = []) => {
+        const res = await pool.query(toPgSql(sql), params);
+        return res.rows[0] as Row | undefined;
+      },
+      run: async (sql, params = []) => {
+        await pool.query(toPgSql(sql), params);
+      },
+      exec: async (sql) => {
+        await pool.query(sql);
+      },
+    };
+  } else {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+    const sqliteMod = (getBuiltin ? getBuiltin('node:sqlite') : null) as
+      | { DatabaseSync: new (p: string) => SqliteDatabase }
+      | null;
+    if (!sqliteMod?.DatabaseSync) {
+      throw new Error('Node.js 22+ node:sqlite or DATABASE_URL (Supabase Postgres) is required.');
+    }
+    const db = new sqliteMod.DatabaseSync(DB_PATH);
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA journal_mode = WAL;');
+
+    adapter = {
+      driver: 'sqlite',
+      all: async (sql, params = []) => db.prepare(sql).all(...params),
+      get: async (sql, params = []) => db.prepare(sql).get(...params),
+      run: async (sql, params = []) => {
+        db.prepare(sql).run(...params);
+      },
+      exec: async (sql) => {
+        db.exec(sql);
+      },
+    };
+  }
+
+  for (const stmt of SCHEMA_STATEMENTS) {
+    await adapter.exec(stmt);
+  }
+
+  await seedInitialClientsIfEmpty(adapter);
+  globalThis.__mangoSqlAdapter = adapter;
+  return adapter;
+}
+
+async function getDb(): Promise<SqlAdapter> {
+  if (globalThis.__mangoSqlAdapter) return globalThis.__mangoSqlAdapter;
+  if (!globalThis.__mangoDbInitPromise) {
+    globalThis.__mangoDbInitPromise = initAdapter().catch((err) => {
+      globalThis.__mangoDbInitPromise = undefined;
+      throw err;
+    });
+  }
+  return globalThis.__mangoDbInitPromise;
+}
+
+async function seedInitialClientsIfEmpty(db: SqlAdapter): Promise<void> {
+  const countRow = await db.get('SELECT COUNT(*) as cnt FROM clients');
   const count = Number(countRow?.cnt ?? 0);
   if (count > 0) return;
 
   const now = new Date().toISOString();
   const starterClients = [
-    { name: 'Calidra', color: '#F59E0B', notes: 'Videos de capacitación, onboarding y plantas' },
+    { name: 'Calidra', color: '#FFC557', notes: 'Videos de capacitación, onboarding y plantas' },
     { name: 'Zinc Nacional', color: '#3B82F6', notes: 'Comunicación interna, diseño y producción corporativa' },
     { name: 'Red Ambiental', color: '#10B981', notes: 'Institucionales, animación y dron' },
     { name: 'Celestica', color: '#8B5CF6', notes: 'NDA estricto — usar contraseña y bloquear descarga' },
-    { name: 'The Home Depot', color: '#F97316', notes: 'Fotografía SKU y Content Lab' },
+    { name: 'The Home Depot', color: '#FF6F57', notes: 'Fotografía SKU y Content Lab' },
   ];
 
-  const insertClient = db.prepare(
-    'INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)'
-  );
   for (const c of starterClients) {
-    insertClient.run(generateId('cli'), c.name, c.color, c.notes, now);
+    await db.run(
+      'INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)',
+      [generateId('cli'), c.name, c.color, c.notes, now]
+    );
   }
 }
 
-export function getDb(): SqliteDatabase {
-  return openDatabase();
-}
-
-function buildMediaUrl(storageDriver: string, storageKey: string): string {
-  if (storageDriver === 'local') {
-    return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
-  }
-  return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
-}
-
-function mapVersion(row: Record<string, unknown>): AssetVersion {
+function mapVersion(row: Row): AssetVersion {
   const storageDriver = String(row.storage_driver) as StorageDriver;
   const storageKey = String(row.storage_key);
   return {
@@ -204,7 +261,7 @@ function mapVersion(row: Record<string, unknown>): AssetVersion {
   };
 }
 
-function mapAsset(row: Record<string, unknown>): Asset {
+function mapAsset(row: Row): Asset {
   return {
     id: String(row.id),
     project_id: String(row.project_id),
@@ -219,7 +276,7 @@ function mapAsset(row: Record<string, unknown>): Asset {
     status_updated_by: row.status_updated_by != null ? String(row.status_updated_by) : null,
     status_updated_at: row.status_updated_at != null ? String(row.status_updated_at) : null,
     has_password: Boolean(row.password_hash),
-    allow_download: Boolean(row.allow_download),
+    allow_download: Boolean(Number(row.allow_download)),
     created_at: String(row.created_at),
     open_comments_count: row.open_comments_count != null ? Number(row.open_comments_count) : undefined,
     total_comments_count: row.total_comments_count != null ? Number(row.total_comments_count) : undefined,
@@ -228,16 +285,13 @@ function mapAsset(row: Record<string, unknown>): Asset {
 
 // ==================== CLIENTS ====================
 
-export function listClients(): Client[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT c.*, (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id) as project_count
-       FROM clients c
-       ORDER BY c.name COLLATE NOCASE ASC`
-    )
-    .all();
-
+export async function listClients(): Promise<Client[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT c.*, (SELECT COUNT(*) FROM projects p WHERE p.client_id = c.id) as project_count
+     FROM clients c
+     ORDER BY LOWER(c.name) ASC`
+  );
   return rows.map((r) => ({
     id: String(r.id),
     name: String(r.name),
@@ -248,18 +302,18 @@ export function listClients(): Client[] {
   }));
 }
 
-export function createClient(input: { name: string; color?: string; notes?: string }): Client {
-  const db = getDb();
+export async function createClient(input: { name: string; color?: string; notes?: string }): Promise<Client> {
+  const db = await getDb();
   const id = generateId('cli');
   const now = new Date().toISOString();
-  const color = input.color || '#F59E0B';
-  db.prepare('INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)').run(
+  const color = input.color || '#FF6F57';
+  await db.run('INSERT INTO clients (id, name, color, notes, created_at) VALUES (?, ?, ?, ?, ?)', [
     id,
     input.name.trim(),
     color,
     input.notes?.trim() || null,
-    now
-  );
+    now,
+  ]);
   return {
     id,
     name: input.name.trim(),
@@ -270,14 +324,15 @@ export function createClient(input: { name: string; color?: string; notes?: stri
   };
 }
 
-export function deleteClient(id: string): void {
-  getDb().prepare('DELETE FROM clients WHERE id = ?').run(id);
+export async function deleteClient(id: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM clients WHERE id = ?', [id]);
 }
 
 // ==================== PROJECTS ====================
 
-export function listProjects(clientId?: string): Project[] {
-  const db = getDb();
+export async function listProjects(clientId?: string): Promise<Project[]> {
+  const db = await getDb();
   const sql = `
     SELECT p.*, c.name as client_name, c.color as client_color,
       (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count,
@@ -290,7 +345,7 @@ export function listProjects(clientId?: string): Project[] {
     ${clientId ? 'WHERE p.client_id = ?' : ''}
     ORDER BY p.created_at DESC
   `;
-  const rows = clientId ? db.prepare(sql).all(clientId) : db.prepare(sql).all();
+  const rows = clientId ? await db.all(sql, [clientId]) : await db.all(sql);
   return rows.map((r) => ({
     id: String(r.id),
     client_id: String(r.client_id),
@@ -300,24 +355,23 @@ export function listProjects(clientId?: string): Project[] {
     description: r.description != null ? String(r.description) : null,
     share_token: String(r.share_token),
     has_password: Boolean(r.password_hash),
-    allow_download: Boolean(r.allow_download),
+    allow_download: Boolean(Number(r.allow_download)),
     created_at: String(r.created_at),
     asset_count: Number(r.asset_count ?? 0),
     open_comments_count: Number(r.open_comments_count ?? 0),
   }));
 }
 
-export function getProjectById(id: string): Project | null {
-  const db = getDb();
-  const r = db
-    .prepare(
-      `SELECT p.*, c.name as client_name, c.color as client_color,
-         (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count
-       FROM projects p
-       JOIN clients c ON c.id = p.client_id
-       WHERE p.id = ?`
-    )
-    .get(id);
+export async function getProjectById(id: string): Promise<Project | null> {
+  const db = await getDb();
+  const r = await db.get(
+    `SELECT p.*, c.name as client_name, c.color as client_color,
+       (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count
+     FROM projects p
+     JOIN clients c ON c.id = p.client_id
+     WHERE p.id = ?`,
+    [id]
+  );
   if (!r) return null;
   return {
     id: String(r.id),
@@ -328,22 +382,23 @@ export function getProjectById(id: string): Project | null {
     description: r.description != null ? String(r.description) : null,
     share_token: String(r.share_token),
     has_password: Boolean(r.password_hash),
-    allow_download: Boolean(r.allow_download),
+    allow_download: Boolean(Number(r.allow_download)),
     created_at: String(r.created_at),
     asset_count: Number(r.asset_count ?? 0),
   };
 }
 
-export function getProjectByShareToken(token: string): (Project & { password_hash: string | null }) | null {
-  const db = getDb();
-  const r = db
-    .prepare(
-      `SELECT p.*, c.name as client_name, c.color as client_color
-       FROM projects p
-       JOIN clients c ON c.id = p.client_id
-       WHERE p.share_token = ?`
-    )
-    .get(token);
+export async function getProjectByShareToken(
+  token: string
+): Promise<(Project & { password_hash: string | null }) | null> {
+  const db = await getDb();
+  const r = await db.get(
+    `SELECT p.*, c.name as client_name, c.color as client_color
+     FROM projects p
+     JOIN clients c ON c.id = p.client_id
+     WHERE p.share_token = ?`,
+    [token]
+  );
   if (!r) return null;
   return {
     id: String(r.id),
@@ -355,39 +410,40 @@ export function getProjectByShareToken(token: string): (Project & { password_has
     share_token: String(r.share_token),
     has_password: Boolean(r.password_hash),
     password_hash: r.password_hash != null ? String(r.password_hash) : null,
-    allow_download: Boolean(r.allow_download),
+    allow_download: Boolean(Number(r.allow_download)),
     created_at: String(r.created_at),
   };
 }
 
-export function createProject(input: {
+export async function createProject(input: {
   client_id: string;
   name: string;
   description?: string;
   password?: string;
   allow_download?: boolean;
-}): Project {
-  const db = getDb();
+}): Promise<Project> {
+  const db = await getDb();
   const id = generateId('prj');
   const shareToken = generateShareToken(input.name);
   const now = new Date().toISOString();
   const pwdHash = input.password?.trim() ? hashPassword(input.password.trim()) : null;
   const allowDl = input.allow_download === false ? 0 : 1;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO projects (id, client_id, name, description, share_token, password_hash, allow_download, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, input.client_id, input.name.trim(), input.description?.trim() || null, shareToken, pwdHash, allowDl, now);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.client_id, input.name.trim(), input.description?.trim() || null, shareToken, pwdHash, allowDl, now]
+  );
 
-  return getProjectById(id)!;
+  return (await getProjectById(id))!;
 }
 
-export function updateProjectSettings(
+export async function updateProjectSettings(
   id: string,
   input: { name?: string; description?: string; password?: string | null; allow_download?: boolean }
-): Project | null {
-  const db = getDb();
-  const existing = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+): Promise<Project | null> {
+  const db = await getDb();
+  const existing = await db.get('SELECT * FROM projects WHERE id = ?', [id]);
   if (!existing) return null;
 
   const name = input.name !== undefined ? input.name.trim() : String(existing.name);
@@ -401,81 +457,82 @@ export function updateProjectSettings(
   const allowDownload =
     input.allow_download !== undefined ? (input.allow_download ? 1 : 0) : Number(existing.allow_download);
 
-  db.prepare(
-    'UPDATE projects SET name = ?, description = ?, password_hash = ?, allow_download = ? WHERE id = ?'
-  ).run(name, description, passwordHash, allowDownload, id);
+  await db.run(
+    'UPDATE projects SET name = ?, description = ?, password_hash = ?, allow_download = ? WHERE id = ?',
+    [name, description, passwordHash, allowDownload, id]
+  );
 
   return getProjectById(id);
 }
 
-export function deleteProject(id: string): void {
-  getDb().prepare('DELETE FROM projects WHERE id = ?').run(id);
+export async function deleteProject(id: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM projects WHERE id = ?', [id]);
 }
 
 // ==================== ASSETS & VERSIONS ====================
 
-export function listAssetsByProject(projectId: string): Asset[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color,
-        (SELECT COUNT(*) FROM comments cm
-           JOIN asset_versions av ON cm.version_id = av.id
-          WHERE av.asset_id = a.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
-        (SELECT COUNT(*) FROM comments cm
-           JOIN asset_versions av ON cm.version_id = av.id
-          WHERE av.asset_id = a.id AND cm.parent_id IS NULL) as total_comments_count
-       FROM assets a
-       JOIN projects p ON p.id = a.project_id
-       JOIN clients c ON c.id = p.client_id
-       WHERE a.project_id = ?
-       ORDER BY a.created_at DESC`
-    )
-    .all(projectId);
-
-  return rows.map((row) => {
-    const asset = mapAsset(row);
-    const versions = listAssetVersions(asset.id);
-    asset.versions = versions;
-    asset.latest_version = versions[versions.length - 1];
-    return asset;
-  });
-}
-
-export function listAssetVersions(assetId: string): AssetVersion[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT av.*,
-        (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
-        (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 1) as resolved_comments_count
-       FROM asset_versions av
-       WHERE av.asset_id = ?
-       ORDER BY av.version_number ASC`
-    )
-    .all(assetId);
+export async function listAssetVersions(assetId: string): Promise<AssetVersion[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT av.*,
+      (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
+      (SELECT COUNT(*) FROM comments cm WHERE cm.version_id = av.id AND cm.parent_id IS NULL AND cm.resolved = 1) as resolved_comments_count
+     FROM asset_versions av
+     WHERE av.asset_id = ?
+     ORDER BY av.version_number ASC`,
+    [assetId]
+  );
   return rows.map(mapVersion);
 }
 
-export function getAssetWithVersions(
+export async function listAssetsByProject(projectId: string): Promise<Asset[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color,
+      (SELECT COUNT(*) FROM comments cm
+         JOIN asset_versions av ON cm.version_id = av.id
+        WHERE av.asset_id = a.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count,
+      (SELECT COUNT(*) FROM comments cm
+         JOIN asset_versions av ON cm.version_id = av.id
+        WHERE av.asset_id = a.id AND cm.parent_id IS NULL) as total_comments_count
+     FROM assets a
+     JOIN projects p ON p.id = a.project_id
+     JOIN clients c ON c.id = p.client_id
+     WHERE a.project_id = ?
+     ORDER BY a.created_at DESC`,
+    [projectId]
+  );
+
+  const result: Asset[] = [];
+  for (const row of rows) {
+    const asset = mapAsset(row);
+    const versions = await listAssetVersions(asset.id);
+    asset.versions = versions;
+    asset.latest_version = versions[versions.length - 1];
+    result.push(asset);
+  }
+  return result;
+}
+
+export async function getAssetWithVersions(
   lookup: { id?: string; shareToken?: string }
-): (Asset & { password_hash: string | null }) | null {
-  const db = getDb();
+): Promise<(Asset & { password_hash: string | null }) | null> {
+  const db = await getDb();
   const where = lookup.id ? 'a.id = ?' : 'a.share_token = ?';
   const param = lookup.id ?? lookup.shareToken;
-  const row = db
-    .prepare(
-      `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color
-       FROM assets a
-       JOIN projects p ON p.id = a.project_id
-       JOIN clients c ON c.id = p.client_id
-       WHERE ${where}`
-    )
-    .get(param);
+  const row = await db.get(
+    `SELECT a.*, p.name as project_name, c.id as client_id, c.name as client_name, c.color as client_color
+     FROM assets a
+     JOIN projects p ON p.id = a.project_id
+     JOIN clients c ON c.id = p.client_id
+     WHERE ${where}`,
+    [param]
+  );
   if (!row) return null;
 
   const asset = mapAsset(row);
-  const versions = listAssetVersions(asset.id);
+  const versions = await listAssetVersions(asset.id);
   asset.versions = versions;
   asset.latest_version = versions[versions.length - 1];
   return {
@@ -484,7 +541,7 @@ export function getAssetWithVersions(
   };
 }
 
-export function createAssetWithInitialVersion(input: {
+export async function createAssetWithInitialVersion(input: {
   project_id: string;
   title: string;
   media_type: MediaType;
@@ -493,19 +550,21 @@ export function createAssetWithInitialVersion(input: {
   file_size: number;
   storage_driver: StorageDriver;
   storage_key: string;
+  duration_seconds?: number | null;
   fps?: number;
   notes?: string;
   password?: string;
   allow_download?: boolean;
-}): Asset {
-  const db = getDb();
+}): Promise<Asset> {
+  const db = await getDb();
   const assetId = generateId('ast');
   const versionId = generateId('ver');
   const shareToken = generateShareToken(input.title);
   const now = new Date().toISOString();
 
-  // Inherit allow_download from project if not explicitly specified
-  const project = db.prepare('SELECT allow_download, password_hash FROM projects WHERE id = ?').get(input.project_id);
+  const project = await db.get('SELECT allow_download, password_hash FROM projects WHERE id = ?', [
+    input.project_id,
+  ]);
   const allowDl =
     input.allow_download !== undefined
       ? input.allow_download
@@ -516,90 +575,102 @@ export function createAssetWithInitialVersion(input: {
         : 1;
   const pwdHash = input.password?.trim() ? hashPassword(input.password.trim()) : null;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO assets (id, project_id, title, media_type, share_token, status, password_hash, allow_download, created_at)
-     VALUES (?, ?, ?, ?, ?, 'in_review', ?, ?, ?)`
-  ).run(assetId, input.project_id, input.title.trim(), input.media_type, shareToken, pwdHash, allowDl, now);
-
-  db.prepare(
-    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, fps, notes, created_at)
-     VALUES (?, ?, 1, 'V1', ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    versionId,
-    assetId,
-    input.original_filename,
-    input.mime_type,
-    input.file_size,
-    input.storage_driver,
-    input.storage_key,
-    input.fps ?? 24,
-    input.notes?.trim() || null,
-    now
+     VALUES (?, ?, ?, ?, ?, 'in_review', ?, ?, ?)`,
+    [assetId, input.project_id, input.title.trim(), input.media_type, shareToken, pwdHash, allowDl, now]
   );
 
-  return getAssetWithVersions({ id: assetId })!;
+  await db.run(
+    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, duration_seconds, fps, notes, created_at)
+     VALUES (?, ?, 1, 'V1', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      versionId,
+      assetId,
+      input.original_filename,
+      input.mime_type,
+      input.file_size,
+      input.storage_driver,
+      input.storage_key,
+      input.duration_seconds ?? null,
+      input.fps ?? 24,
+      input.notes?.trim() || null,
+      now,
+    ]
+  );
+
+  return (await getAssetWithVersions({ id: assetId }))!;
 }
 
-export function addAssetVersion(input: {
+export async function addAssetVersion(input: {
   asset_id: string;
   original_filename: string;
   mime_type: string;
   file_size: number;
   storage_driver: StorageDriver;
   storage_key: string;
+  duration_seconds?: number | null;
   fps?: number;
   notes?: string;
-}): AssetVersion {
-  const db = getDb();
-  const maxRow = db
-    .prepare('SELECT MAX(version_number) as max_v FROM asset_versions WHERE asset_id = ?')
-    .get(input.asset_id);
+}): Promise<AssetVersion> {
+  const db = await getDb();
+  const maxRow = await db.get(
+    'SELECT MAX(version_number) as max_v FROM asset_versions WHERE asset_id = ?',
+    [input.asset_id]
+  );
   const nextNum = Number(maxRow?.max_v ?? 0) + 1;
   const versionId = generateId('ver');
   const now = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, fps, notes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    versionId,
-    input.asset_id,
-    nextNum,
-    `V${nextNum}`,
-    input.original_filename,
-    input.mime_type,
-    input.file_size,
-    input.storage_driver,
-    input.storage_key,
-    input.fps ?? 24,
-    input.notes?.trim() || null,
-    now
+  await db.run(
+    `INSERT INTO asset_versions (id, asset_id, version_number, label, original_filename, mime_type, file_size, storage_driver, storage_key, duration_seconds, fps, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      versionId,
+      input.asset_id,
+      nextNum,
+      `V${nextNum}`,
+      input.original_filename,
+      input.mime_type,
+      input.file_size,
+      input.storage_driver,
+      input.storage_key,
+      input.duration_seconds ?? null,
+      input.fps ?? 24,
+      input.notes?.trim() || null,
+      now,
+    ]
   );
 
-  // Reset asset status to in_review when a new version is uploaded
-  db.prepare(
-    `UPDATE assets SET status = 'in_review', status_updated_by = NULL, status_updated_at = ? WHERE id = ?`
-  ).run(now, input.asset_id);
+  await db.run(
+    `UPDATE assets SET status = 'in_review', status_updated_by = NULL, status_updated_at = ? WHERE id = ?`,
+    [now, input.asset_id]
+  );
 
-  const row = db.prepare('SELECT * FROM asset_versions WHERE id = ?').get(versionId)!;
+  const row = (await db.get('SELECT * FROM asset_versions WHERE id = ?', [versionId]))!;
   return mapVersion(row);
 }
 
-export function updateAssetStatus(assetId: string, status: AssetStatus, updatedBy: string): Asset | null {
-  const db = getDb();
+export async function updateAssetStatus(
+  assetId: string,
+  status: AssetStatus,
+  updatedBy: string
+): Promise<Asset | null> {
+  const db = await getDb();
   const now = new Date().toISOString();
-  db.prepare(
-    'UPDATE assets SET status = ?, status_updated_by = ?, status_updated_at = ? WHERE id = ?'
-  ).run(status, updatedBy.trim(), now, assetId);
+  await db.run(
+    'UPDATE assets SET status = ?, status_updated_by = ?, status_updated_at = ? WHERE id = ?',
+    [status, updatedBy.trim(), now, assetId]
+  );
   return getAssetWithVersions({ id: assetId });
 }
 
-export function updateAssetSettings(
+export async function updateAssetSettings(
   assetId: string,
   input: { title?: string; password?: string | null; allow_download?: boolean }
-): Asset | null {
-  const db = getDb();
-  const existing = db.prepare('SELECT * FROM assets WHERE id = ?').get(assetId);
+): Promise<Asset | null> {
+  const db = await getDb();
+  const existing = await db.get('SELECT * FROM assets WHERE id = ?', [assetId]);
   if (!existing) return null;
 
   const title = input.title !== undefined ? input.title.trim() : String(existing.title);
@@ -612,65 +683,69 @@ export function updateAssetSettings(
   const allowDownload =
     input.allow_download !== undefined ? (input.allow_download ? 1 : 0) : Number(existing.allow_download);
 
-  db.prepare('UPDATE assets SET title = ?, password_hash = ?, allow_download = ? WHERE id = ?').run(
+  await db.run('UPDATE assets SET title = ?, password_hash = ?, allow_download = ? WHERE id = ?', [
     title,
     passwordHash,
     allowDownload,
-    assetId
-  );
+    assetId,
+  ]);
 
   return getAssetWithVersions({ id: assetId });
 }
 
-export function deleteAsset(assetId: string): void {
-  getDb().prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+export async function deleteAsset(assetId: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM assets WHERE id = ?', [assetId]);
 }
 
-export function getVersionById(versionId: string): AssetVersion | null {
-  const row = getDb().prepare('SELECT * FROM asset_versions WHERE id = ?').get(versionId);
+export async function getVersionById(versionId: string): Promise<AssetVersion | null> {
+  const db = await getDb();
+  const row = await db.get('SELECT * FROM asset_versions WHERE id = ?', [versionId]);
   return row ? mapVersion(row) : null;
 }
 
-export function updateVersionMetadata(
+export async function updateVersionMetadata(
   versionId: string,
   fps?: number | null,
   durationSeconds?: number | null
-): void {
-  const db = getDb();
-  const existing = db.prepare('SELECT fps, duration_seconds FROM asset_versions WHERE id = ?').get(versionId);
+): Promise<void> {
+  const db = await getDb();
+  const existing = await db.get('SELECT fps, duration_seconds FROM asset_versions WHERE id = ?', [
+    versionId,
+  ]);
   if (!existing) return;
   const nextFps = fps && Number.isFinite(fps) && fps > 0 ? fps : Number(existing.fps || 24);
   const nextDur =
     durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0
       ? durationSeconds
       : existing.duration_seconds;
-  db.prepare('UPDATE asset_versions SET fps = ?, duration_seconds = ? WHERE id = ?').run(
+  await db.run('UPDATE asset_versions SET fps = ?, duration_seconds = ? WHERE id = ?', [
     nextFps,
     nextDur,
-    versionId
-  );
+    versionId,
+  ]);
 }
 
 // ==================== COMMENTS & ATTACHMENTS ====================
 
-export function listCommentsByVersion(versionId: string): ReviewComment[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT * FROM comments
-       WHERE version_id = ?
-       ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`
-    )
-    .all(versionId);
+export async function listCommentsByVersion(versionId: string): Promise<ReviewComment[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT * FROM comments
+     WHERE version_id = ?
+     ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`,
+    [versionId]
+  );
 
   const commentIds = rows.map((r) => String(r.id));
   const attachmentsMap = new Map<string, CommentAttachment[]>();
 
   if (commentIds.length > 0) {
     const placeholders = commentIds.map(() => '?').join(',');
-    const attRows = db
-      .prepare(`SELECT * FROM comment_attachments WHERE comment_id IN (${placeholders}) ORDER BY created_at ASC`)
-      .all(...commentIds);
+    const attRows = await db.all(
+      `SELECT * FROM comment_attachments WHERE comment_id IN (${placeholders}) ORDER BY created_at ASC`,
+      commentIds
+    );
     for (const a of attRows) {
       const cid = String(a.comment_id);
       const list = attachmentsMap.get(cid) ?? [];
@@ -685,7 +760,10 @@ export function listCommentsByVersion(versionId: string): ReviewComment[] {
         storage_driver: driver,
         storage_key: key,
         external_url: a.external_url != null ? String(a.external_url) : null,
-        url: driver === 'gdrive' && a.external_url ? `/api/attachments/${String(a.id)}` : buildMediaUrl(driver, key),
+        url:
+          driver === 'gdrive' && a.external_url
+            ? `/api/attachments/${String(a.id)}`
+            : buildMediaUrl(driver, key),
         created_at: String(a.created_at),
       });
       attachmentsMap.set(cid, list);
@@ -714,7 +792,7 @@ export function listCommentsByVersion(versionId: string): ReviewComment[] {
       pin_x: r.pin_x != null ? Number(r.pin_x) : null,
       pin_y: r.pin_y != null ? Number(r.pin_y) : null,
       annotations,
-      resolved: Boolean(r.resolved),
+      resolved: Boolean(Number(r.resolved)),
       resolved_by: r.resolved_by != null ? String(r.resolved_by) : null,
       resolved_at: r.resolved_at != null ? String(r.resolved_at) : null,
       created_at: String(r.created_at),
@@ -737,7 +815,6 @@ export function listCommentsByVersion(versionId: string): ReviewComment[] {
     }
   }
 
-  // Sort replies chronologically
   for (const root of roots) {
     root.replies?.sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
@@ -745,7 +822,7 @@ export function listCommentsByVersion(versionId: string): ReviewComment[] {
   return roots;
 }
 
-export function createComment(input: {
+export async function createComment(input: {
   version_id: string;
   parent_id?: string | null;
   author_name: string;
@@ -764,64 +841,66 @@ export function createComment(input: {
     storage_key: string;
     external_url?: string | null;
   }>;
-}): ReviewComment {
-  const db = getDb();
+}): Promise<ReviewComment> {
+  const db = await getDb();
   const id = generateId('cmt');
   const now = new Date().toISOString();
 
   let pinNumber: number | null = null;
   if (!input.parent_id) {
-    const maxPin = db
-      .prepare('SELECT MAX(pin_number) as max_pin FROM comments WHERE version_id = ? AND parent_id IS NULL')
-      .get(input.version_id);
+    const maxPin = await db.get(
+      'SELECT MAX(pin_number) as max_pin FROM comments WHERE version_id = ? AND parent_id IS NULL',
+      [input.version_id]
+    );
     pinNumber = Number(maxPin?.max_pin ?? 0) + 1;
   }
 
   const annotationJson =
     input.annotations && input.annotations.length > 0 ? JSON.stringify(input.annotations) : null;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO comments
       (id, version_id, parent_id, pin_number, author_name, author_role, body, timestamp_sec, page_number, pin_x, pin_y, annotation_json, resolved, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-  ).run(
-    id,
-    input.version_id,
-    input.parent_id || null,
-    pinNumber,
-    input.author_name.trim(),
-    input.author_role || 'reviewer',
-    input.body.trim(),
-    input.timestamp_sec ?? null,
-    input.page_number ?? null,
-    input.pin_x ?? null,
-    input.pin_y ?? null,
-    annotationJson,
-    now
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    [
+      id,
+      input.version_id,
+      input.parent_id || null,
+      pinNumber,
+      input.author_name.trim(),
+      input.author_role || 'reviewer',
+      input.body.trim(),
+      input.timestamp_sec ?? null,
+      input.page_number ?? null,
+      input.pin_x ?? null,
+      input.pin_y ?? null,
+      annotationJson,
+      now,
+    ]
   );
 
   if (input.attachments && input.attachments.length > 0) {
-    const insertAtt = db.prepare(
-      `INSERT INTO comment_attachments
-        (id, comment_id, original_filename, mime_type, file_size, storage_driver, storage_key, external_url, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
     for (const att of input.attachments) {
-      insertAtt.run(
-        generateId('att'),
-        id,
-        att.original_filename,
-        att.mime_type,
-        att.file_size,
-        att.storage_driver,
-        att.storage_key,
-        att.external_url || null,
-        now
+      await db.run(
+        `INSERT INTO comment_attachments
+          (id, comment_id, original_filename, mime_type, file_size, storage_driver, storage_key, external_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          generateId('att'),
+          id,
+          att.original_filename,
+          att.mime_type,
+          att.file_size,
+          att.storage_driver,
+          att.storage_key,
+          att.external_url || null,
+          now,
+        ]
       );
     }
   }
 
-  const all = listCommentsByVersion(input.version_id);
+  const all = await listCommentsByVersion(input.version_id);
   const findComment = (list: ReviewComment[]): ReviewComment | undefined => {
     for (const c of list) {
       if (c.id === id) return c;
@@ -835,33 +914,35 @@ export function createComment(input: {
   return findComment(all)!;
 }
 
-export function toggleCommentResolved(
+export async function toggleCommentResolved(
   commentId: string,
   resolved: boolean,
   resolvedBy: string
-): { id: string; resolved: boolean; resolved_by: string | null; resolved_at: string | null } | null {
-  const db = getDb();
-  const existing = db.prepare('SELECT id FROM comments WHERE id = ?').get(commentId);
+): Promise<{ id: string; resolved: boolean; resolved_by: string | null; resolved_at: string | null } | null> {
+  const db = await getDb();
+  const existing = await db.get('SELECT id FROM comments WHERE id = ?', [commentId]);
   if (!existing) return null;
 
   const now = resolved ? new Date().toISOString() : null;
   const by = resolved ? resolvedBy.trim() : null;
-  db.prepare('UPDATE comments SET resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ?').run(
+  await db.run('UPDATE comments SET resolved = ?, resolved_by = ?, resolved_at = ? WHERE id = ?', [
     resolved ? 1 : 0,
     by,
     now,
-    commentId
-  );
+    commentId,
+  ]);
 
   return { id: commentId, resolved, resolved_by: by, resolved_at: now };
 }
 
-export function deleteComment(commentId: string): void {
-  getDb().prepare('DELETE FROM comments WHERE id = ?').run(commentId);
+export async function deleteComment(commentId: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM comments WHERE id = ?', [commentId]);
 }
 
-export function getAttachmentById(attachmentId: string): CommentAttachment | null {
-  const row = getDb().prepare('SELECT * FROM comment_attachments WHERE id = ?').get(attachmentId);
+export async function getAttachmentById(attachmentId: string): Promise<CommentAttachment | null> {
+  const db = await getDb();
+  const row = await db.get('SELECT * FROM comment_attachments WHERE id = ?', [attachmentId]);
   if (!row) return null;
   const driver = String(row.storage_driver) as StorageDriver;
   const key = String(row.storage_key);
