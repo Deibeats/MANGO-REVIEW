@@ -715,67 +715,84 @@ export default function ReviewWorkspace({
           };
 
   return (
-    <div className="h-screen flex flex-col bg-[#0E1022] text-white overflow-hidden">
+    <div className="min-h-screen lg:h-screen flex flex-col bg-[#0E1022] text-white lg:overflow-hidden">
       {/* CLIENT PREVIEW BANNER (only when David toggles preview) */}
       {isStudio && clientPreviewMode && (
-        <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm text-white">
+        <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-white">
           <span className="flex items-center gap-2">
             <Eye className="w-4 h-4 text-[#FFC557] shrink-0" />
             <span>
-              <strong>Vista de Cliente activa:</strong> así exactamente lo ve tu cliente (sin acceso a otros clientes ni al Studio).
+              <strong>Vista de Cliente activa:</strong> así lo ve tu cliente.
             </span>
           </span>
           <button
             onClick={() => setClientPreviewMode(false)}
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FF6F57] text-white font-semibold text-xs hover:bg-[#ff826d] cursor-pointer shrink-0"
           >
-            <EyeOff className="w-3.5 h-3.5" /> Volver a modo Studio
+            <EyeOff className="w-3.5 h-3.5" /> Salir
           </button>
         </div>
       )}
 
-      {/* TOP BAR */}
-      <header className="h-16 shrink-0 border-b border-white/10 bg-[#1B1F3B] px-4 sm:px-5 flex items-center justify-between gap-3 z-30">
-        <div className="flex items-center gap-3 min-w-0">
-          {effectiveStudio ? (
-            <Link
-              href="/studio"
-              className="flex items-center gap-2 text-sm font-medium text-zinc-200 hover:text-[#FFC557] px-3 py-2 rounded-xl bg-[#2A2F56] hover:bg-[#353b6b] transition shrink-0"
-              title="Volver al Panel Studio"
-            >
-              <ArrowLeft className="w-4 h-4 text-[#FF6F57]" /> Studio
-            </Link>
-          ) : (
-            <div className="w-10 h-10 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2 shrink-0 shadow">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain" />
-            </div>
-          )}
+      {/* RESPONSIVE TOP BAR (Clean 2-row stack on mobile, single row on desktop) */}
+      <header className="shrink-0 border-b border-white/10 bg-[#1B1F3B] px-3 sm:px-5 py-2.5 lg:py-0 lg:h-16 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 z-30">
+        {/* Row 1: Brand/Back + Breadcrumb & Title */}
+        <div className="flex items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {effectiveStudio ? (
+              <Link
+                href="/studio"
+                className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-200 hover:text-[#FFC557] px-2.5 sm:px-3 py-2 rounded-xl bg-[#2A2F56] hover:bg-[#353b6b] transition shrink-0"
+                title="Volver al Panel Studio"
+              >
+                <ArrowLeft className="w-4 h-4 text-[#FF6F57]" />
+                <span className="hidden sm:inline">Studio</span>
+              </Link>
+            ) : (
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2 shrink-0 shadow">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain" />
+              </div>
+            )}
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs text-zinc-300 truncate">
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: asset.client_color || '#FF6F57' }}
-              />
-              <span className="truncate font-medium text-[#FFC557]">{asset.client_name}</span>
-              <span className="text-zinc-500">/</span>
-              <span className="truncate text-zinc-300">{asset.project_name}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-300 truncate">
+                <span
+                  className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: asset.client_color || '#FF6F57' }}
+                />
+                <span className="truncate font-medium text-[#FFC557]">{asset.client_name}</span>
+                <span className="text-zinc-500">/</span>
+                <span className="truncate text-zinc-300">{asset.project_name}</span>
+              </div>
+              <h1 className="text-sm sm:text-base font-bold text-white truncate">{asset.title}</h1>
             </div>
-            <h1 className="text-base font-bold text-white truncate">{asset.title}</h1>
           </div>
+
+          {/* Mobile Reviewer Name pill on top-right */}
+          <button
+            onClick={() => {
+              setNameInput(reviewerName);
+              setShowNameModal(true);
+            }}
+            title="Cambiar tu nombre de revisor"
+            className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-200 cursor-pointer shrink-0"
+          >
+            <User className="w-3.5 h-3.5 text-amber-400" />
+            <span className="max-w-[85px] truncate">{reviewerName || 'Nombre'}</span>
+          </button>
         </div>
 
-        {/* CENTER/RIGHT CONTROLS */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Row 2 on mobile / Right cluster on desktop: Actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0 lg:overflow-visible shrink-0">
           {/* Version switcher */}
-          <div className="flex items-center bg-[#111428] border border-white/10 rounded-xl p-1">
+          <div className="flex items-center bg-[#111428] border border-white/10 rounded-xl p-0.5 sm:p-1 shrink-0">
             {versions.map((v) => (
               <button
                 key={v.id}
                 onClick={() => setSelectedVersionId(v.id)}
                 title={v.notes || v.original_filename}
-                className={`px-3 py-1 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   currentVersion?.id === v.id
                     ? 'bg-[#FF6F57] text-white shadow'
                     : 'text-zinc-400 hover:text-white'
@@ -791,7 +808,7 @@ export default function ReviewWorkspace({
                   setVersionProgress(null);
                 }}
                 title="Subir nueva versión"
-                className="px-2.5 py-1 text-sm text-zinc-400 hover:text-[#FFC557] transition cursor-pointer"
+                className="px-2 py-1 text-sm text-zinc-400 hover:text-[#FFC557] transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -799,18 +816,18 @@ export default function ReviewWorkspace({
           </div>
 
           {/* Client Approval Status Dropdown */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <button
               onClick={() => setShowStatusMenu((s) => !s)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-sm font-semibold transition cursor-pointer ${statusMeta.cls}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap ${statusMeta.cls}`}
             >
               {statusMeta.icon}
               <span>{statusMeta.label}</span>
             </button>
 
             {showStatusMenu && (
-              <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#151822] border border-white/15 shadow-2xl p-2 z-40">
-                <div className="px-3 py-1.5 text-xs uppercase tracking-wider text-zinc-500 font-semibold">
+              <div className="fixed lg:absolute left-3 right-3 sm:left-auto sm:right-0 top-28 lg:top-auto lg:mt-2 sm:w-60 rounded-xl bg-[#1B1F3B] border border-white/20 shadow-2xl p-2 z-50">
+                <div className="px-3 py-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold">
                   Cambiar estado
                 </div>
                 <button
@@ -835,33 +852,33 @@ export default function ReviewWorkspace({
             )}
           </div>
 
-          {/* Export Premiere Pro Markers (Studio only — keeps client view super clean) */}
+          {/* Export Premiere Pro Markers (Studio only) */}
           {effectiveStudio && asset.media_type === 'video' && currentVersion && (
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => setShowExportMenu((s) => !s)}
                 title="Exportar marcadores para Adobe Premiere Pro"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-medium text-zinc-200 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 transition cursor-pointer whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4 text-amber-400" />
-                <span className="hidden md:inline">Premiere</span>
+                <span>Premiere</span>
               </button>
 
               {showExportMenu && (
-                <div className="absolute right-0 mt-2 w-72 rounded-xl bg-[#151822] border border-white/15 shadow-2xl p-4 z-40 space-y-3">
+                <div className="fixed lg:absolute left-3 right-3 sm:left-auto sm:right-0 top-28 lg:top-auto lg:mt-2 sm:w-72 rounded-xl bg-[#1B1F3B] border border-white/20 shadow-2xl p-4 z-50 space-y-3">
                   <div className="text-sm font-semibold text-white">Exportar a Adobe Premiere Pro</div>
-                  <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <div className="flex items-center justify-between text-xs text-zinc-300">
                     <span>FPS detectados del video:</span>
                     <span className="rounded-lg bg-[#2A2F56] px-2.5 py-1 text-xs font-mono font-semibold text-[#FFC557]">
                       {displayFpsLabel}
                     </span>
                   </div>
-                  <label className="flex items-center gap-2 text-sm text-zinc-300 cursor-pointer">
+                  <label className="flex items-center gap-2 text-sm text-zinc-200 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={exportIncludeResolved}
                       onChange={(e) => setExportIncludeResolved(e.target.checked)}
-                      className="accent-amber-500 w-4 h-4"
+                      className="accent-[#FF6F57] w-4 h-4"
                     />
                     Incluir comentarios resueltos
                   </label>
@@ -869,7 +886,7 @@ export default function ReviewWorkspace({
                     <a
                       href={`/api/versions/${encodeURIComponent(currentVersion.id)}/export?format=csv&fps=${fps}&includeResolved=${exportIncludeResolved}`}
                       onClick={() => setShowExportMenu(false)}
-                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold py-2.5 text-sm transition"
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold py-2.5 text-sm transition"
                     >
                       <Download className="w-4 h-4" /> Descargar Marcadores (.csv)
                     </a>
@@ -886,15 +903,15 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* Info button (Ficha técnica: resolución, FPS, bitrate, códec) */}
+          {/* Info button */}
           {currentVersion && (
             <button
               onClick={() => setShowInfoModal(true)}
               title="Ver información técnica del archivo"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0"
             >
               <Info className="w-4 h-4 text-[#FFC557]" />
-              <span className="hidden md:inline">Info</span>
+              <span>Info</span>
             </button>
           )}
 
@@ -903,25 +920,25 @@ export default function ReviewWorkspace({
             <button
               onClick={() => setClientPreviewMode(true)}
               title="Ver exactamente cómo lo verá tu cliente"
-              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-300 hover:text-amber-300 transition cursor-pointer"
+              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
             >
               <Eye className="w-4 h-4" /> Vista cliente
             </button>
           )}
 
-          {/* Download media (respecting NDA toggle) */}
+          {/* Download media */}
           {currentVersion && asset.allow_download ? (
             <a
               href={`${currentVersion.media_url}?download=1&name=${encodeURIComponent(currentVersion.original_filename)}`}
               title="Descargar archivo original"
-              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
+              className="p-2 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition shrink-0"
             >
               <Download className="w-4 h-4" />
             </a>
           ) : (
             <span
               title="Descarga bloqueada por NDA"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-medium text-rose-300"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs font-medium text-rose-300 shrink-0"
             >
               <Shield className="w-3.5 h-3.5" /> NDA
             </span>
@@ -932,20 +949,20 @@ export default function ReviewWorkspace({
             <button
               onClick={copyShareUrl}
               title="Copiar enlace privado para el cliente"
-              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer"
+              className="p-2 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
             >
               <Copy className="w-4 h-4" />
             </button>
           )}
 
-          {/* Reviewer identity pill */}
+          {/* Desktop Reviewer identity pill */}
           <button
             onClick={() => {
               setNameInput(reviewerName);
               setShowNameModal(true);
             }}
             title="Cambiar tu nombre de revisor"
-            className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-200 cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-zinc-200 cursor-pointer shrink-0"
           >
             <User className="w-4 h-4 text-amber-400" />
             <span className="max-w-[130px] truncate">{reviewerName || 'Tu nombre'}</span>
@@ -953,23 +970,23 @@ export default function ReviewWorkspace({
         </div>
       </header>
 
-      {/* MAIN BODY: MEDIA STAGE + COMMENTS SIDEBAR */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+      {/* MAIN BODY: Natural vertical stack on mobile/tablet, locked split-screen on desktop (lg:) */}
+      <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0 lg:overflow-hidden">
         {/* LEFT/CENTER MEDIA STAGE */}
-        <section className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#07080B]">
+        <section className="flex flex-col lg:flex-1 min-w-0 lg:min-h-0 bg-[#07080B]">
           {/* Version notes banner if editor wrote changelog */}
           {currentVersion?.notes && (
-            <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-sm text-amber-200 flex items-center gap-2">
+            <div className="px-3 sm:px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs sm:text-sm text-amber-200 flex items-center gap-2">
               <Layers className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="font-semibold">{currentVersion.label}:</span>
+              <span className="font-semibold shrink-0">{currentVersion.label}:</span>
               <span className="truncate">{currentVersion.notes}</span>
             </div>
           )}
 
           {/* CANVAS VIEWPORT */}
-          <div className="flex-1 relative flex items-center justify-center overflow-auto p-4 min-h-0">
+          <div className="relative flex items-center justify-center overflow-auto p-2 sm:p-4 lg:flex-1 lg:min-h-0 min-h-[220px]">
             {currentVersion && asset.media_type === 'video' && (
-              <div className="relative inline-flex items-center justify-center max-w-full max-h-full shadow-2xl rounded-lg overflow-hidden bg-black">
+              <div className="relative inline-flex items-center justify-center max-w-full shadow-2xl rounded-lg overflow-hidden bg-black">
                 <video
                   ref={videoRef}
                   key={currentVersion.media_url}
@@ -1005,7 +1022,7 @@ export default function ReviewWorkspace({
                   }}
                   onPause={() => setIsPlaying(false)}
                   onEnded={() => setIsPlaying(false)}
-                  className="block max-h-[calc(100vh-265px)] max-w-full w-auto h-auto object-contain"
+                  className="block max-h-[52vh] lg:max-h-[calc(100vh-265px)] max-w-full w-auto h-auto object-contain"
                 />
                 <AnnotationOverlay
                   mode={drawMode}
@@ -1032,7 +1049,7 @@ export default function ReviewWorkspace({
                   src={currentVersion.media_url}
                   alt={asset.title}
                   draggable={false}
-                  className="block max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
+                  className="block max-h-[54vh] lg:max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
                   style={zoom !== 1 ? { maxHeight: 'none', width: '100%' } : undefined}
                 />
                 <AnnotationOverlay
@@ -1051,7 +1068,7 @@ export default function ReviewWorkspace({
             )}
 
             {currentVersion && asset.media_type === 'pdf' && (
-              <div className="relative inline-flex items-center justify-center">
+              <div className="relative inline-flex items-center justify-center max-w-full">
                 <PdfPageCanvas
                   url={currentVersion.media_url}
                   pageNumber={pdfPage}
@@ -1074,8 +1091,8 @@ export default function ReviewWorkspace({
             )}
           </div>
 
-          {/* BOTTOM CONTROLS: TIMELINE (VIDEO) OR PAGE/ZOOM (PDF/IMAGE) + DRAWING TOOLBAR */}
-          <div className="shrink-0 border-t border-white/10 bg-[#1B1F3B] px-5 py-3.5 space-y-3">
+          {/* BOTTOM CONTROLS: TIMELINE + TRANSPORT + SINGLE-LINE DRAWING TOOLBAR */}
+          <div className="shrink-0 border-t border-white/10 bg-[#1B1F3B] px-3 sm:px-5 py-3 space-y-2.5">
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
@@ -1093,7 +1110,6 @@ export default function ReviewWorkspace({
                       className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
                       style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
                     />
-                    {/* Comment dots on timeline */}
                     {comments.map((c) => {
                       if (c.timestamp_sec == null || duration <= 0) return null;
                       const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
@@ -1121,36 +1137,10 @@ export default function ReviewWorkspace({
                   </div>
                 </div>
 
-                {/* 3-Column Transport Bar: Left (Timecode + FPS) | Center (←1f  PLAY  1f→) | Right (Speed, Loop, Volume) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-3">
-                  {/* LEFT: Time + Separated Frame Counter + Fixed Detected FPS */}
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <span className="font-mono text-sm sm:text-base font-semibold text-white tabular-nums">
-                      {formatTimecode(currentTime)}
-                      <span className="text-zinc-400 font-normal">
-                        {' '}
-                        / {formatTimecode(duration)}
-                      </span>
-                    </span>
-                    <span
-                      title={`Cuadro ${frameInSecond} de ${fpsInt} en este segundo (cuadro total #${totalFrameNumber})`}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A2F56] border border-[#FF6F57]/35 px-2.5 py-1 font-mono text-xs tabular-nums"
-                    >
-                      <span className="text-[#FFC557] font-bold">
-                        F {String(frameInSecond).padStart(2, '0')}
-                      </span>
-                      <span className="text-zinc-400">#{totalFrameNumber}</span>
-                    </span>
-                    <span
-                      title="Cuadros por segundo detectados automáticamente del archivo (fijo)"
-                      className="rounded-lg bg-[#111428] border border-white/10 px-2 py-1 text-[11px] font-mono text-zinc-300"
-                    >
-                      {displayFpsLabel}
-                    </span>
-                  </div>
-
-                  {/* CENTER: [ ← 1f ]  [ PLAY / PAUSE ]  [ 1f → ] */}
-                  <div className="flex items-center justify-center gap-3">
+                {/* Responsive Transport Bar: stacked cleanly on mobile, 3-column on md+ */}
+                <div className="flex flex-col md:grid md:grid-cols-3 items-center gap-2.5">
+                  {/* CENTER TRANSPORT (First on mobile for easy thumb reach, center column on md+) */}
+                  <div className="flex items-center justify-center gap-2.5 md:order-2">
                     <button
                       onClick={() => stepFrame(-1)}
                       className="w-10 h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] border border-white/10 text-white flex items-center justify-center transition cursor-pointer"
@@ -1174,8 +1164,34 @@ export default function ReviewWorkspace({
                     </button>
                   </div>
 
+                  {/* LEFT: Time + Frame Counter + Fixed FPS */}
+                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 sm:gap-2 md:order-1">
+                    <span className="font-mono text-xs sm:text-sm md:text-base font-semibold text-white tabular-nums">
+                      {formatTimecode(currentTime)}
+                      <span className="text-zinc-400 font-normal">
+                        {' '}
+                        / {formatTimecode(duration)}
+                      </span>
+                    </span>
+                    <span
+                      title={`Cuadro ${frameInSecond} de ${fpsInt} en este segundo (cuadro total #${totalFrameNumber})`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#2A2F56] border border-[#FF6F57]/35 px-2 py-0.5 sm:py-1 font-mono text-[11px] sm:text-xs tabular-nums"
+                    >
+                      <span className="text-[#FFC557] font-bold">
+                        F {String(frameInSecond).padStart(2, '0')}
+                      </span>
+                      <span className="text-zinc-400">#{totalFrameNumber}</span>
+                    </span>
+                    <span
+                      title="Cuadros por segundo detectados automáticamente del archivo (fijo)"
+                      className="rounded-lg bg-[#111428] border border-white/10 px-2 py-0.5 sm:py-1 text-[11px] font-mono text-zinc-300"
+                    >
+                      {displayFpsLabel}
+                    </span>
+                  </div>
+
                   {/* RIGHT: Speed, Loop, Mute */}
-                  <div className="flex items-center justify-center sm:justify-end gap-2">
+                  <div className="flex items-center justify-center md:justify-end gap-2 md:order-3">
                     <button
                       onClick={() => {
                         const idx = SPEEDS.indexOf(playbackRate);
@@ -1183,14 +1199,14 @@ export default function ReviewWorkspace({
                         setPlaybackRate(next);
                         if (videoRef.current) videoRef.current.playbackRate = next;
                       }}
-                      className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 font-mono text-sm font-semibold cursor-pointer"
+                      className="h-9 sm:h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 font-mono text-xs sm:text-sm font-semibold cursor-pointer"
                       title="Velocidad de reproducción"
                     >
                       {playbackRate}x
                     </button>
                     <button
                       onClick={() => setLoop((l) => !l)}
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center border cursor-pointer transition ${
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border cursor-pointer transition ${
                         loop
                           ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
                           : 'bg-white/10 border-white/10 text-zinc-300 hover:text-white'
@@ -1201,10 +1217,10 @@ export default function ReviewWorkspace({
                     </button>
                     <button
                       onClick={() => setMuted((m) => !m)}
-                      className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
                       title={muted ? 'Activar sonido' : 'Silenciar'}
                     >
-                      {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                      {muted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />}
                     </button>
                   </div>
                 </div>
@@ -1213,9 +1229,9 @@ export default function ReviewWorkspace({
 
             {/* IMAGE / PDF PAGE & ZOOM CONTROLS */}
             {(asset.media_type === 'image' || asset.media_type === 'pdf') && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
                 {asset.media_type === 'pdf' ? (
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
                     <button
                       disabled={pdfPage <= 1}
                       onClick={() => {
@@ -1224,10 +1240,10 @@ export default function ReviewWorkspace({
                       }}
                       className="p-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 cursor-pointer"
                     >
-                      <ChevronLeft className="w-5 h-5" />
+                      <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                     <span className="font-medium text-zinc-200">
-                      Página <strong className="text-amber-400">{pdfPage}</strong> de {pdfTotalPages}
+                      Pág. <strong className="text-[#FFC557]">{pdfPage}</strong> / {pdfTotalPages}
                     </span>
                     <button
                       disabled={pdfPage >= pdfTotalPages}
@@ -1237,14 +1253,14 @@ export default function ReviewWorkspace({
                       }}
                       className="p-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 cursor-pointer"
                     >
-                      <ChevronRight className="w-5 h-5" />
+                      <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                   </div>
                 ) : (
-                  <div className="text-zinc-300">Haz clic sobre cualquier zona de la imagen para comentar</div>
+                  <div className="text-zinc-300">Toca cualquier zona para comentar</div>
                 )}
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
                     className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer"
@@ -1253,7 +1269,7 @@ export default function ReviewWorkspace({
                   </button>
                   <button
                     onClick={() => setZoom(1)}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 font-mono text-sm cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 font-mono text-xs sm:text-sm cursor-pointer"
                   >
                     {Math.round(zoom * 100)}%
                   </button>
@@ -1267,9 +1283,9 @@ export default function ReviewWorkspace({
               </div>
             )}
 
-            {/* ANNOTATION DRAWING TOOLBAR (LARGER & CLEANER) */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-white/10">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* ANNOTATION DRAWING TOOLBAR (Single horizontal scrollable strip on mobile — zero wrapping overlap!) */}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {(
                   [
                     { id: 'pin', label: 'Señalar', icon: <MousePointerClick className="w-4 h-4" /> },
@@ -1283,7 +1299,7 @@ export default function ReviewWorkspace({
                     key={tool.id}
                     type="button"
                     onClick={() => setDrawMode(tool.id)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                       drawMode === tool.id
                         ? 'bg-[#FF6F57] text-white font-semibold shadow'
                         : 'bg-[#2A2F56]/70 text-zinc-200 hover:bg-[#2A2F56] border border-white/10'
@@ -1295,16 +1311,15 @@ export default function ReviewWorkspace({
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Color picker */}
-                <div className="flex items-center gap-2 bg-[#151822] px-3 py-2 rounded-xl border border-white/10">
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 bg-[#111428] px-2.5 py-1.5 rounded-xl border border-white/10">
                   {DRAW_COLORS.map((c) => (
                     <button
                       key={c.value}
                       type="button"
                       onClick={() => setDrawColor(c.value)}
                       title={c.name}
-                      className={`w-5 h-5 rounded-full cursor-pointer transition ${
+                      className={`w-5 h-5 rounded-full cursor-pointer transition shrink-0 ${
                         drawColor === c.value ? 'ring-2 ring-white scale-115' : 'opacity-75 hover:opacity-100'
                       }`}
                       style={{ backgroundColor: c.value }}
@@ -1318,7 +1333,7 @@ export default function ReviewWorkspace({
                       type="button"
                       onClick={() => setDraftShapes((s) => s.slice(0, -1))}
                       title="Deshacer último trazo"
-                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer"
+                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer shrink-0"
                     >
                       <Undo2 className="w-4 h-4" />
                     </button>
@@ -1326,7 +1341,7 @@ export default function ReviewWorkspace({
                       type="button"
                       onClick={() => setDraftShapes([])}
                       title="Limpiar dibujo"
-                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-sm font-medium cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs sm:text-sm font-medium cursor-pointer shrink-0"
                     >
                       Limpiar
                     </button>
@@ -1337,8 +1352,8 @@ export default function ReviewWorkspace({
           </div>
         </section>
 
-        {/* RIGHT SIDEBAR: COMMENTS & COLLABORATION */}
-        <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col min-h-0 h-[45vh] lg:h-auto">
+        {/* RIGHT SIDEBAR: Natural full-flow on mobile, fixed-width scrollable column on desktop (lg:) */}
+        <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0">
           {/* Tabs + Search */}
           <div className="p-3.5 border-b border-white/10 space-y-2.5 shrink-0">
             <div className="grid grid-cols-3 gap-1 bg-[#1B1F3B] p-1 rounded-xl border border-white/10 text-sm">
@@ -1832,7 +1847,7 @@ export default function ReviewWorkspace({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-5xl w-full rounded-2xl bg-[#151822] border border-white/15 overflow-hidden shadow-2xl"
+            className="max-w-5xl w-full max-h-[92vh] flex flex-col rounded-2xl bg-[#151822] border border-white/15 overflow-hidden shadow-2xl"
           >
             <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-4">
               <div className="min-w-0">
@@ -1987,7 +2002,7 @@ export default function ReviewWorkspace({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-[#1B1F3B] border border-white/15 p-6 space-y-5 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#1B1F3B] border border-white/15 p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

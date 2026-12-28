@@ -45,3 +45,11 @@
     radial-gradient(circle at 18% 12%, rgba(255, 111, 87, 0.14), transparent 46%),
     radial-gradient(circle at 85% 85%, rgba(255, 197, 87, 0.08), transparent 42%);
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

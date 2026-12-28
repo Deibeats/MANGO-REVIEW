@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Menu,
   MessageSquare,
   Plus,
   Settings,
@@ -133,6 +134,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   const [assetTitleInput, setAssetTitleInput] = useState('');
 
   const [showCloudModal, setShowCloudModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const loadClients = useCallback(async () => {
     const res = await fetch('/api/clients');
@@ -492,18 +494,17 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
   const activeClient = clients.find((c) => c.id === selectedClientId) || null;
 
-  return (
-    <div className="min-h-screen flex bg-[#111428] text-white">
-      {/* LEFT SIDEBAR: CLIENTS (ONLY VISIBLE TO ADMIN) */}
-      <aside className="w-72 shrink-0 border-r border-white/10 bg-[#1B1F3B] flex flex-col">
-        <div className="p-5 border-b border-white/10 flex items-center justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
-            <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
-              Review · Admin Privado
-            </div>
+  const sidebarContent = (
+    <>
+      <div className="p-5 border-b border-white/10 flex items-center justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
+          <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
+            Review · Admin Privado
           </div>
+        </div>
+        <div className="flex items-center gap-1">
           <button
             onClick={handleLogout}
             title="Cerrar sesión"
@@ -511,105 +512,164 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           >
             <LogOut className="w-4 h-4" />
           </button>
+          <button
+            onClick={() => setMobileMenuOpen(false)}
+            title="Cerrar menú"
+            className="md:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
+      </div>
 
-        <div className="p-3.5 flex-1 overflow-y-auto">
+      <div className="p-3.5 flex-1 overflow-y-auto">
+        <button
+          onClick={() => {
+            setSelectedClientId(null);
+            setSelectedProject(null);
+            setMobileMenuOpen(false);
+          }}
+          className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition mb-4 cursor-pointer ${
+            selectedClientId === null
+              ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
+              : 'text-zinc-300 hover:bg-white/5'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Layers className="w-4 h-4 text-[#FF6F57]" /> Todos los proyectos
+          </span>
+        </button>
+
+        <div className="flex items-center justify-between px-3 mb-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Clientes (solo tú los ves)
+          </span>
           <button
             onClick={() => {
-              setSelectedClientId(null);
-              setSelectedProject(null);
+              setMobileMenuOpen(false);
+              setShowClientModal(true);
             }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition mb-4 cursor-pointer ${
-              selectedClientId === null
-                ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
-                : 'text-zinc-300 hover:bg-white/5'
-            }`}
+            className="text-zinc-400 hover:text-amber-400 p-1 rounded hover:bg-white/5 cursor-pointer"
+            title="Nuevo cliente"
           >
-            <span className="flex items-center gap-2.5">
-              <Layers className="w-4 h-4 text-[#FF6F57]" /> Todos los proyectos
-            </span>
-          </button>
-
-          <div className="flex items-center justify-between px-3 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              Clientes (solo tú los ves)
-            </span>
-            <button
-              onClick={() => setShowClientModal(true)}
-              className="text-zinc-400 hover:text-amber-400 p-1 rounded hover:bg-white/5 cursor-pointer"
-              title="Nuevo cliente"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            {clients.map((client) => {
-              const active = selectedClientId === client.id;
-              return (
-                <button
-                  key={client.id}
-                  onClick={() => {
-                    setSelectedClientId(client.id);
-                    setSelectedProject(null);
-                  }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
-                    active
-                      ? 'bg-white/10 text-white font-semibold'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: client.color }}
-                    />
-                    <span className="truncate">{client.name}</span>
-                  </span>
-                  <span className="text-xs text-zinc-500 font-medium">{client.project_count ?? 0}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Storage & Cloud Readiness Footer */}
-        <div className="p-3.5 border-t border-white/10">
-          <button
-            onClick={() => setShowCloudModal(true)}
-            className="w-full text-left rounded-xl bg-[#151822] hover:bg-[#1A1E2B] border border-white/10 p-3.5 transition cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs font-semibold text-zinc-200 mb-1">
-              <span className="flex items-center gap-1.5">
-                {storageStatus?.attachments_driver === 'gdrive' ? (
-                  <Cloud className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <HardDrive className="w-4 h-4 text-amber-400" />
-                )}
-                Almacenamiento
-              </span>
-              <span className="text-[11px] px-2 py-0.5 rounded bg-white/10 text-zinc-300">
-                Config
-              </span>
-            </div>
-            <div className="text-xs text-zinc-400">
-              DB:{' '}
-              <span className={storageStatus?.db_driver === 'postgres' ? 'text-emerald-400' : 'text-zinc-200'}>
-                {storageStatus?.db_driver === 'postgres' ? 'Supabase' : 'Local'}
-              </span>{' '}
-              · Media:{' '}
-              <span className={storageStatus?.media_driver === 'r2' ? 'text-emerald-400' : 'text-zinc-200'}>
-                {storageStatus?.media_driver === 'r2' ? 'Cloudflare R2' : 'Local'}
-              </span>
-            </div>
+            <Plus className="w-4 h-4" />
           </button>
         </div>
+
+        <div className="space-y-1">
+          {clients.map((client) => {
+            const active = selectedClientId === client.id;
+            return (
+              <button
+                key={client.id}
+                onClick={() => {
+                  setSelectedClientId(client.id);
+                  setSelectedProject(null);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+                  active
+                    ? 'bg-white/10 text-white font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: client.color }}
+                  />
+                  <span className="truncate">{client.name}</span>
+                </span>
+                <span className="text-xs text-zinc-500 font-medium">{client.project_count ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Storage & Cloud Readiness Footer */}
+      <div className="p-3.5 border-t border-white/10">
+        <button
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setShowCloudModal(true);
+          }}
+          className="w-full text-left rounded-xl bg-[#151822] hover:bg-[#1A1E2B] border border-white/10 p-3.5 transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-200 mb-1">
+            <span className="flex items-center gap-1.5">
+              {storageStatus?.attachments_driver === 'gdrive' || storageStatus?.media_driver === 'r2' ? (
+                <Cloud className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <HardDrive className="w-4 h-4 text-amber-400" />
+              )}
+              Almacenamiento
+            </span>
+            <span className="text-[11px] px-2 py-0.5 rounded bg-white/10 text-zinc-300">
+              Config
+            </span>
+          </div>
+          <div className="text-xs text-zinc-400">
+            DB:{' '}
+            <span className={storageStatus?.db_driver === 'postgres' ? 'text-emerald-400' : 'text-zinc-200'}>
+              {storageStatus?.db_driver === 'postgres' ? 'Supabase' : 'Local'}
+            </span>{' '}
+            · Media:{' '}
+            <span className={storageStatus?.media_driver === 'r2' ? 'text-emerald-400' : 'text-zinc-200'}>
+              {storageStatus?.media_driver === 'r2' ? 'Cloudflare R2' : 'Local'}
+            </span>
+          </div>
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#111428] text-white">
+      {/* MOBILE TOP BAR */}
+      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[#1B1F3B]">
+        <button
+          onClick={() => setMobileMenuOpen(true)}
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#2A2F56] text-sm font-medium text-white cursor-pointer"
+        >
+          <Menu className="w-4 h-4 text-[#FF6F57]" />
+          <span>Clientes</span>
+        </button>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-4 w-auto" />
+        <button
+          onClick={handleLogout}
+          title="Cerrar sesión"
+          className="p-2 rounded-xl bg-white/5 text-zinc-300 cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
+      </header>
+
+      {/* MOBILE DRAWER SIDEBAR */}
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="md:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex"
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="w-72 max-w-[85vw] h-full bg-[#1B1F3B] border-r border-white/15 flex flex-col shadow-2xl"
+          >
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* DESKTOP LEFT SIDEBAR */}
+      <aside className="hidden md:flex w-72 shrink-0 border-r border-white/10 bg-[#1B1F3B] flex-col">
+        {sidebarContent}
       </aside>
 
       {/* MAIN AREA */}
       <main className="flex-1 flex flex-col min-w-0">
         {dbErrorBanner && (
-          <div className="mx-8 mt-6 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-200 flex items-center justify-between gap-3">
+          <div className="mx-4 sm:mx-8 mt-4 sm:mt-6 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-sm text-rose-200 flex flex-wrap items-center justify-between gap-3">
             <span className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               <span>
@@ -627,7 +687,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
         )}
         {!selectedProject ? (
           /* PROJECTS OVERVIEW */
-          <div className="flex-1 p-8 max-w-6xl w-full mx-auto">
+          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
               <div>
                 <div className="flex items-center gap-2.5">
@@ -729,7 +789,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           </div>
         ) : (
           /* SELECTED PROJECT DETAIL */
-          <div className="flex-1 p-8 max-w-6xl w-full mx-auto">
+          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
               <div>
                 <div className="flex items-center gap-2 text-sm text-zinc-400 mb-1">
