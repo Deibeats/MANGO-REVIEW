@@ -11,9 +11,11 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  Copy,
   Download,
   Expand,
   Factory,
+  FolderOpen,
   HardDrive,
   Info,
   Layers,
@@ -467,6 +469,15 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
       showToast('Enlace público copiado');
     } catch {
       showToast('Copia la URL desde tu navegador');
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label}: ${text}`);
+    } catch {
+      showToast(text);
     }
   };
 
@@ -1227,12 +1238,14 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                             return (
                               <div
                                 key={shotKey}
-                                className="group relative overflow-hidden rounded-xl border border-white/[0.08] bg-[#121218] transition duration-200 hover:border-[#FF6F57]/65"
+                                className={`group relative rounded-xl border border-white/[0.08] bg-[#121218] transition duration-200 hover:border-[#FF6F57]/65 ${
+                                  menuOpen ? 'z-30' : ''
+                                }`}
                               >
                                 <button
                                   type="button"
                                   onClick={() => setLightboxIdx(gIdx)}
-                                  className={`relative block w-full overflow-hidden bg-black text-left cursor-pointer focus:outline-none ${
+                                  className={`relative block w-full overflow-hidden rounded-xl bg-black text-left cursor-pointer focus:outline-none ${
                                     activeOrientation === 'vertical'
                                       ? 'aspect-[9/16]'
                                       : 'aspect-video'
@@ -1255,19 +1268,29 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                     <Expand className="h-3 w-3 text-[#FF6F57]" />
                                     HD
                                   </span>
-
-                                  <div className="pointer-events-none absolute right-14 bottom-2.5 left-3">
-                                    {shot.subArea && (
-                                      <span className="mb-1 inline-block rounded bg-[#8CC63F]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#C7F084]">
-                                        {shot.subArea}
-                                      </span>
-                                    )}
-                                    <div className="truncate text-[11px] font-medium text-white/92 drop-shadow">
-                                      <span className="font-mono text-[#FFC557]">#{shot.id}</span> ·{' '}
-                                      {shot.clipName}
-                                    </div>
-                                  </div>
                                 </button>
+
+                                {/* Bottom-Left Clickable Filename -> 1-Click Copy for Editors */}
+                                <div className="absolute right-14 bottom-2.5 left-3 z-10 flex flex-col items-start gap-1 pointer-events-none">
+                                  {shot.subArea && (
+                                    <span className="inline-block rounded bg-[#8CC63F]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#C7F084] backdrop-blur-sm">
+                                      {shot.subArea}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleCopyText(shot.clipName, 'Nombre copiado');
+                                    }}
+                                    title="Clic para copiar el nombre del archivo"
+                                    className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm transition hover:bg-[#FF6F57] hover:text-white cursor-pointer"
+                                  >
+                                    <span className="shrink-0 font-mono text-[#FFC557]">#{shot.id}</span>
+                                    <span className="truncate">· {shot.clipName}</span>
+                                    <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
+                                  </button>
+                                </div>
 
                                 <div
                                   className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5"
@@ -1284,7 +1307,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                     </button>
 
                                     {menuOpen && (
-                                      <div className="absolute left-0 mt-1.5 w-36 overflow-hidden rounded-xl border border-white/15 bg-[#16161F]/98 p-1 shadow-2xl backdrop-blur-xl">
+                                      <div className="absolute left-0 z-40 mt-1.5 w-36 overflow-hidden rounded-xl border border-white/15 bg-[#16161F]/98 p-1 shadow-2xl backdrop-blur-xl">
                                         <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-zinc-500">
                                           Tipo de plano
                                         </div>
@@ -1395,9 +1418,32 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                <span>
-                  #{currentLbItem.shot.id} · {currentLbItem.shot.clipName}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText(currentLbItem.shot.clipName, 'Nombre copiado')}
+                  title="Copiar nombre del archivo"
+                  className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.06] px-2 py-0.5 font-medium text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] cursor-pointer"
+                >
+                  <span className="font-mono text-[#FFC557]">#{currentLbItem.shot.id}</span>
+                  <span>· {currentLbItem.shot.clipName}</span>
+                  <Copy className="h-3 w-3 opacity-80" />
+                </button>
+                {currentLbItem.shot.subfolder && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyText(
+                        `${currentLbItem.shot.subfolder}\\${currentLbItem.shot.clipName}`,
+                        'Ubicación copiada'
+                      )
+                    }
+                    title={`Ubicación en disco: ${currentLbItem.shot.subfolder} (clic para copiar)`}
+                    className="inline-flex max-w-[340px] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-300 transition hover:border-[#FFC557]/60 hover:text-white cursor-pointer"
+                  >
+                    <FolderOpen className="h-3 w-3 shrink-0 text-[#FFC557]" />
+                    <span className="truncate">{currentLbItem.shot.subfolder}</span>
+                  </button>
+                )}
                 <span>·</span>
                 <span className="font-semibold text-sky-300">
                   {currentLbItem.shot.environment}
