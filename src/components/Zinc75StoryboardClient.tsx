@@ -76,6 +76,7 @@ import {
   type StoryboardShot,
   type VisualRole,
 } from '@/lib/storyboards/zinc-nacional-75-data';
+import { exportStyledEscaletaXlsx } from '@/lib/storyboards/export-escaleta-xlsx';
 
 type ViewMode = 'storyboard' | 'escaleta' | 'rodaje';
 type PrintTarget = 'storyboard' | 'escaleta' | 'rodaje' | 'guia';
@@ -460,6 +461,10 @@ export default function Zinc75StoryboardClient() {
   const [pickerTags, setPickerTags] = useState<string[]>([]);
   const [pickerAdvancedOpen, setPickerAdvancedOpen] = useState<boolean>(false);
   const pickerScrollRef = useRef<HTMLDivElement | null>(null);
+  // Split-Screen Editor drag state (dragging a photo from the Right Catalog into Left Slots 1–3)
+  const [draggingCatalogId, setDraggingCatalogId] = useState<number | null>(null);
+  const [dragOverSlotIdx, setDragOverSlotIdx] = useState<number | null>(null);
+  const [exportingXlsx, setExportingXlsx] = useState<boolean>(false);
 
   // Scroll-aware active Scene for animated sticky top bar
   const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
@@ -1440,7 +1445,7 @@ export default function Zinc75StoryboardClient() {
   );
 
   const handlePickCatalogPhoto = useCallback(
-    (shot: StoryboardShot, catalogId: number) => {
+    (shot: StoryboardShot, catalogId: number, targetSlotIdx?: number) => {
       const found = CATALOG_SHOT_INDEX.get(catalogId);
       if (!found) return;
 
@@ -1470,11 +1475,29 @@ export default function Zinc75StoryboardClient() {
           targetIdx = existingOpts.length;
         }
 
-        // Always-on Sequence: append up to 3 planos (if already 3, replace Plano 3)
+        // Always-on Sequence: support dropping directly into Slot 1, 2, or 3 OR clicking to append
         const { activePlanos } = getActiveSequence(shot);
         const curSeqIds = activePlanos.map((o) => o.id);
         let nextSeqIds: string[];
-        if (curSeqIds.includes(pickedOptId)) {
+
+        if (typeof targetSlotIdx === 'number' && targetSlotIdx >= 0 && targetSlotIdx < 3) {
+          const filtered = curSeqIds.filter((id) => id !== pickedOptId);
+          if (targetSlotIdx < curSeqIds.length) {
+            // Replace target slot cleanly (or move if it was already in another slot)
+            const copy = [...curSeqIds];
+            const prevPos = copy.indexOf(pickedOptId);
+            if (prevPos >= 0) {
+              copy.splice(prevPos, 1);
+              copy.splice(Math.min(targetSlotIdx, copy.length), 0, pickedOptId);
+              nextSeqIds = copy.slice(0, 3);
+            } else {
+              copy[targetSlotIdx] = pickedOptId;
+              nextSeqIds = copy.slice(0, 3);
+            }
+          } else {
+            nextSeqIds = [...filtered, pickedOptId].slice(0, 3);
+          }
+        } else if (curSeqIds.includes(pickedOptId)) {
           nextSeqIds = curSeqIds;
         } else if (curSeqIds.length < 3) {
           nextSeqIds = [...curSeqIds, pickedOptId];
@@ -1512,9 +1535,8 @@ export default function Zinc75StoryboardClient() {
         setShotStates(nextShotStatesMap);
         persistLocalCache(nextShotStatesMap, commentsByShot, undefined, undefined, nextExtrasMap);
 
-        setCatalogPickerShotId(null);
-        const slotNum = nextSeqIds.indexOf(pickedOptId) + 1;
-        showToast(`#${catalogId} agregada como Plano ${slotNum} en ${shot.id}`);
+        const slotNum = Math.max(1, nextSeqIds.indexOf(pickedOptId) + 1);
+        showToast(`#${catalogId} asignada al Plano ${slotNum} de ${shot.id}`);
 
         try {
           const res = await fetch(
@@ -1528,7 +1550,7 @@ export default function Zinc75StoryboardClient() {
                 excludedOptionIds: nextExcluded,
                 sequenceOptionIds: nextSeqIds,
                 selectedOptionIdx: targetIdx,
-                extraActionSummary: `Agregó foto #${catalogId} (${found.locTitle}) como Plano ${slotNum} en ${shot.id}`,
+                extraActionSummary: `Asignó foto #${catalogId} (${found.locTitle}) al Plano ${slotNum} de ${shot.id}`,
                 updatedBy: author,
               }),
             }
@@ -1556,6 +1578,23 @@ export default function Zinc75StoryboardClient() {
       showToast,
     ]
   );
+
+  // Global map of every Catalog #ID currently used in ANY Toma of the Storyboard (e.g. 141 -> ['T11', 'T20'])
+  const catalogUsageMap = useMemo(() => {
+    const map = new Map<number, string[]>();
+    for (const s of STORYBOARD_SHOTS) {
+      const { activePlanos } = getActiveSequence(s);
+      for (const p of activePlanos) {
+        if (!p.catalogId) continue;
+        const list = map.get(p.catalogId) || [];
+        if (!list.includes(s.id)) {
+          list.push(s.id);
+          map.set(p.catalogId, list);
+        }
+      }
+    }
+    return map;
+  }, [getActiveSequence]);
 
   // Accurate viewport-area Scene tracker: always selects whichever Scene occupies the MOST screen height
   useEffect(() => {
@@ -1767,60 +1806,33 @@ export default function Zinc75StoryboardClient() {
     return counts;
   }, []);
 
-  const exportCsv = () => {
-    const headers = [
-      'Toma',
-      'Escena',
-      'Timecode',
-      'Duración (s)',
-      'Título',
-      'Guion / Voz',
-      'Locación',
-      'Opción visual seleccionada',
-      'Acción y Encuadre',
-      'Notas para Editor (Gráficos / Shapes)',
-      'Observaciones de la Escena',
-      'Tipo',
-      'Pilares de Mensaje',
-      'Estado Aprobación',
-      'Comentarios',
-    ];
-    const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = STORYBOARD_SHOTS.map((s) => {
-      const { option } = getActiveOption(s);
-      const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === s.sceneId);
-      const st = shotStates[s.id]?.approvalStatus || 'pending';
-      const stLabel = st === 'approved' ? 'Aprobada' : st === 'changes' ? 'Con ajuste' : 'Pendiente';
-      const cmts = (commentsByShot[s.id] || [])
-        .map((c) => `${c.authorName}: ${c.body}`)
-        .join(' | ');
-      const edNote = getEffectiveEditorNote(s);
-      return [
-        s.id,
-        s.sceneId,
-        s.timecode,
-        s.durationSec,
-        s.title,
-        s.scriptLine,
-        s.locationName,
-        option?.label || '',
-        s.visualAction,
-        edNote,
-        parentScene?.sceneObservations || '',
-        s.visualRole,
-        (parentScene?.messagePillars || []).join(', '),
-        stLabel,
-        cmts,
-      ];
-    });
-    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ESCALETA_STORYBOARD_ZINC_NACIONAL_75_ANOS.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+  const exportStyledExcel = async () => {
+    if (exportingXlsx) return;
+    setExportingXlsx(true);
+    showToast('Generando Excel (.xlsx) con imágenes y formato...');
+    try {
+      const payload = STORYBOARD_SHOTS.map((s) => {
+        const { activePlanos } = getActiveSequence(s);
+        const st = shotStates[s.id]?.approvalStatus || 'pending';
+        const cmts = (commentsByShot[s.id] || [])
+          .map((c) => `${c.authorName}: ${c.body}`)
+          .join('\n');
+        return {
+          shot: s,
+          activePlanos,
+          editorNote: getEffectiveEditorNote(s),
+          approvalStatus: st,
+          commentsText: cmts,
+        };
+      });
+      await exportStyledEscaletaXlsx(payload);
+      showToast('Excel (.xlsx) descargado con diseño e imágenes ✓');
+    } catch (err) {
+      console.error('[exportStyledExcel]', err);
+      showToast('Error al generar Excel; intenta nuevamente');
+    } finally {
+      setExportingXlsx(false);
+    }
   };
 
   const currentLb = lightboxIdx !== null ? lightboxItems[lightboxIdx] : null;
@@ -2028,7 +2040,23 @@ export default function Zinc75StoryboardClient() {
                     <div>
                       <div className="font-semibold">Storyboard visual (PDF)</div>
                       <div className="text-[11px] text-zinc-400">
-                        Solo las 6 escenas y 24 tomas con foto elegida
+                        Solo las 6 escenas y {STORYBOARD_SHOTS.length} tomas con planos elegidos
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPdfMenuOpen(false);
+                      void exportStyledExcel();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-emerald-200 transition hover:bg-emerald-500/15 hover:text-white cursor-pointer"
+                  >
+                    <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <div>
+                      <div className="font-semibold">Escaleta con formato e imágenes (Excel .xlsx)</div>
+                      <div className="text-[11px] text-zinc-400">
+                        Abre con diseño y fotos en Excel o Google Sheets
                       </div>
                     </div>
                   </button>
@@ -3220,11 +3248,16 @@ export default function Zinc75StoryboardClient() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={exportCsv}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                  onClick={() => void exportStyledExcel()}
+                  disabled={exportingXlsx}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/18 px-3.5 py-1.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-55 cursor-pointer"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  <span>Descargar tabla (Excel / Sheets)</span>
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>
+                    {exportingXlsx
+                      ? 'Generando Excel con fotos…'
+                      : 'Descargar Excel con formato e imágenes (.xlsx)'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -4234,317 +4267,424 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* FULL-FILTERED CATALOG PICKER POP-UP (All 19 sections, auto-scrolled to Toma's location + ALL Catalog Filters!) */}
+      {/* ANIMATED SPLIT-SCREEN MINI-EDITOR: Left Live Sequence Dock + Right Full Filtered Catalog */}
       {activePickerShot && (
         <div
-          className="fixed inset-0 z-[55] flex items-center justify-center bg-[#05050A]/84 p-3 backdrop-blur-md sm:p-5 print:hidden"
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-[#040509]/86 p-2 backdrop-blur-md sm:p-4 print:hidden"
           onClick={() => setCatalogPickerShotId(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0D1018] shadow-2xl"
+            className="flex h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:flex-row"
           >
-            {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111522] px-5 py-3.5">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
-                    {activePickerShot.id}
-                  </span>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    Catálogo Completo · Zinc Nacional
-                  </span>
-                  <span className="text-xs text-zinc-500">·</span>
-                  <span className="text-xs text-zinc-300">{activePickerShot.title}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCatalogPickerShotId(null)}
-                className="rounded-lg border border-white/12 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            {/* ==================== LEFT SIDEBAR: LIVE TOMA SEQUENCE DOCK ==================== */}
+            {(() => {
+              const { activePlanos } = getActiveSequence(activePickerShot);
+              const shotIdx = STORYBOARD_SHOTS.findIndex((s) => s.id === activePickerShot.id);
+              const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === activePickerShot.sceneId);
+              const sceneTheme = parentScene ? SCENE_THEMES[parentScene.theme] : SCENE_THEMES.amber;
 
-            {/* Complete Combinable Filter Bar (identical power to /catalogo/zinc-nacional!) */}
-            <div className="space-y-2.5 border-b border-white/10 bg-[#0A0D14] px-5 py-3">
-              {/* Row 1: Search + Jump to Section (scrolls inside pop-up without hiding other sections) + Categories */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    type="text"
-                    value={pickerSearch}
-                    onChange={(e) => setPickerSearch(e.target.value)}
-                    placeholder="Buscar #ID, clip, locación o etiqueta..."
-                    className="w-full rounded-xl border border-white/15 bg-white/[0.04] py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                  <select
-                    value={pickerJumpSectionId}
-                    onChange={(e) => jumpToPickerSection(e.target.value)}
-                    className="max-w-[240px] rounded-xl border border-white/15 bg-[#121624] px-2.5 py-1.5 text-xs text-white focus:border-[#FFC557] focus:outline-none cursor-pointer"
-                    title="Saltar suavemente a una sección del catálogo"
-                  >
-                    <option value="">Ir a locación (19 secciones)…</option>
-                    {ZINC_CATALOG_LOCATIONS.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {String(loc.index).padStart(2, '0')} · {loc.defaultTitle} ({loc.shots.length})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setPickerTier('ALL')}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                      pickerTier === 'ALL'
-                        ? 'bg-white text-[#0A0A0D]'
-                        : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    Todas
-                  </button>
-                  {ZINC_CATALOG_TIERS.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setPickerTier(pickerTier === t.id ? 'ALL' : t.id)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                        pickerTier === t.id
-                          ? 'bg-[#FF6F57] text-white'
-                          : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      {t.label.replace('Locaciones Externas — Comunidad y Vecinos', 'Externas')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Row 2: Orientation + Exterior/Interior + Shot Types + Advanced Tags/Lighting toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setPickerOrientation('ALL')}
-                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                        pickerOrientation === 'ALL' ? 'bg-white/20 text-white' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      Todos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPickerOrientation(pickerOrientation === 'horizontal' ? 'ALL' : 'horizontal')}
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                        pickerOrientation === 'horizontal' ? 'bg-[#FFC557] text-[#111428]' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Monitor className="h-3 w-3" /> 16:9
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPickerOrientation(pickerOrientation === 'vertical' ? 'ALL' : 'vertical')}
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                        pickerOrientation === 'vertical' ? 'bg-fuchsia-400 text-[#111428]' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Smartphone className="h-3 w-3" /> 9:16
-                    </button>
-                  </div>
-
-                  <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
-                    {ENVIRONMENT_TYPES.map((env) => (
-                      <button
-                        key={env}
-                        type="button"
-                        onClick={() => setPickerEnv(pickerEnv === env ? 'ALL' : env)}
-                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                          pickerEnv === env
-                            ? env === 'Exterior'
-                              ? 'bg-sky-400 text-[#0A0A0D]'
-                              : 'bg-[#FFC557] text-[#0A0A0D]'
-                            : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {env}
-                      </button>
-                    ))}
-                  </div>
-
-                  <span className="h-4 w-px bg-white/12" />
-
-                  {SHOT_TYPES.map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setPickerShotType(pickerShotType === st ? 'ALL' : st)}
-                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
-                        pickerShotType === st
-                          ? 'border-[#FF6F57] bg-[#FF6F57] text-white'
-                          : 'border-white/10 text-zinc-400 hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPickerAdvancedOpen((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                      pickerAdvancedOpen || pickerTags.length > 0 || pickerLighting !== 'ALL'
-                        ? 'border-[#FFC557]/60 bg-[#FFC557]/15 text-[#FFC557]'
-                        : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    <span>Etiquetas y luz</span>
-                    {(pickerTags.length > 0 || pickerLighting !== 'ALL') && (
-                      <span className="rounded-full bg-[#FFC557] px-1.5 text-[10px] font-bold text-[#111428]">
-                        {pickerTags.length + (pickerLighting !== 'ALL' ? 1 : 0)}
-                      </span>
-                    )}
-                  </button>
-
-                  {(pickerSearch ||
-                    pickerTier !== 'ALL' ||
-                    pickerOrientation !== 'ALL' ||
-                    pickerEnv !== 'ALL' ||
-                    pickerShotType !== 'ALL' ||
-                    pickerLighting !== 'ALL' ||
-                    pickerTags.length > 0) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPickerSearch('');
-                        setPickerTier('ALL');
-                        setPickerOrientation('ALL');
-                        setPickerEnv('ALL');
-                        setPickerShotType('ALL');
-                        setPickerLighting('ALL');
-                        setPickerTags([]);
-                      }}
-                      className="text-[11px] font-semibold text-[#FF6F57] hover:underline cursor-pointer"
-                    >
-                      Limpiar
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Row 3 (Expandable): Combinable Production Tags + Lighting */}
-              {pickerAdvancedOpen && (
-                <div className="space-y-2 border-t border-white/[0.08] pt-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      Etiquetas:
-                    </span>
-                    {PRODUCTION_TAGS.map((tag) => {
-                      const on = pickerTags.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() =>
-                            setPickerTags((prev) =>
-                              prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-                            )
-                          }
-                          className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
-                            on
-                              ? 'border-[#FF6F57] bg-[#FF6F57] text-white'
-                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:text-white'
-                          }`}
+              return (
+                <aside className="animate-mango-slide-left flex max-h-[38vh] w-full shrink-0 flex-col border-b border-white/12 bg-[#0F1320] md:max-h-none md:w-[340px] md:border-r md:border-b-0 lg:w-[400px]">
+                  {/* Toma Switcher Header */}
+                  <div className="border-b border-white/10 bg-[#14192A] px-4 py-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${sceneTheme.badgeBg}`}
                         >
-                          {on ? '✓ ' : '+ '}
-                          {tag}
+                          {parentScene?.number || activePickerShot.sceneId}
+                        </span>
+                        <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
+                          {activePickerShot.id} · {activePickerShot.timecode}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prevShot =
+                              STORYBOARD_SHOTS[
+                                (shotIdx - 1 + STORYBOARD_SHOTS.length) % STORYBOARD_SHOTS.length
+                              ];
+                            openCatalogPickerForShot(prevShot);
+                          }}
+                          title="Toma anterior"
+                          className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextShot =
+                              STORYBOARD_SHOTS[(shotIdx + 1) % STORYBOARD_SHOTS.length];
+                            openCatalogPickerForShot(nextShot);
+                          }}
+                          title="Siguiente toma"
+                          className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h3 className="mt-2 text-sm font-bold leading-snug text-white">
+                      {activePickerShot.title}
+                    </h3>
+
+                    <div className="mt-2 rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-2.5 py-1.5 text-xs italic leading-snug text-[#FFE6AC]">
+                      {activePickerShot.scriptBeats && activePickerShot.scriptBeats.length > 1 ? (
+                        <div className="space-y-1">
+                          {activePickerShot.scriptBeats.map((b, bi) => (
+                            <div key={bi} className="flex items-start gap-1.5">
+                              <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[9px] font-bold not-italic text-[#111428]">
+                                {bi + 1}
+                              </span>
+                              <span>{b}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        activePickerShot.scriptLine
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3 Interactive Sequence Drop Slots (Plano 1, Plano 2, Plano 3) */}
+                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold uppercase tracking-wider text-[#FFC557]">
+                        Secuencia de {activePickerShot.id} ({activePlanos.length}/3)
+                      </span>
+                      <span className="text-[10.5px] text-zinc-400">
+                        Arrastra fotos aquí →
+                      </span>
+                    </div>
+
+                    {[0, 1, 2].map((slotIdx) => {
+                      const plano = activePlanos[slotIdx];
+                      const isOver = dragOverSlotIdx === slotIdx;
+                      const isDraggingInternal =
+                        draggingSeqChip?.shotId === activePickerShot.id &&
+                        draggingSeqChip.fromIdx === slotIdx;
+                      const isAddingSlot = !plano && slotIdx === activePlanos.length;
+                      const isFutureSlot = !plano && slotIdx > activePlanos.length;
+
+                      if (isFutureSlot) return null;
+
+                      return (
+                        <div
+                          key={slotIdx}
+                          draggable={Boolean(plano)}
+                          onDragStart={(e) => {
+                            if (!plano) return;
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', `slot:${slotIdx}`);
+                            setDraggingSeqChip({ shotId: activePickerShot.id, fromIdx: slotIdx });
+                            setDraggingCatalogId(null);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverSlotIdx !== slotIdx) setDragOverSlotIdx(slotIdx);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverSlotIdx === slotIdx) setDragOverSlotIdx(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const raw = e.dataTransfer.getData('text/plain');
+                            if (draggingCatalogId !== null) {
+                              handlePickCatalogPhoto(activePickerShot, draggingCatalogId, slotIdx);
+                            } else if (raw.startsWith('cat:')) {
+                              const cid = Number(raw.slice(4));
+                              if (Number.isFinite(cid) && cid > 0) {
+                                handlePickCatalogPhoto(activePickerShot, cid, slotIdx);
+                              }
+                            } else if (
+                              draggingSeqChip?.shotId === activePickerShot.id &&
+                              plano
+                            ) {
+                              handleReorderSequence(
+                                activePickerShot,
+                                draggingSeqChip.fromIdx,
+                                slotIdx
+                              );
+                            }
+                            setDraggingCatalogId(null);
+                            setDraggingSeqChip(null);
+                            setDragOverSlotIdx(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingCatalogId(null);
+                            setDraggingSeqChip(null);
+                            setDragOverSlotIdx(null);
+                          }}
+                          className={`relative overflow-hidden rounded-xl border transition ${
+                            isOver
+                              ? 'border-[#FFC557] bg-[#FFC557]/15 ring-2 ring-[#FFC557]/60 scale-[1.01]'
+                              : plano
+                                ? 'border-white/15 bg-black/50 hover:border-[#FFC557]/50 cursor-grab active:cursor-grabbing'
+                                : 'border-dashed border-white/20 bg-white/[0.025] hover:border-[#FFC557]/45'
+                          } ${isDraggingInternal ? 'opacity-45' : ''}`}
+                        >
+                          {plano ? (
+                            <div className="relative aspect-video w-full overflow-hidden bg-black">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={plano.src}
+                                alt={`Plano ${slotIdx + 1}`}
+                                draggable={false}
+                                className="h-full w-full object-cover"
+                              />
+                              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35" />
+
+                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-[#FFC557] px-2 py-0.5 text-[10.5px] font-bold text-[#111428] shadow">
+                                <GripVertical className="h-3 w-3 opacity-70" />
+                                <span>Plano {slotIdx + 1}</span>
+                              </span>
+
+                              {activePlanos.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveFromSequence(activePickerShot, plano.id);
+                                  }}
+                                  title="Quitar este plano"
+                                  className="absolute top-2 right-2 rounded-full bg-black/75 p-1 text-zinc-200 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+
+                              <div className="absolute inset-x-2.5 bottom-2 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
+                                <span className="truncate">{plano.label}</span>
+                              </div>
+
+                              {isOver && (
+                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#FFC557]/30 backdrop-blur-[1px]">
+                                  <span className="rounded-full bg-[#111428]/95 px-3 py-1 text-xs font-bold text-[#FFC557] shadow-lg">
+                                    {draggingCatalogId !== null
+                                      ? `Reemplazar Plano ${slotIdx + 1}`
+                                      : `Mover aquí → Plano ${slotIdx + 1}`}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            isAddingSlot && (
+                              <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-6 text-center">
+                                <Plus className="h-5 w-5 text-[#FFC557]" />
+                                <span className="text-xs font-semibold text-zinc-200">
+                                  {isOver
+                                    ? `Soltar aquí → Plano ${slotIdx + 1}`
+                                    : `Plano ${slotIdx + 1} (opcional)`}
+                                </span>
+                                <span className="text-[11px] text-zinc-400">
+                                  Arrastra una foto del catálogo aquí o haz clic en cualquiera
+                                </span>
+                              </div>
+                            )
+                          )}
+                        </div>
                       );
                     })}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      <Sun className="h-3 w-3 text-[#FFC557]" /> Luz:
-                    </span>
-                    {LIGHTING_TYPES.map((lt) => (
+
+                  {/* Dock Footer */}
+                  <div className="border-t border-white/10 bg-[#0A0D14] px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => setCatalogPickerShotId(null)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-2.5 text-xs font-bold text-[#111428] shadow-lg transition hover:brightness-105 cursor-pointer"
+                    >
+                      <Check className="h-4 w-4" />
+                      <span>Listo · Volver al Storyboard</span>
+                    </button>
+                  </div>
+                </aside>
+              );
+            })()}
+
+            {/* ==================== RIGHT PANEL: FULL FILTERED CATALOG ==================== */}
+            <div className="animate-mango-slide-right flex min-w-0 flex-1 flex-col overflow-hidden">
+              {/* Right Top Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#111522] px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-white">
+                    Catálogo Completo · Zinc Nacional
+                  </span>
+                  <span className="hidden text-xs text-zinc-400 sm:inline">
+                    — arrastra cualquier foto al Plano 1, 2 o 3 de la izquierda (o haz clic)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCatalogPickerShotId(null)}
+                  className="rounded-lg border border-white/12 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Complete Combinable Filter Bar */}
+              <div className="space-y-2 border-b border-white/10 bg-[#0A0D14] px-5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[190px] flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={pickerSearch}
+                      onChange={(e) => setPickerSearch(e.target.value)}
+                      placeholder="Buscar #ID, clip, locación o etiqueta..."
+                      className="w-full rounded-xl border border-white/15 bg-white/[0.04] py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                    <select
+                      value={pickerJumpSectionId}
+                      onChange={(e) => jumpToPickerSection(e.target.value)}
+                      className="max-w-[230px] rounded-xl border border-white/15 bg-[#121624] px-2.5 py-1.5 text-xs text-white focus:border-[#FFC557] focus:outline-none cursor-pointer"
+                      title="Saltar suavemente a una sección del catálogo"
+                    >
+                      <option value="">Ir a locación (19 secciones)…</option>
+                      {ZINC_CATALOG_LOCATIONS.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {String(loc.index).padStart(2, '0')} · {loc.defaultTitle} ({loc.shots.length})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPickerTier('ALL')}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        pickerTier === 'ALL'
+                          ? 'bg-white text-[#0A0A0D]'
+                          : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      Todas
+                    </button>
+                    {ZINC_CATALOG_TIERS.map((t) => (
                       <button
-                        key={lt}
+                        key={t.id}
                         type="button"
-                        onClick={() => setPickerLighting(pickerLighting === lt ? 'ALL' : lt)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
-                          pickerLighting === lt
-                            ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFC557]'
-                            : 'border-white/10 text-zinc-400 hover:text-white'
+                        onClick={() => setPickerTier(pickerTier === t.id ? 'ALL' : t.id)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          pickerTier === t.id
+                            ? 'bg-[#FF6F57] text-white'
+                            : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
                         }`}
                       >
-                        {lt}
+                        {t.label.replace('Locaciones Externas — Comunidad y Vecinos', 'Externas')}
                       </button>
                     ))}
                   </div>
                 </div>
-              )}
-            </div>
 
-            {/* Visual Grid — ALL 19 sections visible & scrollable, auto-positioned at the active Toma's section */}
-            <div ref={pickerScrollRef} className="flex-1 overflow-y-auto p-5">
-              {(() => {
-                const q = pickerSearch.trim().toLowerCase();
-                const { activePlanos } = getActiveSequence(activePickerShot);
-                const activeIds = new Set(activePlanos.map((o) => o.catalogId).filter(Boolean));
+                {/* Row 2: Orientation + Exterior/Interior + Shot Types + Tags/Lighting */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setPickerOrientation('ALL')}
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          pickerOrientation === 'ALL' ? 'bg-white/20 text-white' : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        Todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPickerOrientation(pickerOrientation === 'horizontal' ? 'ALL' : 'horizontal')}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          pickerOrientation === 'horizontal' ? 'bg-[#FFC557] text-[#111428]' : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <Monitor className="h-3 w-3" /> 16:9
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPickerOrientation(pickerOrientation === 'vertical' ? 'ALL' : 'vertical')}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          pickerOrientation === 'vertical' ? 'bg-fuchsia-400 text-[#111428]' : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <Smartphone className="h-3 w-3" /> 9:16
+                      </button>
+                    </div>
 
-                const matchedSections = ZINC_CATALOG_LOCATIONS.filter(
-                  (loc) => pickerTier === 'ALL' || loc.tierId === pickerTier
-                )
-                  .map((loc) => {
-                    const shots = loc.shots.filter((s) => {
-                      const sk = `${loc.id}:${s.id}`;
-                      if (catalogShotMeta[sk]?.doNotUse) return false;
-                      if (pickerOrientation !== 'ALL' && s.orientation !== pickerOrientation)
-                        return false;
-                      if (pickerEnv !== 'ALL' && s.environment !== pickerEnv) return false;
-                      if (pickerShotType !== 'ALL' && s.defaultShotType !== pickerShotType)
-                        return false;
-                      if (pickerLighting !== 'ALL' && s.lighting !== pickerLighting) return false;
-                      if (
-                        pickerTags.length > 0 &&
-                        !pickerTags.every((t) => (s.tags || []).includes(t))
-                      ) {
-                        return false;
-                      }
-                      if (!q) return true;
-                      return [
-                        `#${s.id}`,
-                        String(s.id),
-                        s.clipName,
-                        loc.defaultTitle,
-                        s.environment,
-                        s.lighting,
-                        s.defaultShotType,
-                        ...(s.tags || []),
-                      ]
-                        .join(' ')
-                        .toLowerCase()
-                        .includes(q);
-                    });
-                    return { loc, shots };
-                  })
-                  .filter((x) => x.shots.length > 0);
+                    <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
+                      {ENVIRONMENT_TYPES.map((env) => (
+                        <button
+                          key={env}
+                          type="button"
+                          onClick={() => setPickerEnv(pickerEnv === env ? 'ALL' : env)}
+                          className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                            pickerEnv === env
+                              ? env === 'Exterior'
+                                ? 'bg-sky-400 text-[#0A0A0D]'
+                                : 'bg-[#FFC557] text-[#0A0A0D]'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {env}
+                        </button>
+                      ))}
+                    </div>
 
-                if (matchedSections.length === 0) {
-                  return (
-                    <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center text-sm text-zinc-400">
-                      No encontramos fotos con esa combinación de filtros.{' '}
+                    <span className="h-4 w-px bg-white/12" />
+
+                    {SHOT_TYPES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setPickerShotType(pickerShotType === st ? 'ALL' : st)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                          pickerShotType === st
+                            ? 'border-[#FF6F57] bg-[#FF6F57] text-white'
+                            : 'border-white/10 text-zinc-400 hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPickerAdvancedOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        pickerAdvancedOpen || pickerTags.length > 0 || pickerLighting !== 'ALL'
+                          ? 'border-[#FFC557]/60 bg-[#FFC557]/15 text-[#FFC557]'
+                          : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      <span>Etiquetas y luz</span>
+                      {(pickerTags.length > 0 || pickerLighting !== 'ALL') && (
+                        <span className="rounded-full bg-[#FFC557] px-1.5 text-[10px] font-bold text-[#111428]">
+                          {pickerTags.length + (pickerLighting !== 'ALL' ? 1 : 0)}
+                        </span>
+                      )}
+                    </button>
+
+                    {(pickerSearch ||
+                      pickerTier !== 'ALL' ||
+                      pickerOrientation !== 'ALL' ||
+                      pickerEnv !== 'ALL' ||
+                      pickerShotType !== 'ALL' ||
+                      pickerLighting !== 'ALL' ||
+                      pickerTags.length > 0) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4556,96 +4696,250 @@ export default function Zinc75StoryboardClient() {
                           setPickerLighting('ALL');
                           setPickerTags([]);
                         }}
-                        className="font-semibold text-[#FFC557] underline cursor-pointer"
+                        className="text-[11px] font-semibold text-[#FF6F57] hover:underline cursor-pointer"
                       >
-                        Limpiar filtros
+                        Limpiar
                       </button>
-                    </div>
-                  );
-                }
+                    )}
+                  </div>
+                </div>
 
-                return (
-                  <div className="space-y-7">
-                    {matchedSections.map(({ loc, shots }) => {
-                      const isSuggested = activePickerShot.catalogSectionId === loc.id;
-                      return (
-                        <div
-                          key={loc.id}
-                          id={`picker-sec-${loc.id}`}
-                          className="scroll-mt-3"
-                        >
-                          <div
-                            className={`mb-2.5 flex items-center justify-between border-b pb-1.5 ${
-                              isSuggested ? 'border-[#FFC557]/50' : 'border-white/10'
+                {pickerAdvancedOpen && (
+                  <div className="space-y-2 border-t border-white/[0.08] pt-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        Etiquetas:
+                      </span>
+                      {PRODUCTION_TAGS.map((tag) => {
+                        const on = pickerTags.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() =>
+                              setPickerTags((prev) =>
+                                prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                              )
+                            }
+                            className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                              on
+                                ? 'border-[#FF6F57] bg-[#FF6F57] text-white'
+                                : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:text-white'
                             }`}
                           >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-sm font-bold text-[#FF6F57]">
-                                {String(loc.index).padStart(2, '0')}
-                              </span>
-                              <h4 className="text-sm font-bold text-white">{loc.defaultTitle}</h4>
-                              {isSuggested && (
-                                <span className="rounded-full bg-[#FFC557]/20 border border-[#FFC557]/45 px-2 py-0.5 text-[10px] font-bold text-[#FFE09A]">
-                                  Locación de {activePickerShot.id}
+                            {on ? '✓ ' : '+ '}
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 pr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Sun className="h-3 w-3 text-[#FFC557]" /> Luz:
+                      </span>
+                      {LIGHTING_TYPES.map((lt) => (
+                        <button
+                          key={lt}
+                          type="button"
+                          onClick={() => setPickerLighting(pickerLighting === lt ? 'ALL' : lt)}
+                          className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                            pickerLighting === lt
+                              ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFC557]'
+                              : 'border-white/10 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {lt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Scrollable Full Catalog Grid with Real-Time Toma Usage Badges + Draggable Cards */}
+              <div ref={pickerScrollRef} className="flex-1 overflow-y-auto p-5">
+                {(() => {
+                  const q = pickerSearch.trim().toLowerCase();
+                  const { activePlanos } = getActiveSequence(activePickerShot);
+
+                  const matchedSections = ZINC_CATALOG_LOCATIONS.filter(
+                    (loc) => pickerTier === 'ALL' || loc.tierId === pickerTier
+                  )
+                    .map((loc) => {
+                      const shots = loc.shots.filter((s) => {
+                        const sk = `${loc.id}:${s.id}`;
+                        if (catalogShotMeta[sk]?.doNotUse) return false;
+                        if (pickerOrientation !== 'ALL' && s.orientation !== pickerOrientation)
+                          return false;
+                        if (pickerEnv !== 'ALL' && s.environment !== pickerEnv) return false;
+                        if (pickerShotType !== 'ALL' && s.defaultShotType !== pickerShotType)
+                          return false;
+                        if (pickerLighting !== 'ALL' && s.lighting !== pickerLighting) return false;
+                        if (
+                          pickerTags.length > 0 &&
+                          !pickerTags.every((t) => (s.tags || []).includes(t))
+                        ) {
+                          return false;
+                        }
+                        if (!q) return true;
+                        return [
+                          `#${s.id}`,
+                          String(s.id),
+                          s.clipName,
+                          loc.defaultTitle,
+                          s.environment,
+                          s.lighting,
+                          s.defaultShotType,
+                          ...(s.tags || []),
+                        ]
+                          .join(' ')
+                          .toLowerCase()
+                          .includes(q);
+                      });
+                      return { loc, shots };
+                    })
+                    .filter((x) => x.shots.length > 0);
+
+                  if (matchedSections.length === 0) {
+                    return (
+                      <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center text-sm text-zinc-400">
+                        No encontramos fotos con esa combinación de filtros.{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickerSearch('');
+                            setPickerTier('ALL');
+                            setPickerOrientation('ALL');
+                            setPickerEnv('ALL');
+                            setPickerShotType('ALL');
+                            setPickerLighting('ALL');
+                            setPickerTags([]);
+                          }}
+                          className="font-semibold text-[#FFC557] underline cursor-pointer"
+                        >
+                          Limpiar filtros
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-7">
+                      {matchedSections.map(({ loc, shots }) => {
+                        const isSuggested = activePickerShot.catalogSectionId === loc.id;
+                        return (
+                          <div
+                            key={loc.id}
+                            id={`picker-sec-${loc.id}`}
+                            className="scroll-mt-3"
+                          >
+                            <div
+                              className={`mb-2.5 flex items-center justify-between border-b pb-1.5 ${
+                                isSuggested ? 'border-[#FFC557]/50' : 'border-white/10'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-sm font-bold text-[#FF6F57]">
+                                  {String(loc.index).padStart(2, '0')}
                                 </span>
-                              )}
+                                <h4 className="text-sm font-bold text-white">{loc.defaultTitle}</h4>
+                                {isSuggested && (
+                                  <span className="rounded-full bg-[#FFC557]/20 border border-[#FFC557]/45 px-2 py-0.5 text-[10px] font-bold text-[#FFE09A]">
+                                    Locación de {activePickerShot.id}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono text-[11px] text-zinc-500">
+                                {shots.length} fotos
+                              </span>
                             </div>
-                            <span className="font-mono text-[11px] text-zinc-500">
-                              {shots.length} fotos
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                            {shots.map((s) => {
-                              const inShot = activeIds.has(s.id);
-                              return (
-                                <button
-                                  key={s.id}
-                                  type="button"
-                                  onClick={() => handlePickCatalogPhoto(activePickerShot, s.id)}
-                                  className={`group relative overflow-hidden rounded-xl border text-left transition cursor-pointer ${
-                                    inShot
-                                      ? 'border-[#FFC557] ring-2 ring-[#FFC557]/35'
-                                      : 'border-white/10 hover:border-[#FFC557]/75'
-                                  }`}
-                                >
-                                  <div className="relative aspect-video w-full overflow-hidden bg-black">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={s.src}
-                                      alt={`#${s.id} ${s.clipName}`}
-                                      loading="lazy"
-                                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                                    />
-                                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
-                                    <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
-                                      #{s.id}
-                                    </span>
-                                    {inShot ? (
-                                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[10px] font-bold text-[#111428]">
-                                        <Check className="h-3 w-3" /> En secuencia
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+                              {shots.map((s) => {
+                                const curSlotIdx = activePlanos.findIndex(
+                                  (p) => p.catalogId === s.id
+                                );
+                                const inThisShot = curSlotIdx >= 0;
+                                const allUsedIn = catalogUsageMap.get(s.id) || [];
+                                const usedInOthers = allUsedIn.filter(
+                                  (sid) => sid !== activePickerShot.id
+                                );
+
+                                return (
+                                  <div
+                                    key={s.id}
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.dataTransfer.effectAllowed = 'copyMove';
+                                      e.dataTransfer.setData('text/plain', `cat:${s.id}`);
+                                      setDraggingCatalogId(s.id);
+                                      setDraggingSeqChip(null);
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingCatalogId(null);
+                                      setDragOverSlotIdx(null);
+                                    }}
+                                    onClick={() => handlePickCatalogPhoto(activePickerShot, s.id)}
+                                    title="Arrastra hacia Plano 1, 2 o 3 en la barra izquierda, o haz clic para agregar"
+                                    className={`group relative overflow-hidden rounded-xl border text-left transition cursor-grab active:cursor-grabbing ${
+                                      inThisShot
+                                        ? 'border-[#FFC557] ring-2 ring-[#FFC557]/35'
+                                        : usedInOthers.length > 0
+                                          ? 'border-sky-400/45 hover:border-[#FFC557]/75'
+                                          : 'border-white/10 hover:border-[#FFC557]/75'
+                                    }`}
+                                  >
+                                    <div className="relative aspect-video w-full overflow-hidden bg-black">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={s.src}
+                                        alt={`#${s.id} ${s.clipName}`}
+                                        loading="lazy"
+                                        draggable={false}
+                                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                                      />
+                                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/25" />
+                                      <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                                        #{s.id}
                                       </span>
-                                    ) : (
-                                      <span className="absolute top-1.5 right-1.5 rounded bg-[#FF6F57] px-1.5 py-0.5 text-[10px] font-bold text-white opacity-0 transition group-hover:opacity-100">
-                                        + Agregar
-                                      </span>
-                                    )}
-                                    <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between gap-1 text-[10px] text-zinc-200">
-                                      <span className="truncate font-medium">{s.clipName}</span>
-                                      <span className="shrink-0 rounded bg-white/15 px-1 py-0.2 text-[9px] uppercase">
-                                        {s.defaultShotType}
-                                      </span>
+
+                                      {/* Real-Time Toma Usage Badges */}
+                                      <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
+                                        {inThisShot && (
+                                          <span className="inline-flex items-center gap-0.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[9.5px] font-bold text-[#111428] shadow">
+                                            <Check className="h-2.5 w-2.5" />
+                                            {activePickerShot.id} · P{curSlotIdx + 1}
+                                          </span>
+                                        )}
+                                        {usedInOthers.length > 0 && (
+                                          <span className="rounded bg-sky-500/90 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white shadow">
+                                            En {usedInOthers.join(', ')}
+                                          </span>
+                                        )}
+                                        {!inThisShot && usedInOthers.length === 0 && (
+                                          <span className="rounded bg-[#FF6F57] px-1.5 py-0.5 text-[9.5px] font-bold text-white opacity-0 transition group-hover:opacity-100">
+                                            + Arrastrar / Clic
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between gap-1 text-[10px] text-zinc-200">
+                                        <span className="truncate font-medium">{s.clipName}</span>
+                                        <span className="shrink-0 rounded bg-white/15 px-1 py-0.2 text-[9px] uppercase">
+                                          {s.defaultShotType}
+                                        </span>
+                                      </div>
                                     </div>
                                   </div>
-                                </button>
-                              );
-                            })}
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           </div>
         </div>

@@ -89,6 +89,36 @@ body {
   animation: mangoBarExpand 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
 }
 
+@keyframes mangoSlideInLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mangoSlideInRight {
+  0% {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-mango-slide-left {
+  animation: mangoSlideInLeft 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-mango-slide-right {
+  animation: mangoSlideInRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media print {
   @page {
     size: landscape;
