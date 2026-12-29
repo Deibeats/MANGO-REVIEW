@@ -424,6 +424,77 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "3/4 Unidad limpia"
         ],
         "subArea": "3/4 Frontal"
+      },
+      {
+        "id": 137,
+        "file": "137_v2_spot_01.jpg",
+        "src": "/catalogo/red-ambiental/shots/01_Domiciliaria_Accion_y_Cuadrilla/137_v2_spot_01.jpg",
+        "localSrc": "Unidades_Por_Seccion/01_Domiciliaria_Accion_y_Cuadrilla/137_v2_spot_01.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:03)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Ubicación",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Unidad en acción"
+        ],
+        "subArea": "Ruta nocturna"
+      },
+      {
+        "id": 138,
+        "file": "138_v2_spot_10.jpg",
+        "src": "/catalogo/red-ambiental/shots/01_Domiciliaria_Accion_y_Cuadrilla/138_v2_spot_10.jpg",
+        "localSrc": "Unidades_Por_Seccion/01_Domiciliaria_Accion_y_Cuadrilla/138_v2_spot_10.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:42)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "3/4 Unidad limpia",
+          "Unidad en acción"
+        ],
+        "subArea": "Flotilla amanecer"
+      },
+      {
+        "id": 139,
+        "file": "139_v2_spot_11.jpg",
+        "src": "/catalogo/red-ambiental/shots/01_Domiciliaria_Accion_y_Cuadrilla/139_v2_spot_11.jpg",
+        "localSrc": "Unidades_Por_Seccion/01_Domiciliaria_Accion_y_Cuadrilla/139_v2_spot_11.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:47)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "General",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Unidad en acción"
+        ],
+        "subArea": "Salida en convoy"
+      },
+      {
+        "id": 140,
+        "file": "140_v4_somos_02.jpg",
+        "src": "/catalogo/red-ambiental/shots/01_Domiciliaria_Accion_y_Cuadrilla/140_v4_somos_02.jpg",
+        "localSrc": "Unidades_Por_Seccion/01_Domiciliaria_Accion_y_Cuadrilla/140_v4_somos_02.jpg",
+        "clipName": "Somos Mucho Más Red_MIDQ.mp4 (0:14)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Somos mucho más\\Renders",
+        "defaultShotType": "General",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Recolectando bolsa",
+          "Operador / Cuadrilla",
+          "Unidad en acción"
+        ],
+        "subArea": "En ruta"
       }
     ]
   },
@@ -731,6 +802,62 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "3/4 Unidad limpia"
         ],
         "subArea": "Trasera I&C"
+      },
+      {
+        "id": 141,
+        "file": "141_v2_spot_09.jpg",
+        "src": "/catalogo/red-ambiental/shots/02_IC_Carga_Frontal_Pesada/141_v2_spot_09.jpg",
+        "localSrc": "Unidades_Por_Seccion/02_IC_Carga_Frontal_Pesada/141_v2_spot_09.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:38)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Cargando contenedor",
+          "Botes / Contenedores",
+          "Unidad en acción"
+        ],
+        "subArea": "Elevando contenedor"
+      },
+      {
+        "id": 142,
+        "file": "142_oxxo_01.jpg",
+        "src": "/catalogo/red-ambiental/shots/02_IC_Carga_Frontal_Pesada/142_oxxo_01.jpg",
+        "localSrc": "Unidades_Por_Seccion/02_IC_Carga_Frontal_Pesada/142_oxxo_01.jpg",
+        "clipName": "DJI_20250815090609_0020_D.JPG",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Filmaciones Oxxo  - García\\Drone\\Fotografías",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Unidad en acción"
+        ],
+        "subArea": "Dron OXXO Gas"
+      },
+      {
+        "id": 143,
+        "file": "143_oxxo_07.jpg",
+        "src": "/catalogo/red-ambiental/shots/02_IC_Carga_Frontal_Pesada/143_oxxo_07.jpg",
+        "localSrc": "Unidades_Por_Seccion/02_IC_Carga_Frontal_Pesada/143_oxxo_07.jpg",
+        "clipName": "DJI_20250815094506_0035_D.JPG",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Filmaciones Oxxo  - García\\Drone\\Fotografías",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Botes / Contenedores",
+          "Unidad en acción"
+        ],
+        "subArea": "Dron OXXO tienda"
       }
     ]
   },
@@ -1030,6 +1157,59 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "3/4 Unidad limpia"
         ],
         "subArea": "Trasera angular"
+      },
+      {
+        "id": 144,
+        "file": "144_v1_lgt_01.jpg",
+        "src": "/catalogo/red-ambiental/shots/03_IC_Carga_Lateral_Compacta/144_v1_lgt_01.jpg",
+        "localSrc": "Unidades_Por_Seccion/03_IC_Carga_Lateral_Compacta/144_v1_lgt_01.jpg",
+        "clipName": "RED La gran transformacion.mp4 (0:03)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\La gran transformación\\Render\\FINALES",
+        "defaultShotType": "General",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Recolectando bolsa",
+          "Unidad en acción",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Recolección en calle"
+      },
+      {
+        "id": 145,
+        "file": "145_v1_lgt_06.jpg",
+        "src": "/catalogo/red-ambiental/shots/03_IC_Carga_Lateral_Compacta/145_v1_lgt_06.jpg",
+        "localSrc": "Unidades_Por_Seccion/03_IC_Carga_Lateral_Compacta/145_v1_lgt_06.jpg",
+        "clipName": "RED La gran transformacion.mp4 (0:26)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\La gran transformación\\Render\\FINALES",
+        "defaultShotType": "Ubicación",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Unidad en acción"
+        ],
+        "subArea": "En carretera"
+      },
+      {
+        "id": 146,
+        "file": "146_oxxo_04.jpg",
+        "src": "/catalogo/red-ambiental/shots/03_IC_Carga_Lateral_Compacta/146_oxxo_04.jpg",
+        "localSrc": "Unidades_Por_Seccion/03_IC_Carga_Lateral_Compacta/146_oxxo_04.jpg",
+        "clipName": "DJI_20250815091410_0026_D.JPG",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Filmaciones Oxxo  - García\\Drone\\Fotografías",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Cuadrilla OXXO"
       }
     ]
   },
@@ -1355,6 +1535,188 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Dron / Aérea"
         ],
         "subArea": "Dron en talud"
+      },
+      {
+        "id": 147,
+        "file": "147_v2_spot_12.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/147_v2_spot_12.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/147_v2_spot_12.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:51)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "Base y báscula CIPRES"
+      },
+      {
+        "id": 148,
+        "file": "148_v5_ira_01.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/148_v5_ira_01.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/148_v5_ira_01.jpg",
+        "clipName": "Rev 1.6 CIPRES Irapuato.mp4 (0:03)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Irapuato\\Renders",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "CIPRES Irapuato"
+      },
+      {
+        "id": 149,
+        "file": "149_v5_ira_10.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/149_v5_ira_10.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/149_v5_ira_10.jpg",
+        "clipName": "Rev 1.6 CIPRES Irapuato.mp4 (1:10)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Irapuato\\Renders",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Relleno / Maquinaria",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Excavadora CAT"
+      },
+      {
+        "id": 150,
+        "file": "150_v5_ira_11.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/150_v5_ira_11.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/150_v5_ira_11.jpg",
+        "clipName": "Rev 1.6 CIPRES Irapuato.mp4 (1:18)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Irapuato\\Renders",
+        "defaultShotType": "Ubicación",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Relleno / Maquinaria",
+          "Sustentabilidad"
+        ],
+        "subArea": "Geomembrana celda"
+      },
+      {
+        "id": 151,
+        "file": "151_v5_ira_12.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/151_v5_ira_12.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/151_v5_ira_12.jpg",
+        "clipName": "Rev 1.6 CIPRES Irapuato.mp4 (1:26)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Irapuato\\Renders",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria",
+          "Unidad en acción"
+        ],
+        "subArea": "Acceso relleno"
+      },
+      {
+        "id": 152,
+        "file": "152_v6_slp_05.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/152_v6_slp_05.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/152_v6_slp_05.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (0:51)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "CIPRES SLP aéreo"
+      },
+      {
+        "id": 153,
+        "file": "153_v6_slp_06.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/153_v6_slp_06.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/153_v6_slp_06.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (1:03)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "General",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Relleno / Maquinaria",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Supervisión talud"
+      },
+      {
+        "id": 154,
+        "file": "154_v6_slp_08.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/154_v6_slp_08.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/154_v6_slp_08.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (1:27)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "OTS",
+        "orientation": "horizontal",
+        "environment": "Interior",
+        "lighting": "Luz controlada",
+        "tags": [
+          "Operador / Cuadrilla",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "Caseta de control"
+      },
+      {
+        "id": 155,
+        "file": "155_v6_slp_09.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/155_v6_slp_09.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/155_v6_slp_09.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (1:39)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria",
+          "Unidad en acción"
+        ],
+        "subArea": "Dron compactadoras"
+      },
+      {
+        "id": 156,
+        "file": "156_v6_slp_10.jpg",
+        "src": "/catalogo/red-ambiental/shots/04_CIPRES_Compactadora_y_Relleno/156_v6_slp_10.jpg",
+        "localSrc": "Unidades_Por_Seccion/04_CIPRES_Compactadora_y_Relleno/156_v6_slp_10.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (1:51)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Dron / Aérea",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "Tráiler transferencia"
       }
     ]
   },
@@ -1779,6 +2141,78 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Operador / Cuadrilla"
         ],
         "subArea": "Residuos orgánicos"
+      },
+      {
+        "id": 157,
+        "file": "157_v1_lgt_14.jpg",
+        "src": "/catalogo/red-ambiental/shots/06_CIPRES_Lavado_y_Lombricomposta/157_v1_lgt_14.jpg",
+        "localSrc": "Unidades_Por_Seccion/06_CIPRES_Lavado_y_Lombricomposta/157_v1_lgt_14.jpg",
+        "clipName": "RED La gran transformacion.mp4 (1:03)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\La gran transformación\\Render\\FINALES",
+        "defaultShotType": "Close-up",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Sustentabilidad",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Lombricomposta"
+      },
+      {
+        "id": 158,
+        "file": "158_v1_lgt_16.jpg",
+        "src": "/catalogo/red-ambiental/shots/06_CIPRES_Lavado_y_Lombricomposta/158_v1_lgt_16.jpg",
+        "localSrc": "Unidades_Por_Seccion/06_CIPRES_Lavado_y_Lombricomposta/158_v1_lgt_16.jpg",
+        "clipName": "RED La gran transformacion.mp4 (1:12)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\La gran transformación\\Render\\FINALES",
+        "defaultShotType": "Close-up",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Sustentabilidad",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Aplicación abono"
+      },
+      {
+        "id": 159,
+        "file": "159_v6_slp_07.jpg",
+        "src": "/catalogo/red-ambiental/shots/06_CIPRES_Lavado_y_Lombricomposta/159_v6_slp_07.jpg",
+        "localSrc": "Unidades_Por_Seccion/06_CIPRES_Lavado_y_Lombricomposta/159_v6_slp_07.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (1:15)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "Close-up",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Sustentabilidad",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "Cámara termográfica"
+      },
+      {
+        "id": 160,
+        "file": "160_v6_slp_14.jpg",
+        "src": "/catalogo/red-ambiental/shots/06_CIPRES_Lavado_y_Lombricomposta/160_v6_slp_14.jpg",
+        "localSrc": "Unidades_Por_Seccion/06_CIPRES_Lavado_y_Lombricomposta/160_v6_slp_14.jpg",
+        "clipName": "Red Ambiental - SLP CIPRES_Final_20250116.mp4 (2:39)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\CIPRES SLP\\PROYECTO EMPAQUETADO",
+        "defaultShotType": "Ubicación",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Sustentabilidad",
+          "Relleno / Maquinaria"
+        ],
+        "subArea": "Pozo de biogás"
       }
     ]
   },
@@ -1979,6 +2413,26 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Dron / Aérea"
         ],
         "subArea": "Dron base Toluca"
+      },
+      {
+        "id": 161,
+        "file": "161_v2_spot_08.jpg",
+        "src": "/catalogo/red-ambiental/shots/07_RP_RPBI_Caja_Seca/161_v2_spot_08.jpg",
+        "localSrc": "Unidades_Por_Seccion/07_RP_RPBI_Caja_Seca/161_v2_spot_08.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:34)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Interior",
+        "lighting": "Luz industrial",
+        "tags": [
+          "Cargando contenedor",
+          "Botes / Contenedores",
+          "Unidad en acción",
+          "Bioseguridad / Tyvek"
+        ],
+        "subArea": "Carga contenedor rojo"
       }
     ]
   },
@@ -2428,6 +2882,60 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Corporativo / ESR"
         ],
         "subArea": "Retrato estudio 5"
+      },
+      {
+        "id": 162,
+        "file": "162_v2_spot_13.jpg",
+        "src": "/catalogo/red-ambiental/shots/09_Cultura_Operativa_y_Corporativo/162_v2_spot_13.jpg",
+        "localSrc": "Unidades_Por_Seccion/09_Cultura_Operativa_y_Corporativo/162_v2_spot_13.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:56)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Close-up",
+        "orientation": "horizontal",
+        "environment": "Interior",
+        "lighting": "Luz controlada",
+        "tags": [
+          "Operador / Cuadrilla",
+          "Corporativo / ESR"
+        ],
+        "subArea": "Planeación rutas"
+      },
+      {
+        "id": 163,
+        "file": "163_v4_somos_04.jpg",
+        "src": "/catalogo/red-ambiental/shots/09_Cultura_Operativa_y_Corporativo/163_v4_somos_04.jpg",
+        "localSrc": "Unidades_Por_Seccion/09_Cultura_Operativa_y_Corporativo/163_v4_somos_04.jpg",
+        "clipName": "Somos Mucho Más Red_MIDQ.mp4 (0:37)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Somos mucho más\\Renders",
+        "defaultShotType": "General",
+        "orientation": "horizontal",
+        "environment": "Interior",
+        "lighting": "Luz controlada",
+        "tags": [
+          "Operador / Cuadrilla",
+          "Corporativo / ESR"
+        ],
+        "subArea": "Muro valores"
+      },
+      {
+        "id": 164,
+        "file": "164_v4_somos_05.jpg",
+        "src": "/catalogo/red-ambiental/shots/09_Cultura_Operativa_y_Corporativo/164_v4_somos_05.jpg",
+        "localSrc": "Unidades_Por_Seccion/09_Cultura_Operativa_y_Corporativo/164_v4_somos_05.jpg",
+        "clipName": "Somos Mucho Más Red_MIDQ.mp4 (0:49)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Somos mucho más\\Renders",
+        "defaultShotType": "Ubicación",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "Cabina / Manejo",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Unidad supervisión"
       }
     ]
   },
@@ -2605,6 +3113,78 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Dron / Aérea"
         ],
         "subArea": "Corazón Rosa amplio"
+      },
+      {
+        "id": 165,
+        "file": "165_v4_somos_10.jpg",
+        "src": "/catalogo/red-ambiental/shots/10_Premio_ESR_y_Campana_Rosa/165_v4_somos_10.jpg",
+        "localSrc": "Unidades_Por_Seccion/10_Premio_ESR_y_Campana_Rosa/165_v4_somos_10.jpg",
+        "clipName": "Somos Mucho Más Red_MIDQ.mp4 (1:46)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Somos mucho más\\Renders",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Corporativo / ESR",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Somos Mucho Más"
+      },
+      {
+        "id": 166,
+        "file": "166_v7_nino_12.jpg",
+        "src": "/catalogo/red-ambiental/shots/10_Premio_ESR_y_Campana_Rosa/166_v7_nino_12.jpg",
+        "localSrc": "Unidades_Por_Seccion/10_Premio_ESR_y_Campana_Rosa/166_v7_nino_12.jpg",
+        "clipName": "Día del niño Red Ambiental.mp4 (1:25)",
+        "durationSec": 0,
+        "subfolder": "N:\\MANGO\\PROJECTS\\Red Ambiental\\2025\\Cobertura Día del niño",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Interior",
+        "lighting": "Luz controlada",
+        "tags": [
+          "Corporativo / ESR"
+        ],
+        "subArea": "Día del Niño"
+      },
+      {
+        "id": 167,
+        "file": "167_desf_05.jpg",
+        "src": "/catalogo/red-ambiental/shots/10_Premio_ESR_y_Campana_Rosa/167_desf_05.jpg",
+        "localSrc": "Unidades_Por_Seccion/10_Premio_ESR_y_Campana_Rosa/167_desf_05.jpg",
+        "clipName": "DJI_20261206185959_0564_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Desfile de Navidad\\Drone",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Dron / Aérea",
+          "Corporativo / ESR"
+        ],
+        "subArea": "Desfile Navidad"
+      },
+      {
+        "id": 168,
+        "file": "168_desf_08.jpg",
+        "src": "/catalogo/red-ambiental/shots/10_Premio_ESR_y_Campana_Rosa/168_desf_08.jpg",
+        "localSrc": "Unidades_Por_Seccion/10_Premio_ESR_y_Campana_Rosa/168_desf_08.jpg",
+        "clipName": "DJI_20261206190456_0567_D.MP4",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Desfile de Navidad\\Drone",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Dron / Aérea",
+          "Corporativo / ESR",
+          "Unidad en acción"
+        ],
+        "subArea": "Camión Desfile"
       }
     ]
   },
@@ -2746,6 +3326,60 @@ export const RED_CATALOG_LOCATIONS: CatalogLocation[] = [
           "Relleno / Maquinaria"
         ],
         "subArea": "Obra Irapuato"
+      },
+      {
+        "id": 169,
+        "file": "169_v2_spot_07.jpg",
+        "src": "/catalogo/red-ambiental/shots/11_Presencia_Nacional_Dron_2025/169_v2_spot_07.jpg",
+        "localSrc": "Unidades_Por_Seccion/11_Presencia_Nacional_Dron_2025/169_v2_spot_07.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (0:29)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "3/4 Unidad limpia",
+          "Corporativo / ESR"
+        ],
+        "subArea": "Lineup atardecer"
+      },
+      {
+        "id": 170,
+        "file": "170_v2_spot_17.jpg",
+        "src": "/catalogo/red-ambiental/shots/11_Presencia_Nacional_Dron_2025/170_v2_spot_17.jpg",
+        "localSrc": "Unidades_Por_Seccion/11_Presencia_Nacional_Dron_2025/170_v2_spot_17.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (1:13)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Hero",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Luz natural",
+        "tags": [
+          "3/4 Unidad limpia",
+          "Operador / Cuadrilla"
+        ],
+        "subArea": "Formación flotilla"
+      },
+      {
+        "id": 171,
+        "file": "171_v2_spot_14.jpg",
+        "src": "/catalogo/red-ambiental/shots/11_Presencia_Nacional_Dron_2025/171_v2_spot_14.jpg",
+        "localSrc": "Unidades_Por_Seccion/11_Presencia_Nacional_Dron_2025/171_v2_spot_14.jpg",
+        "clipName": "RED_Spot_Horizontal_SPA v2.mp4 (1:00)",
+        "durationSec": 0,
+        "subfolder": "D:\\MANGO\\PROJECTS\\Red Ambiental\\2026\\Proyectos\\Spot RED\\Previews",
+        "defaultShotType": "Aérea",
+        "orientation": "horizontal",
+        "environment": "Exterior",
+        "lighting": "Cálida / horno",
+        "tags": [
+          "Dron / Aérea",
+          "Unidad en acción"
+        ],
+        "subArea": "Convoy amanecer"
       }
     ]
   }
