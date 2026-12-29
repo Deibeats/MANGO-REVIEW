@@ -6,6 +6,7 @@ import {
   logStoryboardActivity,
   resetStoryboardState,
   upsertStoryboardEditorNote,
+  upsertStoryboardShotExtras,
   upsertStoryboardShotState,
   type StoryboardApprovalStatus,
 } from '@/lib/db';
@@ -27,7 +28,7 @@ export async function GET(
   } catch (err) {
     console.error('[storyboard GET]', err);
     return NextResponse.json(
-      { shots: {}, comments: {}, editorNotes: {}, activity: [], offline: true },
+      { shots: {}, comments: {}, editorNotes: {}, activity: [], shotExtras: {}, offline: true },
       { status: 200 }
     );
   }
@@ -48,6 +49,9 @@ export async function PATCH(
       optionLabel?: string;
       approvalStatus?: StoryboardApprovalStatus;
       editorNote?: string;
+      addedCatalogIds?: number[];
+      excludedOptionIds?: string[];
+      extraActionSummary?: string;
       updatedBy?: string | null;
     };
     const shotId = String(body.shotId || '').trim();
@@ -58,6 +62,27 @@ export async function PATCH(
       typeof body.updatedBy === 'string' && body.updatedBy.trim()
         ? body.updatedBy.trim().slice(0, 80)
         : 'Invitado';
+
+    // Handle added catalog options (+) or per-shot excluded options ("No usar aquí")
+    if (Array.isArray(body.addedCatalogIds) || Array.isArray(body.excludedOptionIds)) {
+      const extrasRecord = await upsertStoryboardShotExtras(slug, shotId, {
+        addedCatalogIds: Array.isArray(body.addedCatalogIds) ? body.addedCatalogIds : undefined,
+        excludedOptionIds: Array.isArray(body.excludedOptionIds) ? body.excludedOptionIds : undefined,
+        updatedBy: actor,
+      });
+      if (typeof body.selectedOptionIdx === 'number') {
+        await upsertStoryboardShotState(slug, shotId, {
+          selectedOptionIdx: body.selectedOptionIdx,
+          updatedBy: actor,
+        });
+      }
+      const summary =
+        typeof body.extraActionSummary === 'string' && body.extraActionSummary.trim()
+          ? body.extraActionSummary.trim()
+          : `Actualizó opciones de imagen en ${shotId}`;
+      const logEntry = await logStoryboardActivity(slug, shotId, actor, 'options', summary);
+      return NextResponse.json({ ok: true, shotId, extras: extrasRecord, logEntry });
+    }
 
     // Handle Editor / Graphics note update
     if (typeof body.editorNote === 'string') {

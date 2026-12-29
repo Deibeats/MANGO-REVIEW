@@ -157,6 +157,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
   // Non-invasive Organize Mode (OFF by default for clean client browsing)
   const [organizeMode, setOrganizeMode] = useState(false);
   const [showHiddenShots, setShowHiddenShots] = useState(false);
+  const [showDoNotUseShots, setShowDoNotUseShots] = useState(false);
 
   // Combinable filters
   const [query, setQuery] = useState('');
@@ -332,12 +333,13 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     [config.slug, localMetaKey, showToast]
   );
 
-  // Build effective locations after applying moved shots, edited tags/paths/driveUrl, and hidden flags
-  const { effectiveLocations, hiddenCount } = useMemo(() => {
+  // Build effective locations after applying moved shots, edited tags/paths/driveUrl, and hidden/vetoed flags
+  const { effectiveLocations, hiddenCount, doNotUseCount } = useMemo(() => {
     const validLocIds = new Set(config.locations.map((l) => l.id));
     const bucket = new Map<string, EffectiveShot[]>();
     config.locations.forEach((l) => bucket.set(l.id, []));
     let hidden = 0;
+    let doNotUse = 0;
 
     for (const loc of config.locations) {
       for (const shot of loc.shots) {
@@ -348,7 +350,9 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             ? meta.targetSectionId
             : loc.id;
         const isHidden = Boolean(meta?.hidden);
+        const isDoNotUse = Boolean(meta?.doNotUse);
         if (isHidden) hidden++;
+        if (isDoNotUse) doNotUse++;
 
         const effShot: EffectiveShot = {
           ...shot,
@@ -361,7 +365,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
           subfolder: meta?.subfolder !== undefined ? meta.subfolder : shot.subfolder,
           driveUrl: meta?.driveUrl || undefined,
           hidden: isHidden,
-          doNotUse: Boolean(meta?.doNotUse),
+          doNotUse: isDoNotUse,
           doNotUseBy: meta?.doNotUseBy || undefined,
         };
         bucket.get(targetId)?.push(effShot);
@@ -374,6 +378,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
         shots: bucket.get(loc.id) || [],
       })),
       hiddenCount: hidden,
+      doNotUseCount: doNotUse,
     };
   }, [config.locations, shotMetaOverrides]);
 
@@ -411,12 +416,13 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     for (const { shots } of effectiveLocations) {
       for (const s of shots) {
         if (s.hidden && !(organizeMode && showHiddenShots)) continue;
+        if (s.doNotUse && !(organizeMode && showDoNotUseShots)) continue;
         if (s.orientation === 'vertical') v++;
         else h++;
       }
     }
     return { h, v };
-  }, [effectiveLocations, organizeMode, showHiddenShots]);
+  }, [effectiveLocations, organizeMode, showHiddenShots, showDoNotUseShots]);
 
   const editedCount = Object.keys(overrides).length;
   const totalShotsVisible = orientationCounts.h + orientationCounts.v;
@@ -456,6 +462,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
 
         const matchingShots = shots.filter((shot) => {
           if (shot.hidden && !(organizeMode && showHiddenShots)) return false;
+          if (shot.doNotUse && !(organizeMode && showDoNotUseShots)) return false;
           const sType = getShotType(shot);
           if (activeOrientation !== 'all' && shot.orientation !== activeOrientation) return false;
           if (activeEnv !== 'all' && shot.environment !== activeEnv) return false;
@@ -496,6 +503,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     activeTags,
     organizeMode,
     showHiddenShots,
+    showDoNotUseShots,
     getTitle,
     getShotType,
   ]);
@@ -1227,22 +1235,40 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                   <strong>Modo Organizar:</strong> usa <strong>Mover a</strong> en cada foto para cambiarla de sección, o ábrela en grande para editar etiquetas, ruta de PC y link de Drive.
                 </span>
               </div>
-              {hiddenCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowHiddenShots((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                    showHiddenShots
-                      ? 'border-[#FFC557] bg-[#FFC557] text-[#0A0A0D]'
-                      : 'border-[#FFC557]/40 bg-black/30 text-[#FFC557] hover:bg-black/50'
-                  }`}
-                >
-                  {showHiddenShots ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                  <span>
-                    {showHiddenShots ? 'Mostrando ocultas' : 'Ver ocultas'} ({hiddenCount})
-                  </span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {doNotUseCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDoNotUseShots((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      showDoNotUseShots
+                        ? 'border-rose-400 bg-rose-500 text-white'
+                        : 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                    }`}
+                  >
+                    <Ban className="h-3 w-3" />
+                    <span>
+                      {showDoNotUseShots ? 'Mostrando quitadas' : 'Ver quitadas del catálogo'} ({doNotUseCount})
+                    </span>
+                  </button>
+                )}
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowHiddenShots((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      showHiddenShots
+                        ? 'border-[#FFC557] bg-[#FFC557] text-[#0A0A0D]'
+                        : 'border-[#FFC557]/40 bg-black/30 text-[#FFC557] hover:bg-black/50'
+                    }`}
+                  >
+                    {showHiddenShots ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                    <span>
+                      {showHiddenShots ? 'Mostrando ocultas' : 'Ver ocultas'} ({hiddenCount})
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -1526,11 +1552,16 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/35 opacity-70 transition group-hover:opacity-90" />
 
                                   {shot.doNotUse && (
-                                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-                                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-black/80 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
+                                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/40">
+                                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-black/85 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
                                         <Ban className="h-3.5 w-3.5 text-rose-400" />
-                                        <span>No usar</span>
+                                        <span>Quitada del catálogo</span>
                                       </span>
+                                      {shot.doNotUseBy && (
+                                        <span className="rounded bg-black/75 px-2 py-0.5 text-[10px] text-zinc-300">
+                                          Marcada por {shot.doNotUseBy}
+                                        </span>
+                                      )}
                                     </div>
                                   )}
 
@@ -1540,7 +1571,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                   </span>
                                 </button>
 
-                                {/* Top-Right Discrete "No usar" Button (synced with Storyboard!) */}
+                                {/* Top-Right Discrete "Quitar del catálogo" Button (synced with Storyboard + Studio!) */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1550,23 +1581,23 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                       shot.shotKey,
                                       { doNotUse: nextVal },
                                       nextVal
-                                        ? `#${shot.id} marcada como NO USAR`
-                                        : `#${shot.id} restaurada`
+                                        ? `#${shot.id} quitada del catálogo (reversible desde Organizar / Studio)`
+                                        : `#${shot.id} restaurada al catálogo`
                                     );
                                   }}
                                   title={
                                     shot.doNotUse
-                                      ? 'Clic para quitar marca "No usar"'
-                                      : 'Marcar esta imagen como "No usar" (se sincroniza con el Storyboard)'
+                                      ? 'Restaurar esta imagen al catálogo visible'
+                                      : 'Quitar esta imagen del catálogo (se oculta aquí y se marca en el Storyboard; siempre recuperable)'
                                   }
                                   className={`absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md transition cursor-pointer ${
                                     shot.doNotUse
-                                      ? 'border-rose-400/60 bg-rose-500/80 text-white hover:bg-rose-500'
-                                      : 'border-white/15 bg-black/60 text-zinc-300 opacity-0 group-hover:opacity-100 hover:border-rose-400/60 hover:bg-rose-500/80 hover:text-white'
+                                      ? 'border-emerald-400/60 bg-emerald-600/90 text-white hover:bg-emerald-500'
+                                      : 'border-white/15 bg-black/65 text-zinc-200 opacity-0 group-hover:opacity-100 hover:border-rose-400/60 hover:bg-rose-500/85 hover:text-white'
                                   }`}
                                 >
                                   <Ban className="h-3 w-3" />
-                                  <span>{shot.doNotUse ? 'Restaurar' : 'No usar'}</span>
+                                  <span>{shot.doNotUse ? 'Restaurar' : 'Quitar del catálogo'}</span>
                                 </button>
 
                                 {/* Bottom-Left Clickable Filename -> 1-Click Copy for Editors */}
@@ -1857,6 +1888,33 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                   {st}
                 </button>
               ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = currentLbItem.shot;
+                  const nextVal = !target.doNotUse;
+                  void updateShotMeta(
+                    target.shotKey,
+                    { doNotUse: nextVal },
+                    nextVal
+                      ? `#${target.id} quitada del catálogo (reversible desde Organizar / Studio)`
+                      : `#${target.id} restaurada al catálogo`
+                  );
+                  if (nextVal && !(organizeMode && showDoNotUseShots)) {
+                    setLightboxIdx(null);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  currentLbItem.shot.doNotUse
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35'
+                    : 'border-rose-400/35 bg-rose-500/12 text-rose-200 hover:border-rose-400 hover:bg-rose-500/30'
+                }`}
+                title="Quitar esta foto del catálogo visible (siempre recuperable)"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                <span>{currentLbItem.shot.doNotUse ? 'Restaurar' : 'Quitar del catálogo'}</span>
+              </button>
 
               <button
                 type="button"

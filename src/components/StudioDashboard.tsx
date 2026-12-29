@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Ban,
   Check,
   CheckCircle2,
   Clock,
@@ -26,6 +27,7 @@ import {
   Menu,
   MessageSquare,
   Plus,
+  RotateCcw,
   Settings,
   Shield,
   Trash2,
@@ -94,6 +96,10 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
     comments: number;
     globalStatus: string;
   } | null>(null);
+  const [zincVetoedShots, setZincVetoedShots] = useState<
+    Array<{ shotKey: string; shotId: string; sectionId: string; by?: string }>
+  >([]);
+  const [vetoedDrawerOpen, setVetoedDrawerOpen] = useState(false);
 
   const [storageStatus, setStorageStatus] = useState<{
     db_driver?: string;
@@ -227,7 +233,42 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
         }
       )
       .catch(() => {});
+    fetch('/api/catalogs/zinc-nacional/overrides', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then(
+        (data: {
+          shotMeta?: Record<string, { doNotUse?: boolean; doNotUseBy?: string }>;
+        }) => {
+          const list: Array<{ shotKey: string; shotId: string; sectionId: string; by?: string }> =
+            [];
+          for (const [shotKey, meta] of Object.entries(data.shotMeta || {})) {
+            if (meta?.doNotUse) {
+              const [sectionId, shotId] = shotKey.split(':');
+              list.push({
+                shotKey,
+                shotId: shotId || shotKey,
+                sectionId: sectionId || '',
+                by: meta.doNotUseBy,
+              });
+            }
+          }
+          setZincVetoedShots(list);
+        }
+      )
+      .catch(() => {});
   }, [authenticated, selectedClientId, loadClients, loadProjects]);
+
+  const handleRestoreVetoedShot = async (shotKey: string, shotId: string) => {
+    const res = await fetch('/api/catalogs/zinc-nacional/overrides', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shotKey, shotMeta: { doNotUse: false } }),
+    });
+    if (res.ok) {
+      setZincVetoedShots((prev) => prev.filter((x) => x.shotKey !== shotKey));
+      showToast(`Toma #${shotId} restaurada al catálogo de Zinc Nacional`);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -870,7 +911,56 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                         <span className="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1">
                           {cat.updatedLabel}
                         </span>
+                        {cat.slug === 'zinc-nacional' && zincVetoedShots.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setVetoedDrawerOpen((v) => !v)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-400/40 px-2.5 py-1 text-rose-200 font-semibold hover:bg-rose-500/25 transition cursor-pointer"
+                            title="Ver y restaurar tomas marcadas como 'Quitar del catálogo'"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>
+                              {zincVetoedShots.length} quitada{zincVetoedShots.length === 1 ? '' : 's'} del catálogo
+                            </span>
+                          </button>
+                        )}
                       </div>
+                      {cat.slug === 'zinc-nacional' && vetoedDrawerOpen && zincVetoedShots.length > 0 && (
+                        <div className="mt-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3 space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-rose-200">
+                            <span>Imágenes quitadas por cliente / revisión (ocultas en catálogo)</span>
+                            <button
+                              type="button"
+                              onClick={() => setVetoedDrawerOpen(false)}
+                              className="text-zinc-400 hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {zincVetoedShots.map((item) => (
+                              <span
+                                key={item.shotKey}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-black/40 px-2 py-1 text-[11px] text-rose-100"
+                              >
+                                <span className="font-mono font-bold text-[#FFC557]">
+                                  #{item.shotId}
+                                </span>
+                                {item.by && <span className="text-zinc-400">({item.by})</span>}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRestoreVetoedShot(item.shotKey, item.shotId)}
+                                  className="inline-flex items-center gap-0.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/40 cursor-pointer"
+                                  title="Restaurar al catálogo"
+                                >
+                                  <RotateCcw className="w-2.5 h-2.5" />
+                                  Restaurar
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
@@ -966,7 +1056,52 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                       <span className="rounded-lg bg-sky-500/15 border border-sky-400/30 px-2.5 py-1 text-sky-200 font-medium">
                         💬 {zincSbStats?.comments ?? 0} comentarios
                       </span>
+                      {zincVetoedShots.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setVetoedDrawerOpen((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-400/40 px-2.5 py-1 text-rose-200 font-semibold hover:bg-rose-500/25 transition cursor-pointer"
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>{zincVetoedShots.length} vetadas del catálogo</span>
+                        </button>
+                      )}
                     </div>
+                    {vetoedDrawerOpen && zincVetoedShots.length > 0 && (
+                      <div className="mt-3 rounded-xl border border-rose-400/30 bg-rose-950/30 p-3 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-rose-200">
+                          <span>Quitadas del catálogo (clic en Restaurar para devolverlas)</span>
+                          <button
+                            type="button"
+                            onClick={() => setVetoedDrawerOpen(false)}
+                            className="text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {zincVetoedShots.map((item) => (
+                            <span
+                              key={item.shotKey}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-black/40 px-2 py-1 text-[11px] text-rose-100"
+                            >
+                              <span className="font-mono font-bold text-[#FFC557]">
+                                #{item.shotId}
+                              </span>
+                              {item.by && <span className="text-zinc-400">({item.by})</span>}
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreVetoedShot(item.shotKey, item.shotId)}
+                                className="inline-flex items-center gap-0.5 rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/40 cursor-pointer"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" />
+                                Restaurar
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">

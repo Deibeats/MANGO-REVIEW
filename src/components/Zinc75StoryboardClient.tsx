@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Film,
+  FolderOpen,
   History,
   Image as ImageIcon,
   Layers,
@@ -26,7 +27,10 @@ import {
   MessageSquare,
   Mic,
   Pencil,
+  Plus,
   Printer,
+  RotateCcw,
+  Search,
   Send,
   ShieldAlert,
   Sparkles,
@@ -38,6 +42,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { ZINC_CATALOG_LOCATIONS } from '@/lib/catalogs/zinc-nacional-data';
 import {
   CLIENT_VALIDATIONS,
   MESSAGE_PILLARS,
@@ -101,6 +106,48 @@ interface ActivityEntry {
   createdAt: string;
 }
 
+interface ShotExtrasState {
+  addedCatalogIds: number[];
+  excludedOptionIds: string[];
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+interface EffectiveShotOption extends ShotVisualOption {
+  isCustomAdded?: boolean;
+}
+
+const CATALOG_SHOT_INDEX = new Map<
+  number,
+  {
+    id: number;
+    locId: string;
+    locIndex: number;
+    locTitle: string;
+    src: string;
+    clipName: string;
+    shotKey: string;
+    environment: string;
+    defaultShotType: string;
+  }
+>();
+
+for (const loc of ZINC_CATALOG_LOCATIONS) {
+  for (const s of loc.shots) {
+    CATALOG_SHOT_INDEX.set(s.id, {
+      id: s.id,
+      locId: loc.id,
+      locIndex: loc.index,
+      locTitle: loc.defaultTitle,
+      src: s.src,
+      clipName: s.clipName,
+      shotKey: `${loc.id}:${s.id}`,
+      environment: s.environment,
+      defaultShotType: s.defaultShotType,
+    });
+  }
+}
+
 const EDITOR_QUICK_CHIPS = [
   'Shape gráfico de Zinc Nacional en pantalla',
   'Shape pasando por detrás del sujeto (profundidad / máscara)',
@@ -128,6 +175,8 @@ const SCENE_THEMES: Record<
     accentText: string;
     chipActive: string;
     cardHover: string;
+    stickyBg: string;
+    stickyBorder: string;
   }
 > = {
   amber: {
@@ -138,6 +187,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-amber-300',
     chipActive: 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/50',
     cardHover: 'hover:border-amber-400/40',
+    stickyBg: 'from-amber-950/92 via-[#17120A]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-amber-400/40',
   },
   coral: {
     wrapperBorder: 'border-[#FF6F57]/28',
@@ -147,6 +198,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-[#FFB4A6]',
     chipActive: 'bg-[#FF6F57]/20 text-[#FFB4A6] ring-1 ring-[#FF6F57]/50',
     cardHover: 'hover:border-[#FF6F57]/45',
+    stickyBg: 'from-[#2E1210]/94 via-[#1C0E10]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-[#FF6F57]/45',
   },
   sky: {
     wrapperBorder: 'border-sky-400/25',
@@ -156,6 +209,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-sky-300',
     chipActive: 'bg-sky-400/20 text-sky-200 ring-1 ring-sky-400/50',
     cardHover: 'hover:border-sky-400/40',
+    stickyBg: 'from-sky-950/92 via-[#0B1522]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-sky-400/40',
   },
   emerald: {
     wrapperBorder: 'border-emerald-400/25',
@@ -165,6 +220,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-emerald-300',
     chipActive: 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-400/50',
     cardHover: 'hover:border-emerald-400/40',
+    stickyBg: 'from-emerald-950/92 via-[#0A1914]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-emerald-400/40',
   },
   violet: {
     wrapperBorder: 'border-violet-400/25',
@@ -174,6 +231,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-violet-300',
     chipActive: 'bg-violet-400/20 text-violet-200 ring-1 ring-violet-400/50',
     cardHover: 'hover:border-violet-400/40',
+    stickyBg: 'from-violet-950/92 via-[#150E24]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-violet-400/40',
   },
   gold: {
     wrapperBorder: 'border-[#FFC557]/30',
@@ -183,6 +242,8 @@ const SCENE_THEMES: Record<
     accentText: 'text-[#FFE09A]',
     chipActive: 'bg-[#FFC557]/20 text-[#FFE09A] ring-1 ring-[#FFC557]/50',
     cardHover: 'hover:border-[#FFC557]/45',
+    stickyBg: 'from-[#2A1D0A]/94 via-[#1C140A]/92 to-[#0A0B10]/94',
+    stickyBorder: 'border-[#FFC557]/45',
   },
 };
 
@@ -235,8 +296,9 @@ export default function Zinc75StoryboardClient() {
     };
   }, []);
 
-  // Cloud-synced state (option index, approvals, discrete comments, editor notes, audit log)
+  // Cloud-synced state (option index, approvals, discrete comments, editor notes, shot extras, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
+  const [shotExtras, setShotExtras] = useState<Record<string, ShotExtrasState>>({});
   const [commentsByShot, setCommentsByShot] = useState<Record<string, ShotComment[]>>({});
   const [editorNotesByShot, setEditorNotesByShot] = useState<Record<string, EditorNote>>({});
   const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
@@ -244,6 +306,14 @@ export default function Zinc75StoryboardClient() {
     Record<string, Record<string, unknown> & { doNotUse?: boolean; doNotUseBy?: string }>
   >({});
   const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
+
+  // "+" Catalog Picker Pop-up state
+  const [catalogPickerShotId, setCatalogPickerShotId] = useState<string | null>(null);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerSectionId, setPickerSectionId] = useState<string>('ALL');
+
+  // Scroll-aware active Scene for animated sticky top bar
+  const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
 
   // Reviewer identity: Sara / David / Invitado (asked once, stored locally)
   const [reviewerName, setReviewerName] = useState<string>('');
@@ -283,11 +353,13 @@ export default function Zinc75StoryboardClient() {
       if (cached) {
         const parsed = JSON.parse(cached) as {
           shots?: Record<string, ShotState>;
+          shotExtras?: Record<string, ShotExtrasState>;
           comments?: Record<string, ShotComment[]>;
           editorNotes?: Record<string, EditorNote>;
           activity?: ActivityEntry[];
         };
         if (parsed.shots) setShotStates(parsed.shots);
+        if (parsed.shotExtras) setShotExtras(parsed.shotExtras);
         if (parsed.comments) setCommentsByShot(parsed.comments);
         if (parsed.editorNotes) setEditorNotesByShot(parsed.editorNotes);
         if (parsed.activity) setActivityLog(parsed.activity);
@@ -301,6 +373,7 @@ export default function Zinc75StoryboardClient() {
       .then(
         (data: {
           shots?: Record<string, ShotState>;
+          shotExtras?: Record<string, ShotExtrasState>;
           comments?: Record<string, ShotComment[]>;
           editorNotes?: Record<string, EditorNote>;
           activity?: ActivityEntry[];
@@ -308,6 +381,7 @@ export default function Zinc75StoryboardClient() {
         }) => {
           if (!data.offline) {
             setShotStates(data.shots || {});
+            setShotExtras(data.shotExtras || {});
             setCommentsByShot(data.comments || {});
             setEditorNotesByShot(data.editorNotes || {});
             setActivityLog(data.activity || []);
@@ -317,6 +391,7 @@ export default function Zinc75StoryboardClient() {
                 LOCAL_STATE_KEY,
                 JSON.stringify({
                   shots: data.shots || {},
+                  shotExtras: data.shotExtras || {},
                   comments: data.comments || {},
                   editorNotes: data.editorNotes || {},
                   activity: data.activity || [],
@@ -348,13 +423,15 @@ export default function Zinc75StoryboardClient() {
       nextShots: Record<string, ShotState>,
       nextComments: Record<string, ShotComment[]>,
       nextEditorNotes?: Record<string, EditorNote>,
-      nextActivity?: ActivityEntry[]
+      nextActivity?: ActivityEntry[],
+      nextShotExtras?: Record<string, ShotExtrasState>
     ) => {
       try {
         window.localStorage.setItem(
           LOCAL_STATE_KEY,
           JSON.stringify({
             shots: nextShots,
+            shotExtras: nextShotExtras ?? shotExtras,
             comments: nextComments,
             editorNotes: nextEditorNotes ?? editorNotesByShot,
             activity: nextActivity ?? activityLog,
@@ -362,7 +439,7 @@ export default function Zinc75StoryboardClient() {
         );
       } catch {}
     },
-    [activityLog, editorNotesByShot]
+    [activityLog, editorNotesByShot, shotExtras]
   );
 
   const requireReviewerName = useCallback(
@@ -422,13 +499,39 @@ export default function Zinc75StoryboardClient() {
     [editorNotesByShot]
   );
 
+  const getEffectiveOptions = useCallback(
+    (shot: StoryboardShot): EffectiveShotOption[] => {
+      const base: EffectiveShotOption[] = [...shot.options];
+      const addedIds = shotExtras[shot.id]?.addedCatalogIds || [];
+      if (addedIds.length === 0) return base;
+      const existingCatIds = new Set(base.map((o) => o.catalogId).filter(Boolean));
+      for (const cid of addedIds) {
+        if (existingCatIds.has(cid)) continue;
+        const found = CATALOG_SHOT_INDEX.get(cid);
+        if (!found) continue;
+        existingCatIds.add(cid);
+        base.push({
+          id: `custom-${cid}`,
+          label: `#${cid} · ${found.locTitle}`,
+          src: found.src,
+          catalogId: cid,
+          catalogShotKey: found.shotKey,
+          isCustomAdded: true,
+        });
+      }
+      return base;
+    },
+    [shotExtras]
+  );
+
   const getActiveOption = useCallback(
     (shot: StoryboardShot) => {
+      const allOpts = getEffectiveOptions(shot);
       const idx = shotStates[shot.id]?.selectedOptionIdx ?? 0;
-      const safeIdx = idx >= 0 && idx < shot.options.length ? idx : 0;
-      return { idx: safeIdx, option: shot.options[safeIdx] || shot.options[0] };
+      const safeIdx = idx >= 0 && idx < allOpts.length ? idx : 0;
+      return { idx: safeIdx, option: allOpts[safeIdx] || allOpts[0], allOptions: allOpts };
     },
-    [shotStates]
+    [getEffectiveOptions, shotStates]
   );
 
   const handleSelectOption = useCallback(
@@ -714,7 +817,15 @@ export default function Zinc75StoryboardClient() {
     URL.revokeObjectURL(url);
   }, [formatHistoryPlainText]);
 
-  const isOptionDoNotUse = useCallback(
+  const isOptionExcludedHere = useCallback(
+    (shotId: string, opt?: ShotVisualOption) => {
+      if (!opt) return false;
+      return (shotExtras[shotId]?.excludedOptionIds || []).includes(opt.id);
+    },
+    [shotExtras]
+  );
+
+  const isOptionCatalogVetoed = useCallback(
     (opt?: ShotVisualOption) => {
       if (!opt) return false;
       const key = opt.catalogShotKey || `concept:${opt.id}`;
@@ -723,10 +834,136 @@ export default function Zinc75StoryboardClient() {
     [catalogShotMeta]
   );
 
-  const handleToggleDoNotUse = useCallback(
-    (shotId: string, opt?: ShotVisualOption) => {
+  const findNextCleanOptionIndex = useCallback(
+    (
+      shot: StoryboardShot,
+      opts: EffectiveShotOption[],
+      nextExcludedIds: string[],
+      extraVetoedKey?: string
+    ): number | null => {
+      for (let i = 0; i < opts.length; i++) {
+        const o = opts[i];
+        if (nextExcludedIds.includes(o.id)) continue;
+        const key = o.catalogShotKey || `concept:${o.id}`;
+        if (key === extraVetoedKey || Boolean(catalogShotMeta[key]?.doNotUse)) continue;
+        return i;
+      }
+      return null;
+    },
+    [catalogShotMeta]
+  );
+
+  const handleToggleExcludeHere = useCallback(
+    (shot: StoryboardShot, opt?: EffectiveShotOption) => {
       if (!opt) return;
       requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        const curExtra = shotExtras[shot.id] || {
+          addedCatalogIds: [],
+          excludedOptionIds: [],
+          updatedBy: author,
+          updatedAt: now,
+        };
+        const alreadyExcluded = curExtra.excludedOptionIds.includes(opt.id);
+        const nextExcluded = alreadyExcluded
+          ? curExtra.excludedOptionIds.filter((id) => id !== opt.id)
+          : [...curExtra.excludedOptionIds, opt.id];
+
+        const allOpts = getEffectiveOptions(shot);
+        const nextIdx = !alreadyExcluded
+          ? findNextCleanOptionIndex(shot, allOpts, nextExcluded)
+          : null;
+
+        const nextExtrasMap = {
+          ...shotExtras,
+          [shot.id]: {
+            ...curExtra,
+            excludedOptionIds: nextExcluded,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotExtras(nextExtrasMap);
+
+        let nextShotStatesMap = shotStates;
+        if (nextIdx !== null) {
+          const curSt = shotStates[shot.id] || {
+            selectedOptionIdx: 0,
+            approvalStatus: 'pending' as ApprovalStatus,
+            updatedBy: author,
+            updatedAt: now,
+          };
+          nextShotStatesMap = {
+            ...shotStates,
+            [shot.id]: {
+              ...curSt,
+              selectedOptionIdx: nextIdx,
+              updatedBy: author,
+              updatedAt: now,
+            },
+          };
+          setShotStates(nextShotStatesMap);
+        }
+        persistLocalCache(nextShotStatesMap, commentsByShot, undefined, undefined, nextExtrasMap);
+
+        const summary = alreadyExcluded
+          ? `Restauró "${opt.label}" en ${shot.id}`
+          : `Marcó "No usar aquí" en ${shot.id} para "${opt.label}"${
+              nextIdx !== null ? ` (cambió automáticamente a ${allOpts[nextIdx]?.label})` : ''
+            }`;
+        showToast(
+          alreadyExcluded
+            ? `${opt.label} restaurada en ${shot.id}`
+            : nextIdx !== null
+              ? `Descartada en ${shot.id} · cambió a ${allOpts[nextIdx]?.label}`
+              : `${opt.label} descartada en ${shot.id} (sigue disponible en el catálogo)`
+        );
+
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: shot.id,
+                addedCatalogIds: curExtra.addedCatalogIds,
+                excludedOptionIds: nextExcluded,
+                ...(nextIdx !== null ? { selectedOptionIdx: nextIdx } : {}),
+                extraActionSummary: summary,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+        } catch {
+          setSyncState('local');
+        }
+      });
+    },
+    [
+      commentsByShot,
+      findNextCleanOptionIndex,
+      getEffectiveOptions,
+      persistLocalCache,
+      requireReviewerName,
+      shotExtras,
+      shotStates,
+      showToast,
+    ]
+  );
+
+  const handleToggleCatalogVeto = useCallback(
+    (shot: StoryboardShot, opt?: EffectiveShotOption) => {
+      if (!opt) return;
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
         const key = opt.catalogShotKey || `concept:${opt.id}`;
         const existing = catalogShotMeta[key] || {};
         const nextVal = !Boolean(existing.doNotUse);
@@ -740,10 +977,42 @@ export default function Zinc75StoryboardClient() {
         }
 
         setCatalogShotMeta((prev) => ({ ...prev, [key]: nextMeta }));
+
+        // Auto-switch to next clean option when removing from catalog
+        const allOpts = getEffectiveOptions(shot);
+        const curExcluded = shotExtras[shot.id]?.excludedOptionIds || [];
+        const nextIdx = nextVal
+          ? findNextCleanOptionIndex(shot, allOpts, curExcluded, key)
+          : null;
+
+        if (nextIdx !== null) {
+          setShotStates((prev) => {
+            const curSt = prev[shot.id] || {
+              selectedOptionIdx: 0,
+              approvalStatus: 'pending' as ApprovalStatus,
+              updatedBy: author,
+              updatedAt: now,
+            };
+            const nextMap = {
+              ...prev,
+              [shot.id]: {
+                ...curSt,
+                selectedOptionIdx: nextIdx,
+                updatedBy: author,
+                updatedAt: now,
+              },
+            };
+            persistLocalCache(nextMap, commentsByShot);
+            return nextMap;
+          });
+        }
+
         showToast(
           nextVal
-            ? `${opt.label} marcada como NO USAR (sincronizado con Catálogo)`
-            : `${opt.label} restaurada`
+            ? nextIdx !== null
+              ? `${opt.label} quitada del catálogo · cambió a ${allOpts[nextIdx]?.label}`
+              : `${opt.label} quitada del catálogo (visible para ti en Studio / Organizar)`
+            : `${opt.label} restaurada al catálogo`
         );
 
         try {
@@ -752,32 +1021,25 @@ export default function Zinc75StoryboardClient() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ shotKey: key, shotMeta: nextMeta }),
           });
-          // Also log to storyboard audit history
           const res = await fetch(
             `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
             {
-              method: 'POST',
+              method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                shotId,
-                authorName: author,
-                body: nextVal
-                  ? `[NO USAR] Marcó la imagen "${opt.label}" como no utilizable.`
-                  : `[RESTAURADA] Quitó la marca "No usar" en la imagen "${opt.label}".`,
+                shotId: shot.id,
+                ...(nextIdx !== null ? { selectedOptionIdx: nextIdx } : {}),
+                addedCatalogIds: shotExtras[shot.id]?.addedCatalogIds || [],
+                excludedOptionIds: curExcluded,
+                extraActionSummary: nextVal
+                  ? `Quitó del catálogo "${opt.label}" desde ${shot.id} (ocultada visualmente, recuperable en Studio)`
+                  : `Restauró al catálogo "${opt.label}" desde ${shot.id}`,
+                updatedBy: author,
               }),
             }
           );
           if (res.ok) {
-            const data = (await res.json()) as {
-              comment?: ShotComment;
-              logEntry?: ActivityEntry;
-            };
-            if (data.comment) {
-              setCommentsByShot((prev) => ({
-                ...prev,
-                [shotId]: [...(prev[shotId] || []), data.comment!],
-              }));
-            }
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
             if (data.logEntry) {
               setActivityLog((prev) => [data.logEntry!, ...prev]);
             }
@@ -785,8 +1047,174 @@ export default function Zinc75StoryboardClient() {
         } catch {}
       });
     },
-    [catalogShotMeta, requireReviewerName, showToast]
+    [
+      catalogShotMeta,
+      commentsByShot,
+      findNextCleanOptionIndex,
+      getEffectiveOptions,
+      persistLocalCache,
+      requireReviewerName,
+      shotExtras,
+      showToast,
+    ]
   );
+
+  const openCatalogPickerForShot = useCallback((shot: StoryboardShot) => {
+    setCatalogPickerShotId(shot.id);
+    setPickerSearch('');
+    setPickerSectionId(shot.catalogSectionId || 'ALL');
+  }, []);
+
+  const handlePickCatalogPhoto = useCallback(
+    (shot: StoryboardShot, catalogId: number) => {
+      const found = CATALOG_SHOT_INDEX.get(catalogId);
+      if (!found) return;
+
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        const curExtra = shotExtras[shot.id] || {
+          addedCatalogIds: [],
+          excludedOptionIds: [],
+          updatedBy: author,
+          updatedAt: now,
+        };
+
+        // Check if already present in base options or custom options
+        const existingOpts = getEffectiveOptions(shot);
+        const existingIdx = existingOpts.findIndex((o) => o.catalogId === catalogId);
+
+        let nextAdded = curExtra.addedCatalogIds;
+        let nextExcluded = curExtra.excludedOptionIds;
+        let targetIdx = existingIdx;
+
+        if (existingIdx >= 0) {
+          // Unhide if it was excluded here and select it
+          const existingId = existingOpts[existingIdx].id;
+          nextExcluded = nextExcluded.filter((id) => id !== existingId);
+        } else {
+          nextAdded = [...curExtra.addedCatalogIds, catalogId];
+          targetIdx = existingOpts.length;
+        }
+
+        const nextExtrasMap = {
+          ...shotExtras,
+          [shot.id]: {
+            addedCatalogIds: nextAdded,
+            excludedOptionIds: nextExcluded,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotExtras(nextExtrasMap);
+
+        const curSt = shotStates[shot.id] || {
+          selectedOptionIdx: 0,
+          approvalStatus: 'pending' as ApprovalStatus,
+          updatedBy: author,
+          updatedAt: now,
+        };
+        const nextShotStatesMap = {
+          ...shotStates,
+          [shot.id]: {
+            ...curSt,
+            selectedOptionIdx: targetIdx,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotStates(nextShotStatesMap);
+        persistLocalCache(nextShotStatesMap, commentsByShot, undefined, undefined, nextExtrasMap);
+
+        setCatalogPickerShotId(null);
+        showToast(`#${catalogId} agregada y seleccionada en ${shot.id}`);
+
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: shot.id,
+                addedCatalogIds: nextAdded,
+                excludedOptionIds: nextExcluded,
+                selectedOptionIdx: targetIdx,
+                extraActionSummary: `Agregó foto #${catalogId} (${found.locTitle}) del catálogo a ${shot.id}`,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+        } catch {
+          setSyncState('local');
+        }
+      });
+    },
+    [commentsByShot, getEffectiveOptions, persistLocalCache, requireReviewerName, shotExtras, shotStates, showToast]
+  );
+
+  // Lightweight scroll-aware Scene tracker for the animated sticky header
+  useEffect(() => {
+    if (viewMode !== 'storyboard') {
+      setVisibleSceneId(null);
+      return;
+    }
+
+    const onScroll = () => {
+      if (window.scrollY < 260) {
+        setVisibleSceneId(null);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    const els = Array.from(document.querySelectorAll<HTMLElement>('[data-scene-section]'));
+    if (els.length === 0) {
+      return () => window.removeEventListener('scroll', onScroll);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (window.scrollY < 260) {
+          setVisibleSceneId(null);
+          return;
+        }
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]) {
+          const id = visible[0].target.getAttribute('data-scene-section');
+          if (id) setVisibleSceneId(id);
+        }
+      },
+      {
+        rootMargin: '-15% 0px -55% 0px',
+        threshold: [0.05, 0.2, 0.5],
+      }
+    );
+
+    els.forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [viewMode, activeScene, activeSource, activePillar, onlyFeedbackShots]);
+
+  const scrollToScene = useCallback((sceneId: string) => {
+    setActiveScene('ALL');
+    setViewMode('storyboard');
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-scene-section="${sceneId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }, []);
 
   const filteredShots = useMemo(() => {
     const allowedScenesByPillar =
@@ -842,17 +1270,18 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
         setPdfMenuOpen(false);
+        setCatalogPickerShotId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId]);
 
   useEffect(() => {
     if (!pdfMenuOpen) return;
@@ -993,6 +1422,13 @@ export default function Zinc75StoryboardClient() {
     activeCommentShotId && activeCommentShotId !== '__GLOBAL__'
       ? STORYBOARD_SHOTS.find((s) => s.id === activeCommentShotId) || null
       : null;
+  const activePickerShot = catalogPickerShotId
+    ? STORYBOARD_SHOTS.find((s) => s.id === catalogPickerShotId) || null
+    : null;
+  const activeScrollScene = visibleSceneId
+    ? STORYBOARD_SCENES.find((sc) => sc.id === visibleSceneId) || null
+    : null;
+  const activeScrollTheme = activeScrollScene ? SCENE_THEMES[activeScrollScene.theme] : null;
 
   return (
     <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
@@ -1042,9 +1478,15 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* Top sticky navigation bar */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#08090E]/90 backdrop-blur-xl print:hidden">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      {/* Top sticky navigation bar — fluidly animates to match active Scene color on scroll */}
+      <header
+        className={`sticky top-0 z-40 border-b bg-gradient-to-r backdrop-blur-xl transition-all duration-700 ease-out print:hidden ${
+          activeScrollTheme
+            ? `${activeScrollTheme.stickyBg} ${activeScrollTheme.stickyBorder} shadow-lg shadow-black/40`
+            : 'from-[#08090E]/92 via-[#08090E]/90 to-[#08090E]/92 border-white/10'
+        }`}
+      >
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5 sm:gap-3.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -1059,10 +1501,57 @@ export default function Zinc75StoryboardClient() {
               alt="Zinc Nacional"
               className="h-4 w-auto sm:h-5"
             />
-            <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 md:inline-flex">
-              <Lock className="h-3 w-3 text-[#FFC557]" />
-              <span>Uso Privado</span>
-            </span>
+
+            {/* Fluidly morphing Scene Indicator Pill when scrolled down */}
+            <div
+              className={`flex items-center gap-1.5 overflow-hidden transition-all duration-500 ease-out ${
+                activeScrollScene
+                  ? 'max-w-[420px] opacity-100 translate-y-0'
+                  : 'max-w-0 opacity-0 -translate-y-1 pointer-events-none'
+              }`}
+            >
+              {activeScrollScene && activeScrollTheme && (
+                <>
+                  <span className="h-4 w-px shrink-0 bg-white/20" />
+                  <span
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] shadow-sm transition-colors duration-500 ${activeScrollTheme.badgeBg}`}
+                  >
+                    {activeScrollScene.number}
+                  </span>
+                  <span className="hidden truncate text-xs font-semibold text-white lg:inline">
+                    {activeScrollScene.chapterName}
+                  </span>
+                  <div className="hidden items-center gap-1 pl-1 xl:flex">
+                    {STORYBOARD_SCENES.map((sc, i) => {
+                      const isCur = sc.id === activeScrollScene.id;
+                      const scTh = SCENE_THEMES[sc.theme];
+                      return (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => scrollToScene(sc.id)}
+                          title={`${sc.number}: ${sc.chapterName} (${sc.shotsRange})`}
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-all duration-300 cursor-pointer ${
+                            isCur
+                              ? `${scTh.badgeBg} scale-105 shadow`
+                              : 'bg-white/[0.06] text-zinc-400 hover:bg-white/15 hover:text-white'
+                          }`}
+                        >
+                          E{i + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {!activeScrollScene && (
+              <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 md:inline-flex">
+                <Lock className="h-3 w-3 text-[#FFC557]" />
+                <span>Uso Privado</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1550,7 +2039,9 @@ export default function Zinc75StoryboardClient() {
                 return (
                   <section
                     key={scene.id}
-                    className={`rounded-3xl border ${th.wrapperBorder} bg-gradient-to-b ${th.headerBg} p-4 sm:p-6 space-y-5`}
+                    id={`scene-${scene.id}`}
+                    data-scene-section={scene.id}
+                    className={`scroll-mt-20 rounded-3xl border ${th.wrapperBorder} bg-gradient-to-b ${th.headerBg} p-4 sm:p-6 space-y-5`}
                   >
                     {/* Harmonious, Themed Scene Narrative Header */}
                     <div className="space-y-4">
@@ -1644,8 +2135,14 @@ export default function Zinc75StoryboardClient() {
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                       {sceneShots.map((shot) => {
                         const lbIndex = filteredShots.findIndex((x) => x.id === shot.id);
-                        const { idx: activeOptIdx, option: activeOpt } = getActiveOption(shot);
-                        const activeDoNotUse = isOptionDoNotUse(activeOpt);
+                        const {
+                          idx: activeOptIdx,
+                          option: activeOpt,
+                          allOptions,
+                        } = getActiveOption(shot);
+                        const activeExcludedHere = isOptionExcludedHere(shot.id, activeOpt);
+                        const activeCatalogVetoed = isOptionCatalogVetoed(activeOpt);
+                        const activeBlocked = activeExcludedHere || activeCatalogVetoed;
                         const st = shotStates[shot.id];
                         const status: ApprovalStatus = st?.approvalStatus || 'pending';
                         const shotComments = commentsByShot[shot.id] || [];
@@ -1661,7 +2158,7 @@ export default function Zinc75StoryboardClient() {
                                   : `border-white/10 ${th.cardHover}`
                             }`}
                           >
-                            {/* Clean 16:9 Frame + Synced "No usar" Button */}
+                            {/* Clean 16:9 Frame + Clear Two-Tier Discard Controls */}
                             <div className="relative aspect-video w-full overflow-hidden bg-black">
                               <button
                                 type="button"
@@ -1674,17 +2171,26 @@ export default function Zinc75StoryboardClient() {
                                   src={activeOpt?.src || ''}
                                   alt={`${shot.id} — ${shot.title}`}
                                   className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
-                                    activeDoNotUse ? 'grayscale opacity-35' : ''
+                                    activeBlocked ? 'grayscale opacity-30' : ''
                                   }`}
                                 />
                               </button>
 
-                              {/* Translucent "NO USAR" veil if client vetoed this image */}
-                              {activeDoNotUse && (
-                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-                                  <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-black/80 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
+                              {/* Translucent veil when excluded here or removed from catalog */}
+                              {activeBlocked && (
+                                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 px-4 text-center">
+                                  <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/55 bg-black/85 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
                                     <Ban className="h-3.5 w-3.5 text-rose-400" />
-                                    <span>No usar</span>
+                                    <span>
+                                      {activeCatalogVetoed
+                                        ? 'Quitada del catálogo'
+                                        : 'No usar en esta toma'}
+                                    </span>
+                                  </span>
+                                  <span className="rounded bg-black/70 px-2 py-0.5 text-[10px] text-zinc-300">
+                                    {activeCatalogVetoed
+                                      ? 'Oculta del catálogo cliente · Recuperable en Studio'
+                                      : 'Sigue disponible en el catálogo y otras escenas'}
                                   </span>
                                 </div>
                               )}
@@ -1702,65 +2208,110 @@ export default function Zinc75StoryboardClient() {
                                 )}
                               </div>
 
-                              {/* Discrete Bottom-Right "No usar" Button (synced with Catalog!) */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleDoNotUse(shot.id, activeOpt);
-                                }}
-                                title={
-                                  activeDoNotUse
-                                    ? 'Quitar marca "No usar"'
-                                    : 'Marcar esta imagen como "No usar" (se sincroniza también en el Catálogo)'
-                                }
-                                className={`absolute right-2.5 bottom-2.5 z-10 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold backdrop-blur-md transition cursor-pointer ${
-                                  activeDoNotUse
-                                    ? 'border-rose-400/60 bg-rose-500/85 text-white hover:bg-rose-500'
-                                    : 'border-white/15 bg-black/65 text-zinc-200 opacity-0 group-hover:opacity-100 hover:border-rose-400/60 hover:bg-rose-500/85 hover:text-white'
-                                }`}
-                              >
-                                <Ban className="h-3 w-3" />
-                                <span>{activeDoNotUse ? 'Restaurar' : 'No usar'}</span>
-                              </button>
+                              {/* Bottom-Right Two-Tier Discard Controls: "No usar aquí" vs "Quitar del catálogo" */}
+                              <div className="absolute right-2 bottom-2 z-10 flex flex-wrap items-center justify-end gap-1.5">
+                                {activeBlocked ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (activeCatalogVetoed) {
+                                        handleToggleCatalogVeto(shot, activeOpt);
+                                      } else {
+                                        handleToggleExcludeHere(shot, activeOpt);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md transition hover:bg-emerald-500 cursor-pointer"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span>Restaurar</span>
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleExcludeHere(shot, activeOpt);
+                                      }}
+                                      title="Descartar esta foto solo en esta toma (seguirá disponible en el catálogo y otras escenas)"
+                                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-amber-400/60 hover:bg-amber-500/85 hover:text-[#111428] cursor-pointer"
+                                    >
+                                      <X className="h-3 w-3" />
+                                      <span>No usar aquí</span>
+                                    </button>
+                                    {activeOpt?.catalogShotKey && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleToggleCatalogVeto(shot, activeOpt);
+                                        }}
+                                        title="Quitar esta foto del catálogo visible (se oculta para el cliente, siempre recuperable desde Studio)"
+                                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-rose-400/65 hover:bg-rose-600/90 hover:text-white cursor-pointer"
+                                      >
+                                        <Ban className="h-3 w-3" />
+                                        <span>Quitar del catálogo</span>
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Persistent Visual Options Selector Strip */}
-                            {shot.options.length > 1 && (
-                              <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2">
-                                <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                  Opciones:
-                                </span>
-                                {shot.options.map((opt, idx) => {
-                                  const isSelected = idx === activeOptIdx;
-                                  const optVetoed = isOptionDoNotUse(opt);
-                                  const shortPill = opt.isConcept
-                                    ? 'Concepto'
-                                    : opt.catalogId
-                                      ? `#${opt.catalogId}`
-                                      : `Opción ${idx + 1}`;
-                                  return (
-                                    <button
-                                      key={opt.id}
-                                      type="button"
-                                      onClick={() => handleSelectOption(shot.id, idx, opt.label)}
-                                      title={optVetoed ? `${opt.label} (Marcada NO USAR)` : opt.label}
-                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                                        optVetoed
-                                          ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
+                            {/* Persistent Visual Options Selector Strip + "+" Catalog Picker Button */}
+                            <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2">
+                              <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                                Opciones:
+                              </span>
+                              {allOptions.map((opt, idx) => {
+                                const isSelected = idx === activeOptIdx;
+                                const optExcluded = isOptionExcludedHere(shot.id, opt);
+                                const optVetoed = isOptionCatalogVetoed(opt);
+                                const optOff = optExcluded || optVetoed;
+                                const shortPill = opt.isConcept
+                                  ? 'Concepto'
+                                  : opt.catalogId
+                                    ? `#${opt.catalogId}`
+                                    : `Opción ${idx + 1}`;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => handleSelectOption(shot.id, idx, opt.label)}
+                                    title={
+                                      optVetoed
+                                        ? `${opt.label} (Quitada del catálogo)`
+                                        : optExcluded
+                                          ? `${opt.label} (No usar en esta toma)`
+                                          : opt.label
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                                      optVetoed
+                                        ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
+                                        : optExcluded
+                                          ? 'border border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-75'
                                           : isSelected
                                             ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
                                             : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white'
-                                      }`}
-                                    >
-                                      {isSelected && !optVetoed && <Check className="h-3 w-3" />}
-                                      {optVetoed && <Ban className="h-2.5 w-2.5" />}
-                                      <span>{shortPill}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                    }`}
+                                  >
+                                    {isSelected && !optOff && <Check className="h-3 w-3" />}
+                                    {optVetoed && <Ban className="h-2.5 w-2.5" />}
+                                    {!optVetoed && optExcluded && <X className="h-2.5 w-2.5" />}
+                                    <span>{shortPill}</span>
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => openCatalogPickerForShot(shot)}
+                                title="Abrir catálogo en ventana para elegir y agregar otra toma aquí"
+                                className="inline-flex items-center gap-0.5 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[11px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
 
                             {/* Card Body */}
                             <div className="flex flex-1 flex-col p-4">
@@ -1874,7 +2425,7 @@ export default function Zinc75StoryboardClient() {
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                   <span>
-                                    {status === 'changes' ? 'Con ajuste' : 'Editar / Ajustar'}
+                                    {status === 'changes' ? 'Con ajuste' : 'Editar'}
                                   </span>
                                   {shotComments.length > 0 && (
                                     <span className="ml-0.5 rounded-full bg-black/35 px-1.5 py-0.2 text-[10px]">
@@ -2458,32 +3009,42 @@ export default function Zinc75StoryboardClient() {
             </div>
 
             <div className="space-y-2.5 border-t border-white/10 p-4 sm:p-5">
-              {/* Option switcher inside Lightbox too! */}
-              {currentLb.shot.options.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Opción de imagen:
-                  </span>
-                  {currentLb.shot.options.map((opt, idx) => {
-                    const isSelected = getActiveOption(currentLb.shot).idx === idx;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleSelectOption(currentLb.shot.id, idx, opt.label)}
-                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                          isSelected
-                            ? 'bg-[#FFC557] text-[#0B0D14] font-semibold'
-                            : 'border border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/35'
-                        }`}
-                      >
-                        <ImageIcon className="h-3 w-3" />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {/* Option switcher inside Lightbox too (+ Catalog picker!) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Opción de imagen:
+                </span>
+                {getEffectiveOptions(currentLb.shot).map((opt, idx) => {
+                  const isSelected = getActiveOption(currentLb.shot).idx === idx;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectOption(currentLb.shot.id, idx, opt.label)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#FFC557] text-[#0B0D14] font-semibold'
+                          : 'border border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/35'
+                      }`}
+                    >
+                      <ImageIcon className="h-3 w-3" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = currentLb.shot;
+                    setLightboxIdx(null);
+                    openCatalogPickerForShot(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2.5 py-1 text-[11px] font-semibold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Elegir del catálogo</span>
+                </button>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2630,14 +3191,24 @@ export default function Zinc75StoryboardClient() {
             {drawerTab === 'comments' || !activeDrawerShot ? (
               <div className="flex flex-1 flex-col overflow-hidden">
                 <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
-                  {/* Visual Image Option Picker right inside Adjustments modal */}
-                  {activeDrawerShot && activeDrawerShot.options.length > 1 && (
+                  {/* Visual Image Option Picker right inside Adjustments modal + "+" Catalog button */}
+                  {activeDrawerShot && (
                     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-                      <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                        Cambiar imagen de referencia para {activeDrawerShot.id}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
+                          Imagen de referencia para {activeDrawerShot.id}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openCatalogPickerForShot(activeDrawerShot)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#FFC557]/45 bg-[#FFC557]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Agregar del catálogo</span>
+                        </button>
                       </div>
                       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                        {activeDrawerShot.options.map((opt, idx) => {
+                        {getEffectiveOptions(activeDrawerShot).map((opt, idx) => {
                           const isSelected = getActiveOption(activeDrawerShot).idx === idx;
                           return (
                             <button
@@ -2646,7 +3217,7 @@ export default function Zinc75StoryboardClient() {
                               onClick={() =>
                                 handleSelectOption(activeDrawerShot.id, idx, opt.label)
                               }
-                              className={`overflow-hidden rounded-xl border text-left transition ${
+                              className={`overflow-hidden rounded-xl border text-left transition cursor-pointer ${
                                 isSelected
                                   ? 'border-[#FFC557] ring-2 ring-[#FFC557]/40'
                                   : 'border-white/12 opacity-80 hover:border-white/35 hover:opacity-100'
@@ -2926,6 +3497,207 @@ export default function Zinc75StoryboardClient() {
                   <span>Descargar (.txt)</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LARGE CATALOG PICKER POP-UP ("+" button inside every Toma) */}
+      {activePickerShot && (
+        <div
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-[#05050A]/82 p-3 backdrop-blur-md sm:p-5 print:hidden"
+          onClick={() => setCatalogPickerShotId(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0D1018] shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#111522] px-5 py-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
+                    {activePickerShot.id}
+                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    Elegir foto del Catálogo de Zinc Nacional
+                  </span>
+                </div>
+                <h3 className="mt-1 text-base font-bold text-white sm:text-lg">
+                  {activePickerShot.title}{' '}
+                  <span className="text-xs font-normal text-zinc-400">
+                    — clic en cualquier foto para agregarla y dejarla activa
+                  </span>
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCatalogPickerShotId(null)}
+                className="rounded-lg border border-white/12 p-2 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Search & Section Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 bg-[#0A0D14] px-5 py-3">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="text"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Buscar por #ID, nombre de clip, locación o etiqueta..."
+                  className="w-full rounded-xl border border-white/15 bg-white/[0.04] py-2 pr-3 pl-9 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <FolderOpen className="h-4 w-4 shrink-0 text-[#FFC557]" />
+                <select
+                  value={pickerSectionId}
+                  onChange={(e) => setPickerSectionId(e.target.value)}
+                  className="max-w-[280px] rounded-xl border border-white/15 bg-[#121624] px-3 py-2 text-xs text-white focus:border-[#FFC557] focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">Todas las locaciones (19 secciones · 203 fotos)</option>
+                  {ZINC_CATALOG_LOCATIONS.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {String(loc.index).padStart(2, '0')} · {loc.defaultTitle} ({loc.shots.length})
+                    </option>
+                  ))}
+                </select>
+                {pickerSectionId !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerSectionId('ALL')}
+                    className="rounded-lg border border-white/12 px-2.5 py-2 text-xs text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    Ver todas
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Visual Grid */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {(() => {
+                const q = pickerSearch.trim().toLowerCase();
+                const alreadyInShotIds = new Set(
+                  getEffectiveOptions(activePickerShot)
+                    .map((o) => o.catalogId)
+                    .filter(Boolean)
+                );
+
+                const matchedSections = ZINC_CATALOG_LOCATIONS.filter(
+                  (loc) => pickerSectionId === 'ALL' || loc.id === pickerSectionId
+                )
+                  .map((loc) => {
+                    const shots = loc.shots.filter((s) => {
+                      const sk = `${loc.id}:${s.id}`;
+                      if (catalogShotMeta[sk]?.doNotUse) return false;
+                      if (!q) return true;
+                      return [
+                        `#${s.id}`,
+                        String(s.id),
+                        s.clipName,
+                        loc.defaultTitle,
+                        s.environment,
+                        s.defaultShotType,
+                        ...(s.tags || []),
+                      ]
+                        .join(' ')
+                        .toLowerCase()
+                        .includes(q);
+                    });
+                    return { loc, shots };
+                  })
+                  .filter((x) => x.shots.length > 0);
+
+                if (matchedSections.length === 0) {
+                  return (
+                    <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center text-sm text-zinc-400">
+                      No encontramos tomas con ese filtro. Prueba cambiar a{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPickerSearch('');
+                          setPickerSectionId('ALL');
+                        }}
+                        className="font-semibold text-[#FFC557] underline cursor-pointer"
+                      >
+                        Todas las locaciones
+                      </button>
+                      .
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-6">
+                    {matchedSections.map(({ loc, shots }) => (
+                      <div key={loc.id}>
+                        <div className="mb-2.5 flex items-center justify-between border-b border-white/10 pb-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-[#FF6F57]">
+                              {String(loc.index).padStart(2, '0')}
+                            </span>
+                            <h4 className="text-sm font-bold text-white">{loc.defaultTitle}</h4>
+                          </div>
+                          <span className="font-mono text-[11px] text-zinc-500">
+                            {shots.length} fotos
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                          {shots.map((s) => {
+                            const inShot = alreadyInShotIds.has(s.id);
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => handlePickCatalogPhoto(activePickerShot, s.id)}
+                                className={`group relative overflow-hidden rounded-xl border text-left transition cursor-pointer ${
+                                  inShot
+                                    ? 'border-[#FFC557] ring-2 ring-[#FFC557]/35'
+                                    : 'border-white/10 hover:border-[#FFC557]/75'
+                                }`}
+                              >
+                                <div className="relative aspect-video w-full overflow-hidden bg-black">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={s.src}
+                                    alt={`#${s.id} ${s.clipName}`}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                                  />
+                                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+                                  <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                                    #{s.id}
+                                  </span>
+                                  {inShot ? (
+                                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[10px] font-bold text-[#111428]">
+                                      <Check className="h-3 w-3" /> En esta toma
+                                    </span>
+                                  ) : (
+                                    <span className="absolute top-1.5 right-1.5 rounded bg-[#FF6F57] px-1.5 py-0.5 text-[10px] font-bold text-white opacity-0 transition group-hover:opacity-100">
+                                      + Seleccionar
+                                    </span>
+                                  )}
+                                  <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between gap-1 text-[10px] text-zinc-200">
+                                    <span className="truncate font-medium">{s.clipName}</span>
+                                    <span className="shrink-0 rounded bg-white/15 px-1 py-0.2 text-[9px] uppercase">
+                                      {s.defaultShotType}
+                                    </span>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
