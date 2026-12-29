@@ -119,6 +119,8 @@ export default function Zinc75StoryboardClient() {
   const [activeSource, setActiveSource] = useState<string>('ALL');
   const [activeScene, setActiveScene] = useState<string>('ALL');
   const [activePillar, setActivePillar] = useState<MessagePillar | 'ALL'>('ALL');
+  const [pillarsOpen, setPillarsOpen] = useState<boolean>(false);
+  const [onlyFeedbackShots, setOnlyFeedbackShots] = useState<boolean>(false);
   const [showPillarsOnCards, setShowPillarsOnCards] = useState<boolean>(true);
   const [prepGuideOpen, setPrepGuideOpen] = useState<boolean>(false);
   const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
@@ -420,9 +422,21 @@ export default function Zinc75StoryboardClient() {
       if (activeSource !== 'ALL' && s.productionSource !== activeSource) return false;
       if (activeScene !== 'ALL' && s.sceneId !== activeScene) return false;
       if (activePillar !== 'ALL' && !s.messagePillars.includes(activePillar)) return false;
+      if (onlyFeedbackShots) {
+        const hasChanges = shotStates[s.id]?.approvalStatus === 'changes';
+        const hasComments = (commentsByShot[s.id] || []).length > 0;
+        if (!hasChanges && !hasComments) return false;
+      }
       return true;
     });
-  }, [activeSource, activeScene, activePillar]);
+  }, [activeSource, activeScene, activePillar, onlyFeedbackShots, shotStates, commentsByShot]);
+
+  const feedbackShotCount = useMemo(() => {
+    return STORYBOARD_SHOTS.filter(
+      (s) =>
+        shotStates[s.id]?.approvalStatus === 'changes' || (commentsByShot[s.id] || []).length > 0
+    ).length;
+  }, [shotStates, commentsByShot]);
 
   const lightboxItems = useMemo(() => {
     return filteredShots.map((shot) => {
@@ -684,17 +698,6 @@ export default function Zinc75StoryboardClient() {
               <span className="hidden sm:inline">Catálogo de Locaciones</span>
               <span className="sm:hidden">Catálogo</span>
             </Link>
-
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
-              title="Descargar escaleta en tabla compatible con Excel, Google Sheets y Google Docs"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">Tabla (Excel / Sheets)</span>
-              <span className="sm:hidden">Tabla</span>
-            </button>
 
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
@@ -969,49 +972,107 @@ export default function Zinc75StoryboardClient() {
             </div>
           )}
 
-          {/* Message Pillar Filter (Prueba de pilares clave de marca) */}
+          {/* Collapsible Message Pillars + Quick Feedback Filter Row */}
           {viewMode !== 'rodaje' && (
-            <div className="mt-3.5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 print:hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  <Tag className="h-3.5 w-3.5 text-[#FFC557]" />
-                  <span>Qué proyecta cada toma (Pilares del brief):</span>
-                </div>
+            <div className="mt-3 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowPillarsOnCards((v) => !v)}
-                  className="text-[11px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
-                >
-                  {showPillarsOnCards ? 'Ocultar etiquetas en tarjetas' : 'Mostrar etiquetas en tarjetas'}
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActivePillar('ALL')}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                    activePillar === 'ALL'
-                      ? 'border-white/40 bg-white/15 text-white'
-                      : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                  onClick={() => setPillarsOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    pillarsOpen || activePillar !== 'ALL'
+                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
                   }`}
                 >
-                  Todos ({pillarCounts.ALL})
+                  <Tag className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>
+                    {activePillar !== 'ALL'
+                      ? `Pilar: ${activePillar}`
+                      : 'Filtrar por mensaje clave'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition ${pillarsOpen ? 'rotate-180' : ''}`}
+                  />
                 </button>
-                {MESSAGE_PILLARS.map((pillar) => (
+
+                <button
+                  type="button"
+                  onClick={() => setOnlyFeedbackShots((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    onlyFeedbackShots
+                      ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
+                  }`}
+                  title="Ideal para juntas de revisión: muestra solo las tomas con comentarios o ajustes solicitados"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+                  <span>
+                    Con comentarios / ajustes ({feedbackShotCount})
+                  </span>
+                </button>
+
+                {(activePillar !== 'ALL' || onlyFeedbackShots || activeSource !== 'ALL' || activeScene !== 'ALL') && (
                   <button
-                    key={pillar}
                     type="button"
-                    onClick={() => setActivePillar(activePillar === pillar ? 'ALL' : pillar)}
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                      activePillar === pillar
-                        ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                        : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                    }`}
+                    onClick={() => {
+                      setActivePillar('ALL');
+                      setOnlyFeedbackShots(false);
+                      setActiveSource('ALL');
+                      setActiveScene('ALL');
+                    }}
+                    className="text-xs text-zinc-400 underline-offset-2 hover:text-white hover:underline"
                   >
-                    {pillar} ({pillarCounts[pillar] || 0})
+                    Limpiar filtros
                   </button>
-                ))}
+                )}
               </div>
+
+              {pillarsOpen && (
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Qué proyecta cada toma (Pilares del brief):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPillarsOnCards((v) => !v)}
+                      className="text-[11px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                    >
+                      {showPillarsOnCards
+                        ? 'Ocultar etiquetas en tarjetas'
+                        : 'Mostrar etiquetas en tarjetas'}
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setActivePillar('ALL')}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        activePillar === 'ALL'
+                          ? 'border-white/40 bg-white/15 text-white'
+                          : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                      }`}
+                    >
+                      Todos ({pillarCounts.ALL})
+                    </button>
+                    {MESSAGE_PILLARS.map((pillar) => (
+                      <button
+                        key={pillar}
+                        type="button"
+                        onClick={() => setActivePillar(activePillar === pillar ? 'ALL' : pillar)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                          activePillar === pillar
+                            ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                            : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                        }`}
+                      >
+                        {pillar} ({pillarCounts[pillar] || 0})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1022,6 +1083,28 @@ export default function Zinc75StoryboardClient() {
         {/* VIEW 1: STORYBOARD VISUAL */}
         {viewMode === 'storyboard' && (
           <div className="space-y-12 print:space-y-8">
+            {filteredShots.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-10 text-center">
+                <p className="text-sm font-medium text-zinc-200">
+                  Ninguna toma coincide con el filtro activo.
+                </p>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Cuando el cliente deje comentarios o marque alguna toma con ajuste, aparecerá aquí al instante.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePillar('ALL');
+                    setOnlyFeedbackShots(false);
+                    setActiveSource('ALL');
+                    setActiveScene('ALL');
+                  }}
+                  className="mt-4 rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
+                >
+                  Mostrar las 24 tomas
+                </button>
+              </div>
+            )}
             {STORYBOARD_SCENES.filter((sc) => activeScene === 'ALL' || sc.id === activeScene).map(
               (scene) => {
                 const sceneShots = filteredShots.filter((s) => s.sceneId === scene.id);

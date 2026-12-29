@@ -82,12 +82,18 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [clients, setClients] = useState<Client[]>([]);
-  const [activeSection, setActiveSection] = useState<'projects' | 'catalogs'>('projects');
+  const [activeSection, setActiveSection] = useState<'projects' | 'catalogs' | 'storyboards'>('projects');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(false);
+  const [zincSbStats, setZincSbStats] = useState<{
+    approved: number;
+    changes: number;
+    comments: number;
+    globalStatus: string;
+  } | null>(null);
 
   const [storageStatus, setStorageStatus] = useState<{
     db_driver?: string;
@@ -191,6 +197,35 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
     fetch('/api/status')
       .then((r) => r.json())
       .then(setStorageStatus)
+      .catch(() => {});
+    fetch('/api/storyboards/zinc-nacional-75/state', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then(
+        (data: {
+          shots?: Record<string, { approvalStatus?: string }>;
+          comments?: Record<string, unknown[]>;
+        }) => {
+          const shotsMap = data.shots || {};
+          const commentsMap = data.comments || {};
+          let approved = 0;
+          let changes = 0;
+          let comments = 0;
+          Object.entries(shotsMap).forEach(([k, v]) => {
+            if (k === '__GLOBAL__') return;
+            if (v?.approvalStatus === 'approved') approved++;
+            if (v?.approvalStatus === 'changes') changes++;
+          });
+          Object.values(commentsMap).forEach((arr) => {
+            if (Array.isArray(arr)) comments += arr.length;
+          });
+          setZincSbStats({
+            approved,
+            changes,
+            comments,
+            globalStatus: shotsMap['__GLOBAL__']?.approvalStatus || 'pending',
+          });
+        }
+      )
       .catch(() => {});
   }, [authenticated, selectedClientId, loadClients, loadProjects]);
 
@@ -459,7 +494,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           <div className="mb-7 space-y-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-6 w-auto" />
-            <p className="text-sm text-[#FFC557] font-medium">Review Studio · Panel Privado</p>
+            <p className="text-sm text-[#FFC557] font-semibold">MANGOAMARGO Studio · Acceso Privado</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -512,7 +547,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
           <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
-            Review · Admin Privado
+            MANGOAMARGO Studio · Privado
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -571,6 +606,27 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
             </span>
             <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 font-semibold">
               {CLIENT_CATALOGS.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveSection('storyboards');
+              setSelectedClientId(null);
+              setSelectedProject(null);
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+              activeSection === 'storyboards'
+                ? 'bg-[#FF6F57]/20 text-[#FFC557] font-semibold border border-[#FF6F57]/40'
+                : 'text-zinc-300 hover:bg-white/5'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Film className="w-4 h-4 text-sky-400" /> Storyboards y escaletas
+            </span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 font-semibold">
+              1
             </span>
           </button>
         </div>
@@ -835,6 +891,88 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </div>
             </div>
           </div>
+        ) : activeSection === 'storyboards' ? (
+          /* PRIVATE STORYBOARDS & ESCALETAS HUB */
+          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+              <div>
+                <div className="inline-flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#FFC557] mb-1">
+                  <Lock className="w-3.5 h-3.5 text-[#FF6F57]" /> Vista privada de agencia
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-white">
+                  Storyboards y Escaletas por Cliente
+                </h1>
+                <p className="text-sm text-zinc-400 mt-1">
+                  Acceso directo a tratamientos visuales, escaletas, planes de rodaje y estado de aprobación del cliente en vivo.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 transition flex flex-col">
+                <div className="relative aspect-video w-full bg-[#0A0A0D] overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/storyboard/zinc-nacional-75/sb_06_packshot_75anos.jpg"
+                    alt="75 Años Zinc Nacional — Storyboard"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#1B1F3B] via-black/25 to-transparent" />
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white bg-black/70 backdrop-blur-md border border-white/15">
+                    <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
+                    Zinc Nacional
+                  </span>
+                  <span className="absolute top-3 right-3 rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-mono text-[#FFC557]">
+                    6 Escenas · 24 Tomas · 2:00 min
+                  </span>
+                </div>
+
+                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">
+                      75 Años Zinc Nacional — Escaleta y Storyboard Visual
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+                      Propuesta B v1.2 Aprobada · 65% VO / 35% Equipo · Plan 4+1 días · Guía de rodaje y 4 PDFs horizontales independientes.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                      <span className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-1 text-emerald-200 font-medium">
+                        ✓ {zincSbStats?.approved ?? 0} / 24 tomas aprobadas
+                      </span>
+                      {(zincSbStats?.changes ?? 0) > 0 && (
+                        <span className="rounded-lg bg-[#FFC557]/15 border border-[#FFC557]/35 px-2.5 py-1 text-[#FFE09A] font-medium">
+                          ✎ {zincSbStats?.changes} con ajuste
+                        </span>
+                      )}
+                      <span className="rounded-lg bg-sky-500/15 border border-sky-400/30 px-2.5 py-1 text-sky-200 font-medium">
+                        💬 {zincSbStats?.comments ?? 0} comentarios
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                    <a
+                      href="/storyboard/zinc-nacional-75"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-4 py-2.5 text-xs transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Abrir storyboard
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyLink('/storyboard/zinc-nacional-75', 'Enlace del Storyboard 75 Años')
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-4 py-2.5 text-xs transition cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace cliente
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : !selectedProject ? (
           /* PROJECTS OVERVIEW */
           <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
@@ -863,6 +1001,115 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                 <FolderPlus className="w-4 h-4" /> Nuevo Proyecto
               </button>
             </div>
+
+            {/* Integrated Storyboard & Catalog Project Card inside Zinc Nacional (and Todos los proyectos) */}
+            {(!activeClient || activeClient.name.toLowerCase().includes('zinc')) && (
+              <div className="mb-6">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5 flex items-center gap-2">
+                  <Film className="w-3.5 h-3.5 text-[#FFC557]" />
+                  <span>Preproducción activa · Storyboards y Catálogos</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-2xl bg-gradient-to-br from-[#1B1F3B] to-[#131628] border border-[#FFC557]/25 hover:border-[#FFC557]/55 p-5 transition flex flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
+                          <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
+                          Zinc Nacional
+                        </span>
+                        <span className="rounded-full bg-[#FFC557]/15 border border-[#FFC557]/35 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFE09A]">
+                          Storyboard + Escaleta
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-white">
+                        75 Años Zinc Nacional — Escaleta y Storyboard Visual
+                      </h3>
+                      <p className="text-xs text-zinc-400 mt-1">
+                        Propuesta B v1.2 Aprobada · 6 Escenas · 24 Tomas · Plan 4+1 días · Guía de rodaje
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                        <span className="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-emerald-200 font-medium">
+                          ✓ {zincSbStats?.approved ?? 0}/24 aprobadas
+                        </span>
+                        {(zincSbStats?.changes ?? 0) > 0 && (
+                          <span className="rounded-md bg-[#FFC557]/15 border border-[#FFC557]/35 px-2 py-0.5 text-[#FFE09A] font-medium">
+                            ✎ {zincSbStats?.changes} con ajuste
+                          </span>
+                        )}
+                        <span className="rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 text-sky-200 font-medium">
+                          💬 {zincSbStats?.comments ?? 0} comentarios
+                        </span>
+                        {zincSbStats?.globalStatus === 'approved' && (
+                          <span className="rounded-md bg-emerald-500 text-[#08130D] px-2 py-0.5 font-bold">
+                            Aprobación General ✓
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                      <a
+                        href="/storyboard/zinc-nacional-75"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-3.5 py-2 text-xs transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Abrir Storyboard
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyLink('/storyboard/zinc-nacional-75', 'Enlace del Storyboard 75 Años')
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2 text-xs transition cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace
+                      </button>
+                    </div>
+                  </div>
+
+                  {activeClient && (
+                    <div className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/25 p-5 transition flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2.5">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
+                            <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
+                            Zinc Nacional
+                          </span>
+                          <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                            Scouting Digital
+                          </span>
+                        </div>
+                        <h3 className="text-base font-bold text-white">
+                          Catálogo de Locaciones — Zinc Nacional
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-1">
+                          19 locaciones · 203 stills y fotografías HD con filtro de escaleta y modo organizar.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                        <a
+                          href="/catalogo/zinc-nacional"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold px-3.5 py-2 text-xs transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-[#FFC557]" /> Abrir Catálogo
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyLink('/catalogo/zinc-nacional', 'Enlace del Catálogo Zinc Nacional')
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2 text-xs transition cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {loading ? (
               <div className="text-sm text-zinc-500 py-12 text-center">Cargando proyectos...</div>
