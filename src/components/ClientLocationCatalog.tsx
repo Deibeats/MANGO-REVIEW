@@ -883,7 +883,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                   Índice rápido
                 </div>
                 <div className="mt-0.5 text-sm font-bold text-white">
-                  {config.locations.length} Secciones · {totalShotsVisible} Tomas HD
+                  {config.locations.length} Secciones · {totalShotsVisible} Stills y fotos
                 </div>
               </div>
               <button
@@ -981,7 +981,9 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 <div className="text-3xl font-bold tracking-tight text-[#FFC557]">
                   {flatShots.length}
                 </div>
-                <div className="text-[11px] uppercase tracking-wider text-zinc-400">Tomas HD</div>
+                <div className="text-[11px] uppercase tracking-wider text-zinc-400">
+                  Stills y fotografías
+                </div>
               </div>
               <div>
                 <div className="text-3xl font-bold tracking-tight text-[#FF6F57]">
@@ -1331,7 +1333,8 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                     </div>
                     <div className="shrink-0 font-mono text-xs text-zinc-400">
                       {tierEntries.length}{' '}
-                      {tierEntries.length === 1 ? 'sección' : 'secciones'} · {tierShotsCount} tomas
+                      {tierEntries.length === 1 ? 'sección' : 'secciones'} · {tierShotsCount}{' '}
+                      {tierShotsCount === 1 ? 'still/foto' : 'stills y fotos'}
                     </div>
                   </div>
 
@@ -1440,7 +1443,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                               <span>Notas de rodaje</span>
                             </button>
                             <span className="font-mono text-xs text-zinc-500">
-                              {shots.length} {shots.length === 1 ? 'toma' : 'tomas'}
+                              {shots.length} {shots.length === 1 ? 'archivo' : 'archivos'}
                             </span>
                           </div>
                         </div>

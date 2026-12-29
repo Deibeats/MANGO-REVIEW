@@ -41,7 +41,7 @@ export const CLIENT_CATALOGS: ClientCatalogSummary[] = [
     coverImage: zincHeroShot,
     locationCount: ZINC_CATALOG_LOCATIONS.length,
     shotCount: zincShotCount,
-    tiersLabel: `${ZINC_CATALOG_TIERS.length} niveles jerárquicos`,
+    tiersLabel: `${ZINC_CATALOG_TIERS.length} categorías`,
     updatedLabel: 'HD 1280px · 16:9 + 9:16',
   },
   {

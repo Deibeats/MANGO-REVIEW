@@ -31,10 +31,10 @@ export default function ZincLocationCatalog() {
       heroTitlePrefix: 'Catálogo de Locaciones',
       heroTitleAccent: 'Zinc Nacional',
       heroDescription:
-        'Separado por nivel jerárquico: Planta Zinc Nacional (incluyendo Vivero y Campos), Empresa Hermana (Cartoncillo + Clarificador) y Locaciones Externas. Combina filtros de 16:9 / 9:16, Interior/Exterior, plano, luz y elementos para armar tu escaleta.',
+        'Organizado en 3 categorías: Planta Zinc Nacional (incluyendo Vivero y Campos), Empresa Hermana (Cartoncillo + Clarificador) y Locaciones Externas. Combina filtros de 16:9 / 9:16, Interior/Exterior, plano, luz y elementos para armar tu escaleta.',
       heroBgSrc,
       csvFilename: 'CATALOGO_LOCACIONES_ZINC_NACIONAL.csv',
-      tiersLabelPlural: 'Niveles',
+      tiersLabelPlural: 'Categorías',
       tiers: ZINC_CATALOG_TIERS.map((t) => ({
         ...t,
         shortLabel: ZINC_TIER_META[t.id]?.shortLabel || t.label,
