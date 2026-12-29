@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  ArrowRight,
   Ban,
   CalendarDays,
   Check,
@@ -19,14 +20,17 @@ import {
   FileSpreadsheet,
   Film,
   FolderOpen,
+  GalleryHorizontalEnd,
   History,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Lock,
   MapPin,
   MessageSquare,
   Mic,
   Pencil,
+  Play,
   Plus,
   Printer,
   RotateCcw,
@@ -314,6 +318,11 @@ export default function Zinc75StoryboardClient() {
 
   // Scroll-aware active Scene for animated sticky top bar
   const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
+
+  // Option 3: Horizontal Timeline with live animated Transition Previews (toggleable with Grid)
+  const [storyboardLayout, setStoryboardLayout] = useState<'timeline' | 'grid'>('timeline');
+  const [transitionPreviewShotId, setTransitionPreviewShotId] = useState<string | null>(null);
+  const [transitionReplayKey, setTransitionReplayKey] = useState<number>(0);
 
   // Reviewer identity: Sara / David / Invitado (asked once, stored locally)
   const [reviewerName, setReviewerName] = useState<string>('');
@@ -1281,18 +1290,19 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !transitionPreviewShotId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
         setPdfMenuOpen(false);
         setCatalogPickerShotId(null);
+        setTransitionPreviewShotId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, transitionPreviewShotId]);
 
   useEffect(() => {
     if (!pdfMenuOpen) return;
@@ -1440,6 +1450,16 @@ export default function Zinc75StoryboardClient() {
     ? STORYBOARD_SCENES.find((sc) => sc.id === visibleSceneId) || null
     : null;
   const activeScrollTheme = activeScrollScene ? SCENE_THEMES[activeScrollScene.theme] : null;
+  const transitionShots = useMemo(
+    () => STORYBOARD_SHOTS.filter((s) => Boolean(s.transitionOut)),
+    []
+  );
+  const activeTransitionFrom = transitionPreviewShotId
+    ? STORYBOARD_SHOTS.find((s) => s.id === transitionPreviewShotId) || null
+    : null;
+  const activeTransitionTo = activeTransitionFrom?.transitionOut
+    ? STORYBOARD_SHOTS.find((s) => s.id === activeTransitionFrom.transitionOut!.toShotId) || null
+    : null;
 
   return (
     <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
@@ -1959,6 +1979,37 @@ export default function Zinc75StoryboardClient() {
                   </span>
                 </button>
 
+                {viewMode === 'storyboard' && (
+                  <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setStoryboardLayout('timeline')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                        storyboardLayout === 'timeline'
+                          ? 'bg-[#FFC557] text-[#111428] shadow'
+                          : 'text-zinc-300 hover:text-white'
+                      }`}
+                      title="Línea de tiempo horizontal por escena con puentes de transición interactivos"
+                    >
+                      <GalleryHorizontalEnd className="h-3.5 w-3.5" />
+                      <span>Línea de tiempo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStoryboardLayout('grid')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                        storyboardLayout === 'grid'
+                          ? 'bg-white text-[#08090E] shadow'
+                          : 'text-zinc-300 hover:text-white'
+                      }`}
+                      title="Vista en cuadrícula de 3 columnas"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <span>Cuadrícula</span>
+                    </button>
+                  </div>
+                )}
+
                 {(activePillar !== 'ALL' || onlyFeedbackShots || activeSource !== 'ALL' || activeScene !== 'ALL') && (
                   <button
                     type="button"
@@ -2142,9 +2193,15 @@ export default function Zinc75StoryboardClient() {
                       </div>
                     </div>
 
-                    {/* Tomas Cards Grid */}
-                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-                      {sceneShots.map((shot) => {
+                    {/* Tomas Container: Option 3 Horizontal Timeline with Interactive Transition Bridges OR Grid */}
+                    <div
+                      className={
+                        storyboardLayout === 'timeline'
+                          ? 'flex items-stretch overflow-x-auto pb-3 pt-1 snap-x snap-mandatory'
+                          : 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
+                      }
+                    >
+                      {sceneShots.map((shot, sIdx) => {
                         const lbIndex = filteredShots.findIndex((x) => x.id === shot.id);
                         const {
                           idx: activeOptIdx,
@@ -2157,11 +2214,17 @@ export default function Zinc75StoryboardClient() {
                         const st = shotStates[shot.id];
                         const status: ApprovalStatus = st?.approvalStatus || 'pending';
                         const shotComments = commentsByShot[shot.id] || [];
+                        const isLastInScene = sIdx === sceneShots.length - 1;
+                        const tr = shot.transitionOut;
 
                         return (
+                          <React.Fragment key={shot.id}>
                           <article
-                            key={shot.id}
                             className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#0E1018] transition ${
+                              storyboardLayout === 'timeline'
+                                ? 'w-[330px] sm:w-[375px] shrink-0 snap-start'
+                                : ''
+                            } ${
                               status === 'approved'
                                 ? 'border-emerald-500/45'
                                 : status === 'changes'
@@ -2433,8 +2496,101 @@ export default function Zinc75StoryboardClient() {
                                   )}
                                 </button>
                               </div>
+
+                              {/* In Grid layout, still expose 1-click Live Transition Player on key pivot shots */}
+                              {storyboardLayout === 'grid' && tr && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransitionPreviewShotId(shot.id);
+                                    setTransitionReplayKey((k) => k + 1);
+                                  }}
+                                  className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#FFC557]/30 bg-[#FFC557]/[0.07] px-3 py-2 text-left text-[11px] transition hover:border-[#FFC557]/65 hover:bg-[#FFC557]/15 cursor-pointer"
+                                >
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <Play className="h-3.5 w-3.5 shrink-0 fill-[#FFC557] text-[#FFC557]" />
+                                    <span className="truncate font-semibold text-[#FFE09A]">
+                                      {tr.label} → {tr.toShotId}
+                                    </span>
+                                  </span>
+                                  <span className="shrink-0 rounded-md bg-[#FFC557] px-2 py-0.5 text-[10px] font-bold text-[#111428]">
+                                    Ver efecto
+                                  </span>
+                                </button>
+                              )}
                             </div>
                           </article>
+
+                          {/* Option 3 Timeline Bridge between consecutive shots (or end-of-scene cross-scene bridge) */}
+                          {storyboardLayout === 'timeline' && !isLastInScene && (
+                            tr ? (
+                              <div className="flex w-32 shrink-0 flex-col items-center justify-center px-2">
+                                <div className="flex w-full items-center">
+                                  <div className="h-[2px] flex-1 bg-gradient-to-r from-white/15 to-[#FFC557]/70" />
+                                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                  <div className="h-[2px] flex-1 bg-gradient-to-r from-[#FFC557]/70 to-white/15" />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTransitionPreviewShotId(shot.id);
+                                    setTransitionReplayKey((k) => k + 1);
+                                  }}
+                                  title={tr.detail}
+                                  className="mt-2.5 flex w-full flex-col items-center gap-1.5 rounded-xl border border-[#FFC557]/40 bg-[#121523]/95 p-2.5 text-center shadow-lg transition hover:scale-[1.03] hover:border-[#FFC557] hover:bg-[#191D30] cursor-pointer"
+                                >
+                                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-md shadow-[#FF6F57]/25">
+                                    <Play className="h-3.5 w-3.5 translate-x-[1px] fill-[#111428]" />
+                                  </span>
+                                  <span className="text-[10.5px] font-bold leading-tight text-white">
+                                    {tr.label}
+                                  </span>
+                                  <span className="rounded bg-[#FFC557]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#FFC557]">
+                                    {shot.id} → {tr.toShotId}
+                                  </span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex w-8 shrink-0 flex-col items-center justify-center">
+                                <div className="flex w-full items-center">
+                                  <div className="h-px flex-1 bg-white/15" />
+                                  <span
+                                    title="Corte directo"
+                                    className="h-2 w-2 rounded-full border border-white/30 bg-[#0E1018]"
+                                  />
+                                  <div className="h-px flex-1 bg-white/15" />
+                                </div>
+                              </div>
+                            )
+                          )}
+
+                          {storyboardLayout === 'timeline' && isLastInScene && tr && (
+                            <div className="flex w-36 shrink-0 flex-col items-center justify-center pl-2.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTransitionPreviewShotId(shot.id);
+                                  setTransitionReplayKey((k) => k + 1);
+                                }}
+                                title={tr.detail}
+                                className="flex w-full flex-col items-center gap-2 rounded-2xl border border-dashed border-[#FFC557]/45 bg-[#FFC557]/[0.06] px-3 py-4 text-center transition hover:scale-[1.03] hover:border-[#FFC557] hover:bg-[#FFC557]/14 cursor-pointer"
+                              >
+                                <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-md">
+                                  <Play className="h-4 w-4 translate-x-[1px] fill-[#111428]" />
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
+                                  Siguiente escena
+                                </span>
+                                <span className="text-xs font-bold leading-tight text-white">
+                                  {tr.label}
+                                </span>
+                                <span className="rounded bg-black/40 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
+                                  {shot.id} → {tr.toShotId}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                          </React.Fragment>
                         );
                       })}
                     </div>
@@ -3498,6 +3654,182 @@ export default function Zinc75StoryboardClient() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* OPTION 3: LIVE ANIMATED TRANSITION PREVIEW PLAYER (Real Frame A -> Frame B visual effect) */}
+      {activeTransitionFrom && activeTransitionTo && activeTransitionFrom.transitionOut && (
+        <div
+          className="fixed inset-0 z-[58] flex items-center justify-center bg-[#05050A]/85 p-4 backdrop-blur-md print:hidden"
+          onClick={() => setTransitionPreviewShotId(null)}
+        >
+          {(() => {
+            const tr = activeTransitionFrom.transitionOut!;
+            const optA = getActiveOption(activeTransitionFrom).option;
+            const optB = getActiveOption(activeTransitionTo).option;
+            const curTrIdx = transitionShots.findIndex((s) => s.id === activeTransitionFrom.id);
+
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-3xl overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#121624] px-5 py-3.5">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
+                        {activeTransitionFrom.id} → {activeTransitionTo.id}
+                      </span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#FFE09A]">
+                        {tr.label}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-300">{tr.detail}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTransitionPreviewShotId(null)}
+                    className="rounded-lg border border-white/12 p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                {/* Real 16:9 Animated Cinema Stage */}
+                <div
+                  key={`${activeTransitionFrom.id}-${transitionReplayKey}`}
+                  className="relative aspect-video w-full overflow-hidden bg-black"
+                >
+                  {/* Frame A */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={optA?.src || ''}
+                    alt={activeTransitionFrom.id}
+                    className={`absolute inset-0 h-full w-full object-cover ${
+                      tr.type === 'fade' ? 'tr-anim-fade-a' : ''
+                    }`}
+                  />
+
+                  {/* Frame B with real CSS transition animation */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={optB?.src || ''}
+                    alt={activeTransitionTo.id}
+                    className={`absolute inset-0 h-full w-full object-cover ${
+                      tr.type === 'dissolve'
+                        ? 'tr-anim-dissolve-b'
+                        : tr.type === 'wipe'
+                          ? 'tr-anim-wipe-b'
+                          : tr.type === 'match'
+                            ? 'tr-anim-match-b'
+                            : tr.type === 'lcut'
+                              ? 'tr-anim-lcut-b'
+                              : 'tr-anim-fade-b'
+                    }`}
+                  />
+
+                  {/* Special visual overlays per transition type */}
+                  {tr.type === 'dissolve' && (
+                    <div className="tr-anim-dissolve-flash pointer-events-none absolute inset-0 bg-gradient-to-tr from-[#FFC557]/55 via-amber-200/60 to-white/40 mix-blend-screen" />
+                  )}
+
+                  {tr.type === 'wipe' && (
+                    <div className="tr-anim-wipe-bar pointer-events-none absolute inset-y-0 w-10 -skew-x-12 bg-gradient-to-r from-transparent via-[#FFC557] to-[#FF6F57] shadow-[0_0_28px_rgba(255,197,87,0.85)]" />
+                  )}
+
+                  {tr.type === 'match' && (
+                    <div className="tr-anim-match-guide pointer-events-none absolute inset-x-0 top-[36%] flex items-center">
+                      <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#FFC557] to-transparent shadow-[0_0_12px_rgba(255,197,87,0.9)]" />
+                      <span className="absolute right-4 -top-5 rounded bg-black/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
+                        Eje de ojos sincronizado
+                      </span>
+                    </div>
+                  )}
+
+                  {tr.type === 'lcut' && (
+                    <div className="pointer-events-none absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-black/75 px-3.5 py-2 backdrop-blur-md">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-200">
+                        <Mic className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>Audio de {activeTransitionTo.id} entra primero</span>
+                      </div>
+                      <div className="flex h-5 items-end gap-1">
+                        {[0.5, 0.9, 0.65, 1, 0.75, 0.95, 0.6, 0.85].map((h, idx) => (
+                          <span
+                            key={idx}
+                            className="tr-anim-lcut-audio w-1 rounded-full bg-emerald-400"
+                            style={{
+                              height: `${Math.round(h * 18)}px`,
+                              animationDelay: `${idx * 0.08}s`,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top A / B labels */}
+                  <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between">
+                    <span className="rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 backdrop-blur">
+                      A · {activeTransitionFrom.id}: {activeTransitionFrom.title}
+                    </span>
+                    <span className="rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-[#FFC557] backdrop-blur">
+                      B · {activeTransitionTo.id}: {activeTransitionTo.title}
+                    </span>
+                  </div>
+
+                  {/* Live Loop Progress Bar */}
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
+                    <div className="tr-anim-progress h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557]" />
+                  </div>
+                </div>
+
+                {/* Controls Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0A0C12] px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTransitionReplayKey((k) => k + 1)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/12 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 text-[#FFC557]" />
+                      <span>Repetir</span>
+                    </button>
+                    <span className="text-xs text-zinc-400">
+                      Transición {curTrIdx + 1} de {transitionShots.length}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const prevIdx =
+                          (curTrIdx - 1 + transitionShots.length) % transitionShots.length;
+                        setTransitionPreviewShotId(transitionShots[prevIdx].id);
+                        setTransitionReplayKey((k) => k + 1);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Anterior</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIdx = (curTrIdx + 1) % transitionShots.length;
+                        setTransitionPreviewShotId(transitionShots[nextIdx].id);
+                        setTransitionReplayKey((k) => k + 1);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] hover:brightness-105 cursor-pointer"
+                    >
+                      <span>Siguiente transición</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

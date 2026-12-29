@@ -42,6 +42,13 @@ export interface ShotVisualOption {
   catalogShotKey?: string;
 }
 
+export interface ShotTransitionOut {
+  type: 'lcut' | 'dissolve' | 'wipe' | 'match' | 'fade';
+  label: string;
+  toShotId: string;
+  detail: string;
+}
+
 export interface StoryboardShot {
   id: string; // T01..T26
   sceneId: string; // ESC01..ESC06
@@ -56,6 +63,8 @@ export interface StoryboardShot {
   visualAction: string;
   defaultEditorNote: string;
   visualRole: VisualRole;
+  /** Key cinematic transition to the next shot (only set on narrative pivot shots) */
+  transitionOut?: ShotTransitionOut;
 }
 
 export interface StoryboardScene {
@@ -410,6 +419,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Línea gráfica / shape limpio de transición hacia el corte de Entrevista 1.',
     visualRole: 'Operación / Planta',
+    transitionOut: {
+      type: 'lcut',
+      label: 'Enlace de voz (L-Cut)',
+      toShotId: 'T05',
+      detail: 'Voz en off cede la frase a la voz de Entrevista 1 antes del corte a cámara.',
+    },
   },
 
   // ================= ESCENA 02 (T05 – T07) =================
@@ -595,6 +610,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Corte limpio hacia Entrevista 2 (sin gráfico para no distraer del cambio de voz).',
     visualRole: 'Operación / Planta',
+    transitionOut: {
+      type: 'lcut',
+      label: 'Puente de voz (J-Cut)',
+      toShotId: 'T14',
+      detail: 'La voz de la Ingeniera completa la frase de VO y abre la Entrevista 2.',
+    },
   },
 
   // ================= ESCENA 04 (T14 – T17) =================
@@ -699,6 +720,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Shape sutil de Zinc Nacional pasando detrás de los sujetos en el retrato grupal para dar dinamismo editorial.',
     visualRole: 'Comunidad / Entorno',
+    transitionOut: {
+      type: 'dissolve',
+      label: 'Disolvencia histórica',
+      toShotId: 'T19',
+      detail: 'Destello cálido / cross-dissolve del presente hacia archivo histórico 1951 → 2026.',
+    },
   },
   {
     id: 'T19',
@@ -760,6 +787,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Transición limpia por movimiento hacia la secuencia de vida diaria (T22).',
     visualRole: 'Comunidad / Entorno',
+    transitionOut: {
+      type: 'wipe',
+      label: 'Wipe gráfico ZN',
+      toShotId: 'T22',
+      detail: 'Barrido fluido con shape de Zinc Nacional cruzando de la planta a la vida cotidiana.',
+    },
   },
   {
     id: 'T22',
@@ -799,6 +832,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Shape sutil de Zinc Nacional pasando por detrás del colaborador (rotoscopia limpia) para dar cierre premium.',
     visualRole: 'Entrevista',
+    transitionOut: {
+      type: 'match',
+      label: 'Match-cut ojos',
+      toShotId: 'T24',
+      detail: 'Corte exacto manteniendo altura de ojos y sonrisa hacia la segunda voz.',
+    },
   },
   {
     id: 'T24',
@@ -818,6 +857,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Match-cut exacto a la línea de ojos de T23, sin texto para mantener el foco en la sonrisa.',
     visualRole: 'Entrevista',
+    transitionOut: {
+      type: 'match',
+      label: 'Match-cut ojos',
+      toShotId: 'T25',
+      detail: 'Mismo eje de mirada y ritmo para rematar la frase en exteriores.',
+    },
   },
   {
     id: 'T25',
@@ -838,6 +883,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Match-cut exacto a ojos; fundido suave hacia toma aérea final de Packshot (T26).',
     visualRole: 'Entrevista',
+    transitionOut: {
+      type: 'fade',
+      label: 'Fundido a Packshot',
+      toShotId: 'T26',
+      detail: 'Transición suave hacia toma aérea al atardecer y logotipo 75 Años.',
+    },
   },
   {
     id: 'T26',
