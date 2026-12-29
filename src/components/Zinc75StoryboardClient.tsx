@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowRight,
   Ban,
   CalendarDays,
   Check,
@@ -30,7 +29,6 @@ import {
   MessageSquare,
   Mic,
   Pencil,
-  Play,
   Plus,
   Printer,
   RotateCcw,
@@ -113,8 +111,138 @@ interface ActivityEntry {
 interface ShotExtrasState {
   addedCatalogIds: number[];
   excludedOptionIds: string[];
+  sequenceOptionIds?: string[] | null;
   updatedBy: string | null;
   updatedAt: string;
+}
+
+/** Smooth Drag-to-Scroll Carousel (hand cursor on background/photos, never hijacks buttons!) + left/right arrows */
+function DragCarousel({ children }: { children: React.ReactNode }) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+  const startXRef = useRef(0);
+  const startScrollLeftRef = useRef(0);
+  const movedPxRef = useRef(0);
+  const suppressClickRef = useRef(false);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const updateEdges = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 8);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+  }, []);
+
+  useEffect(() => {
+    updateEdges();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(updateEdges);
+    ro.observe(el);
+    window.addEventListener('resize', updateEdges);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateEdges);
+    };
+  }, [updateEdges, children]);
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target) {
+      // Let interactive buttons/links/inputs work 100% natively (only allow dragging over photo stage)
+      const interactive = target.closest('button, a, input, select, textarea');
+      if (interactive && !interactive.hasAttribute('data-allow-drag')) {
+        return;
+      }
+    }
+    const el = scrollerRef.current;
+    if (!el) return;
+    draggingRef.current = true;
+    startXRef.current = e.clientX;
+    startScrollLeftRef.current = el.scrollLeft;
+    movedPxRef.current = 0;
+    suppressClickRef.current = false;
+    setIsDragging(true);
+  };
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!draggingRef.current || !scrollerRef.current) return;
+      const dx = e.clientX - startXRef.current;
+      movedPxRef.current = Math.max(movedPxRef.current, Math.abs(dx));
+      if (movedPxRef.current > 6) {
+        suppressClickRef.current = true;
+      }
+      scrollerRef.current.scrollLeft = startScrollLeftRef.current - dx;
+    };
+    const onUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      setIsDragging(false);
+      if (suppressClickRef.current) {
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 60);
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
+
+  const scrollByCards = (dir: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 410, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative">
+      {canLeft && (
+        <button
+          type="button"
+          onClick={() => scrollByCards(-1)}
+          aria-label="Desplazar a la izquierda"
+          className="absolute top-[42%] -left-2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/92 text-white shadow-xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:flex cursor-pointer"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+      )}
+      {canRight && (
+        <button
+          type="button"
+          onClick={() => scrollByCards(1)}
+          aria-label="Desplazar a la derecha"
+          className="absolute top-[42%] -right-2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/92 text-white shadow-xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:flex cursor-pointer"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        onScroll={updateEdges}
+        onMouseDown={handleMouseDown}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        className={`flex items-stretch gap-5 overflow-x-auto pb-3 pt-1 ${
+          isDragging ? 'cursor-grabbing select-none' : 'cursor-grab'
+        }`}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 interface EffectiveShotOption extends ShotVisualOption {
@@ -319,10 +447,8 @@ export default function Zinc75StoryboardClient() {
   // Scroll-aware active Scene for animated sticky top bar
   const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
 
-  // Option 3: Horizontal Timeline with live animated Transition Previews (toggleable with Grid)
+  // Storyboard layout: Horizontal Drag Carousel (default) OR 3-Column Grid
   const [storyboardLayout, setStoryboardLayout] = useState<'timeline' | 'grid'>('timeline');
-  const [transitionPreviewShotId, setTransitionPreviewShotId] = useState<string | null>(null);
-  const [transitionReplayKey, setTransitionReplayKey] = useState<number>(0);
 
   // Reviewer identity: Sara / David / Invitado (asked once, stored locally)
   const [reviewerName, setReviewerName] = useState<string>('');
@@ -541,6 +667,113 @@ export default function Zinc75StoryboardClient() {
       return { idx: safeIdx, option: allOpts[safeIdx] || allOpts[0], allOptions: allOpts };
     },
     [getEffectiveOptions, shotStates]
+  );
+
+  // Multi-Plano Sequence resolver (1 single plano vs 2–3 planos in order inside the same Toma)
+  const getActiveSequence = useCallback(
+    (shot: StoryboardShot): { isSequence: boolean; sequenceOptions: EffectiveShotOption[] } => {
+      const allOpts = getEffectiveOptions(shot);
+      const savedSeq = shotExtras[shot.id]?.sequenceOptionIds;
+      // null or undefined => use shot defaultSequenceIds; empty array [] => explicitly set to 1 plano
+      const rawIds =
+        savedSeq !== undefined && savedSeq !== null
+          ? savedSeq
+          : shot.defaultSequenceIds || [];
+      if (rawIds.length < 2) {
+        return { isSequence: false, sequenceOptions: [] };
+      }
+      const resolved = rawIds
+        .map((id) => allOpts.find((o) => o.id === id))
+        .filter((o): o is EffectiveShotOption => Boolean(o))
+        .slice(0, 3);
+      if (resolved.length < 2) {
+        return { isSequence: false, sequenceOptions: [] };
+      }
+      return { isSequence: true, sequenceOptions: resolved };
+    },
+    [getEffectiveOptions, shotExtras]
+  );
+
+  const saveShotSequence = useCallback(
+    (
+      shot: StoryboardShot,
+      nextSeqIds: string[],
+      summary: string,
+      toastMsg: string,
+      fallbackSelectedIdx?: number
+    ) => {
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        const curExtra = shotExtras[shot.id] || {
+          addedCatalogIds: [],
+          excludedOptionIds: [],
+          sequenceOptionIds: null,
+          updatedBy: author,
+          updatedAt: now,
+        };
+        const nextExtrasMap = {
+          ...shotExtras,
+          [shot.id]: {
+            ...curExtra,
+            sequenceOptionIds: nextSeqIds,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotExtras(nextExtrasMap);
+
+        let nextStates = shotStates;
+        if (typeof fallbackSelectedIdx === 'number') {
+          const curSt = shotStates[shot.id] || {
+            selectedOptionIdx: 0,
+            approvalStatus: 'pending' as ApprovalStatus,
+            updatedBy: author,
+            updatedAt: now,
+          };
+          nextStates = {
+            ...shotStates,
+            [shot.id]: {
+              ...curSt,
+              selectedOptionIdx: fallbackSelectedIdx,
+              updatedBy: author,
+              updatedAt: now,
+            },
+          };
+          setShotStates(nextStates);
+        }
+        persistLocalCache(nextStates, commentsByShot, undefined, undefined, nextExtrasMap);
+        showToast(toastMsg);
+
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: shot.id,
+                sequenceOptionIds: nextSeqIds,
+                ...(typeof fallbackSelectedIdx === 'number'
+                  ? { selectedOptionIdx: fallbackSelectedIdx }
+                  : {}),
+                extraActionSummary: summary,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+        } catch {
+          setSyncState('local');
+        }
+      });
+    },
+    [commentsByShot, persistLocalCache, requireReviewerName, shotExtras, shotStates, showToast]
   );
 
   const handleSelectOption = useCallback(
@@ -1074,6 +1307,87 @@ export default function Zinc75StoryboardClient() {
     setPickerSectionId(shot.catalogSectionId || 'ALL');
   }, []);
 
+  const handleToggleSequenceMode = useCallback(
+    (shot: StoryboardShot) => {
+      const { isSequence, sequenceOptions } = getActiveSequence(shot);
+      const { idx: activeIdx, option: activeOpt, allOptions } = getActiveOption(shot);
+
+      if (isSequence) {
+        const firstIdx = allOptions.findIndex((o) => o.id === sequenceOptions[0]?.id);
+        saveShotSequence(
+          shot,
+          [],
+          `Cambió ${shot.id} a modo 1 solo plano`,
+          `${shot.id}: ahora en modo 1 plano`,
+          firstIdx >= 0 ? firstIdx : activeIdx
+        );
+      } else {
+        if (allOptions.length < 2) {
+          showToast(`Agrega otra foto con "+" en ${shot.id} para armar una secuencia`);
+          openCatalogPickerForShot(shot);
+          return;
+        }
+        const first = activeOpt || allOptions[0];
+        const second = allOptions.find((o) => o.id !== first.id) || allOptions[1];
+        const nextIds = [first.id, second.id];
+        saveShotSequence(
+          shot,
+          nextIds,
+          `Activó Modo Secuencia (2 planos) en ${shot.id}: ${first.label} → ${second.label}`,
+          `${shot.id}: Secuencia activada (elige hasta 3 planos en orden)`
+        );
+      }
+    },
+    [getActiveOption, getActiveSequence, openCatalogPickerForShot, saveShotSequence, showToast]
+  );
+
+  const handleOptionPillClick = useCallback(
+    (shot: StoryboardShot, opt: EffectiveShotOption, idx: number) => {
+      const { isSequence, sequenceOptions } = getActiveSequence(shot);
+      if (!isSequence) {
+        handleSelectOption(shot.id, idx, opt.label);
+        return;
+      }
+
+      const curIds = sequenceOptions.map((o) => o.id);
+      const pos = curIds.indexOf(opt.id);
+      if (pos >= 0) {
+        const remaining = curIds.filter((id) => id !== opt.id);
+        if (remaining.length < 2) {
+          const singleIdx = getEffectiveOptions(shot).findIndex((o) => o.id === remaining[0]);
+          saveShotSequence(
+            shot,
+            [],
+            `Dejó ${shot.id} en 1 solo plano`,
+            `${shot.id}: quedó en 1 plano`,
+            singleIdx >= 0 ? singleIdx : 0
+          );
+        } else {
+          saveShotSequence(
+            shot,
+            remaining,
+            `Quitó "${opt.label}" de la secuencia en ${shot.id}`,
+            `Secuencia ${shot.id}: ${remaining.length} planos`
+          );
+        }
+      } else {
+        let nextIds: string[];
+        if (curIds.length >= 3) {
+          nextIds = [curIds[0], curIds[1], opt.id];
+        } else {
+          nextIds = [...curIds, opt.id];
+        }
+        saveShotSequence(
+          shot,
+          nextIds,
+          `Actualizó secuencia de ${shot.id} (${nextIds.length} planos, incluyó ${opt.label})`,
+          `${opt.label} agregada como Plano ${nextIds.length} en ${shot.id}`
+        );
+      }
+    },
+    [getActiveSequence, getEffectiveOptions, handleSelectOption, saveShotSequence]
+  );
+
   const handlePickCatalogPhoto = useCallback(
     (shot: StoryboardShot, catalogId: number) => {
       const found = CATALOG_SHOT_INDEX.get(catalogId);
@@ -1290,19 +1604,18 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !transitionPreviewShotId) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
         setPdfMenuOpen(false);
         setCatalogPickerShotId(null);
-        setTransitionPreviewShotId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, transitionPreviewShotId]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId]);
 
   useEffect(() => {
     if (!pdfMenuOpen) return;
@@ -1450,16 +1763,6 @@ export default function Zinc75StoryboardClient() {
     ? STORYBOARD_SCENES.find((sc) => sc.id === visibleSceneId) || null
     : null;
   const activeScrollTheme = activeScrollScene ? SCENE_THEMES[activeScrollScene.theme] : null;
-  const transitionShots = useMemo(
-    () => STORYBOARD_SHOTS.filter((s) => Boolean(s.transitionOut)),
-    []
-  );
-  const activeTransitionFrom = transitionPreviewShotId
-    ? STORYBOARD_SHOTS.find((s) => s.id === transitionPreviewShotId) || null
-    : null;
-  const activeTransitionTo = activeTransitionFrom?.transitionOut
-    ? STORYBOARD_SHOTS.find((s) => s.id === activeTransitionFrom.transitionOut!.toShotId) || null
-    : null;
 
   return (
     <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
@@ -1989,10 +2292,10 @@ export default function Zinc75StoryboardClient() {
                           ? 'bg-[#FFC557] text-[#111428] shadow'
                           : 'text-zinc-300 hover:text-white'
                       }`}
-                      title="Línea de tiempo horizontal por escena con puentes de transición interactivos"
+                      title="Carrusel horizontal navegable arrastrando con el mouse o con las flechas"
                     >
                       <GalleryHorizontalEnd className="h-3.5 w-3.5" />
-                      <span>Línea de tiempo</span>
+                      <span>Carrusel</span>
                     </button>
                     <button
                       type="button"
@@ -2193,36 +2496,29 @@ export default function Zinc75StoryboardClient() {
                       </div>
                     </div>
 
-                    {/* Tomas Container: Option 3 Horizontal Timeline with Interactive Transition Bridges OR Grid */}
-                    <div
-                      className={
-                        storyboardLayout === 'timeline'
-                          ? 'flex items-stretch overflow-x-auto pb-3 pt-1 snap-x snap-mandatory'
-                          : 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
-                      }
-                    >
-                      {sceneShots.map((shot, sIdx) => {
+                    {/* Tomas Container: Draggable Horizontal Carousel OR 3-Column Grid */}
+                    {(() => {
+                      const renderShotCard = (shot: StoryboardShot) => {
                         const lbIndex = filteredShots.findIndex((x) => x.id === shot.id);
                         const {
                           idx: activeOptIdx,
                           option: activeOpt,
                           allOptions,
                         } = getActiveOption(shot);
+                        const { isSequence, sequenceOptions } = getActiveSequence(shot);
                         const activeExcludedHere = isOptionExcludedHere(shot.id, activeOpt);
                         const activeCatalogVetoed = isOptionCatalogVetoed(activeOpt);
-                        const activeBlocked = activeExcludedHere || activeCatalogVetoed;
+                        const activeBlocked = !isSequence && (activeExcludedHere || activeCatalogVetoed);
                         const st = shotStates[shot.id];
                         const status: ApprovalStatus = st?.approvalStatus || 'pending';
                         const shotComments = commentsByShot[shot.id] || [];
-                        const isLastInScene = sIdx === sceneShots.length - 1;
-                        const tr = shot.transitionOut;
 
                         return (
-                          <React.Fragment key={shot.id}>
                           <article
+                            key={shot.id}
                             className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#0E1018] transition ${
                               storyboardLayout === 'timeline'
-                                ? 'w-[330px] sm:w-[375px] shrink-0 snap-start'
+                                ? 'w-[340px] sm:w-[390px] shrink-0'
                                 : ''
                             } ${
                               status === 'approved'
@@ -2232,25 +2528,69 @@ export default function Zinc75StoryboardClient() {
                                   : `border-white/10 ${th.cardHover}`
                             }`}
                           >
-                            {/* Clean 16:9 Frame + Clear Two-Tier Discard Controls */}
+                            {/* Clean 16:9 Frame: Single Shot OR Multi-Plano Sequence Split (2–3 planos) */}
                             <div className="relative aspect-video w-full overflow-hidden bg-black">
-                              <button
-                                type="button"
-                                onClick={() => setLightboxIdx(lbIndex)}
-                                className="block h-full w-full cursor-zoom-in text-left"
-                                title="Clic para abrir en pantalla completa"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={activeOpt?.src || ''}
-                                  alt={`${shot.id} — ${shot.title}`}
-                                  className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
-                                    activeBlocked ? 'grayscale opacity-30' : ''
+                              {isSequence ? (
+                                <button
+                                  type="button"
+                                  data-allow-drag="true"
+                                  onClick={() => setLightboxIdx(lbIndex)}
+                                  className={`grid h-full w-full gap-[2px] bg-black text-left cursor-zoom-in ${
+                                    sequenceOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
                                   }`}
-                                />
-                              </button>
+                                  title="Secuencia multi-plano — clic para ampliar"
+                                >
+                                  {sequenceOptions.map((seqOpt, seqIdx) => {
+                                    const seqBlocked =
+                                      isOptionExcludedHere(shot.id, seqOpt) ||
+                                      isOptionCatalogVetoed(seqOpt);
+                                    return (
+                                      <div
+                                        key={seqOpt.id}
+                                        className="relative h-full w-full overflow-hidden bg-black"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={seqOpt.src}
+                                          alt={`${shot.id} Plano ${seqIdx + 1}`}
+                                          draggable={false}
+                                          className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
+                                            seqBlocked ? 'grayscale opacity-30' : ''
+                                          }`}
+                                        />
+                                        <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-[#FFC557] backdrop-blur">
+                                          <span>{seqIdx + 1}</span>
+                                          {seqOpt.catalogId && (
+                                            <span className="font-normal text-zinc-300">
+                                              #{seqOpt.catalogId}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-allow-drag="true"
+                                  onClick={() => setLightboxIdx(lbIndex)}
+                                  className="block h-full w-full cursor-zoom-in text-left"
+                                  title="Clic para abrir en pantalla completa"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={activeOpt?.src || ''}
+                                    alt={`${shot.id} — ${shot.title}`}
+                                    draggable={false}
+                                    className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
+                                      activeBlocked ? 'grayscale opacity-30' : ''
+                                    }`}
+                                  />
+                                </button>
+                              )}
 
-                              {/* Translucent veil when excluded here or removed from catalog */}
+                              {/* Translucent veil when single shot is excluded here or removed from catalog */}
                               {activeBlocked && (
                                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 px-4 text-center">
                                   <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/55 bg-black/85 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
@@ -2274,116 +2614,159 @@ export default function Zinc75StoryboardClient() {
                                 <span className="rounded-md bg-black/75 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557] backdrop-blur-md">
                                   {shot.id} · {shot.timecode}
                                 </span>
-                                {activeOpt?.isConcept && (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#111428] shadow">
-                                    <Sparkles className="h-3 w-3" />
-                                    Concepto visual
+                                {isSequence ? (
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-[#FFC557]/45 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FFE09A] backdrop-blur-md">
+                                    <Layers className="h-3 w-3 text-[#FFC557]" />
+                                    Secuencia · {sequenceOptions.length} planos
                                   </span>
+                                ) : (
+                                  activeOpt?.isConcept && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#111428] shadow">
+                                      <Sparkles className="h-3 w-3" />
+                                      Concepto visual
+                                    </span>
+                                  )
                                 )}
                               </div>
 
-                              {/* Bottom-Right Two-Tier Discard Controls: "No usar aquí" vs "Quitar del catálogo" */}
-                              <div className="absolute right-2 bottom-2 z-10 flex flex-wrap items-center justify-end gap-1.5">
-                                {activeBlocked ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (activeCatalogVetoed) {
-                                        handleToggleCatalogVeto(shot, activeOpt);
-                                      } else {
-                                        handleToggleExcludeHere(shot, activeOpt);
-                                      }
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md transition hover:bg-emerald-500 cursor-pointer"
-                                  >
-                                    <RotateCcw className="h-3 w-3" />
-                                    <span>Restaurar</span>
-                                  </button>
-                                ) : (
-                                  <>
+                              {/* Bottom-Right Two-Tier Discard Controls (in single-shot mode) */}
+                              {!isSequence && (
+                                <div className="absolute right-2 bottom-2 z-10 flex flex-wrap items-center justify-end gap-1.5">
+                                  {activeBlocked ? (
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleToggleExcludeHere(shot, activeOpt);
+                                        if (activeCatalogVetoed) {
+                                          handleToggleCatalogVeto(shot, activeOpt);
+                                        } else {
+                                          handleToggleExcludeHere(shot, activeOpt);
+                                        }
                                       }}
-                                      title="Descartar esta foto solo en esta toma (seguirá disponible en el catálogo y otras escenas)"
-                                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-amber-400/60 hover:bg-amber-500/85 hover:text-[#111428] cursor-pointer"
+                                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md transition hover:bg-emerald-500 cursor-pointer"
                                     >
-                                      <X className="h-3 w-3" />
-                                      <span>No usar aquí</span>
+                                      <RotateCcw className="h-3 w-3" />
+                                      <span>Restaurar</span>
                                     </button>
-                                    {activeOpt?.catalogShotKey && (
+                                  ) : (
+                                    <>
                                       <button
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          handleToggleCatalogVeto(shot, activeOpt);
+                                          handleToggleExcludeHere(shot, activeOpt);
                                         }}
-                                        title="Quitar esta foto del catálogo visible (se oculta para el cliente, siempre recuperable desde Studio)"
-                                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-rose-400/65 hover:bg-rose-600/90 hover:text-white cursor-pointer"
+                                        title="Descartar esta foto solo en esta toma (seguirá disponible en el catálogo y otras escenas)"
+                                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-amber-400/60 hover:bg-amber-500/85 hover:text-[#111428] cursor-pointer"
                                       >
-                                        <Ban className="h-3 w-3" />
-                                        <span>Quitar del catálogo</span>
+                                        <X className="h-3 w-3" />
+                                        <span>No usar aquí</span>
                                       </button>
-                                    )}
-                                  </>
-                                )}
-                              </div>
+                                      {activeOpt?.catalogShotKey && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleToggleCatalogVeto(shot, activeOpt);
+                                          }}
+                                          title="Quitar esta foto del catálogo visible (se oculta para el cliente, siempre recuperable desde Studio)"
+                                          className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-rose-400/65 hover:bg-rose-600/90 hover:text-white cursor-pointer"
+                                        >
+                                          <Ban className="h-3 w-3" />
+                                          <span>Quitar del catálogo</span>
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
-                            {/* Persistent Visual Options Selector Strip + "+" Catalog Picker Button */}
-                            <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2">
-                              <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                Opciones:
-                              </span>
-                              {allOptions.map((opt, idx) => {
-                                const isSelected = idx === activeOptIdx;
-                                const optExcluded = isOptionExcludedHere(shot.id, opt);
-                                const optVetoed = isOptionCatalogVetoed(opt);
-                                const optOff = optExcluded || optVetoed;
-                                const shortPill = opt.isConcept
-                                  ? 'Concepto'
-                                  : opt.catalogId
-                                    ? `#${opt.catalogId}`
-                                    : `Opción ${idx + 1}`;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    onClick={() => handleSelectOption(shot.id, idx, opt.label)}
-                                    title={
-                                      optVetoed
-                                        ? `${opt.label} (Quitada del catálogo)`
-                                        : optExcluded
-                                          ? `${opt.label} (No usar en esta toma)`
-                                          : opt.label
-                                    }
-                                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                                      optVetoed
-                                        ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
-                                        : optExcluded
-                                          ? 'border border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-75'
-                                          : isSelected
-                                            ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
-                                            : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white'
-                                    }`}
-                                  >
-                                    {isSelected && !optOff && <Check className="h-3 w-3" />}
-                                    {optVetoed && <Ban className="h-2.5 w-2.5" />}
-                                    {!optVetoed && optExcluded && <X className="h-2.5 w-2.5" />}
-                                    <span>{shortPill}</span>
-                                  </button>
-                                );
-                              })}
+                            {/* Persistent Visual Options Selector Strip + "+" Catalog Picker + Secuencia Toggle */}
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                                  {isSequence ? 'Planos:' : 'Opciones:'}
+                                </span>
+                                {allOptions.map((opt, idx) => {
+                                  const seqOrder = isSequence
+                                    ? sequenceOptions.findIndex((so) => so.id === opt.id)
+                                    : -1;
+                                  const isSelected = isSequence ? seqOrder >= 0 : idx === activeOptIdx;
+                                  const optExcluded = isOptionExcludedHere(shot.id, opt);
+                                  const optVetoed = isOptionCatalogVetoed(opt);
+                                  const optOff = optExcluded || optVetoed;
+                                  const shortPill = opt.isConcept
+                                    ? 'Concepto'
+                                    : opt.catalogId
+                                      ? `#${opt.catalogId}`
+                                      : `Opción ${idx + 1}`;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => handleOptionPillClick(shot, opt, idx)}
+                                      title={
+                                        isSequence
+                                          ? seqOrder >= 0
+                                            ? `Plano ${seqOrder + 1} de la secuencia · clic para quitar`
+                                            : `Clic para incluir "${opt.label}" en la secuencia`
+                                          : optVetoed
+                                            ? `${opt.label} (Quitada del catálogo)`
+                                            : optExcluded
+                                              ? `${opt.label} (No usar en esta toma)`
+                                              : opt.label
+                                      }
+                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                                        optVetoed
+                                          ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
+                                          : optExcluded
+                                            ? 'border border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-75'
+                                            : isSelected
+                                              ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
+                                              : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white'
+                                      }`}
+                                    >
+                                      {isSequence && seqOrder >= 0 && (
+                                        <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#111428] text-[9px] font-bold text-[#FFC557]">
+                                          {seqOrder + 1}
+                                        </span>
+                                      )}
+                                      {!isSequence && isSelected && !optOff && (
+                                        <Check className="h-3 w-3" />
+                                      )}
+                                      {optVetoed && <Ban className="h-2.5 w-2.5" />}
+                                      {!optVetoed && optExcluded && <X className="h-2.5 w-2.5" />}
+                                      <span>{shortPill}</span>
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  onClick={() => openCatalogPickerForShot(shot)}
+                                  title="Abrir catálogo en ventana para elegir y agregar otra toma aquí"
+                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[11px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              </div>
+
                               <button
                                 type="button"
-                                onClick={() => openCatalogPickerForShot(shot)}
-                                title="Abrir catálogo en ventana para elegir y agregar otra toma aquí"
-                                className="inline-flex items-center gap-0.5 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[11px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                                onClick={() => handleToggleSequenceMode(shot)}
+                                title={
+                                  isSequence
+                                    ? 'Cambiar esta toma a 1 solo plano'
+                                    : 'Activar Modo Secuencia para combinar 2 o 3 planos dentro de esta misma toma'
+                                }
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                                  isSequence
+                                    ? 'border-[#FF6F57]/55 bg-[#FF6F57]/20 text-[#FFB4A6] hover:bg-[#FF6F57]/30'
+                                    : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-[#FFC557]/45 hover:text-[#FFE09A]'
+                                }`}
                               >
-                                <Plus className="h-3 w-3" />
+                                <Layers className="h-3 w-3" />
+                                <span>{isSequence ? 'Secuencia ON' : 'Secuencia'}</span>
                               </button>
                             </div>
 
@@ -2398,7 +2781,11 @@ export default function Zinc75StoryboardClient() {
                                   {shot.visualRole}
                                 </span>
                                 <span className="truncate text-[11px] text-zinc-400">
-                                  {activeOpt?.label}
+                                  {isSequence
+                                    ? sequenceOptions
+                                        .map((o, i) => `${i + 1}: ${o.catalogId ? `#${o.catalogId}` : o.label}`)
+                                        .join(' → ')
+                                    : activeOpt?.label}
                                 </span>
                               </div>
 
@@ -2406,15 +2793,28 @@ export default function Zinc75StoryboardClient() {
                                 {shot.title}
                               </h3>
 
-                              <p className="mt-2 rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3 py-2 text-sm font-medium italic leading-snug text-[#FFE6AC] sm:text-[15px]">
-                                {shot.scriptLine}
-                              </p>
+                              <div className="mt-2 rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3 py-2 text-sm font-medium italic leading-snug text-[#FFE6AC] sm:text-[15px]">
+                                {isSequence && shot.scriptBeats && shot.scriptBeats.length > 1 ? (
+                                  <div className="space-y-1">
+                                    {shot.scriptBeats.map((beat, bIdx) => (
+                                      <div key={bIdx} className="flex items-start gap-1.5">
+                                        <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[10px] font-bold not-italic text-[#111428]">
+                                          {bIdx + 1}
+                                        </span>
+                                        <span>{beat}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  shot.scriptLine
+                                )}
+                              </div>
 
                               <p className="mt-2.5 text-[13px] leading-relaxed text-zinc-200">
                                 {shot.visualAction}
                               </p>
 
-                              {/* Clean Metadata: Clickable Locación + Visible Gráficos / Editor */}
+                              {/* Clean Metadata: Clickable Locación + Static Gráficos / Editor */}
                               <div className="mt-auto space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
                                 {shot.catalogSectionId ? (
                                   <a
@@ -2457,12 +2857,12 @@ export default function Zinc75StoryboardClient() {
                                 </div>
                               </div>
 
-                              {/* Unified 2-Button Action Bar (Zero redundancy!) */}
+                              {/* Unified 2-Button Action Bar */}
                               <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
                                 <button
                                   type="button"
                                   onClick={() => handleSetApproval(shot.id, 'approved')}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                                     status === 'approved'
                                       ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
                                       : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-emerald-400/40 hover:text-emerald-200'
@@ -2476,7 +2876,7 @@ export default function Zinc75StoryboardClient() {
                                 <button
                                   type="button"
                                   onClick={() => openShotDrawer(shot.id, 'comments')}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                                     status === 'changes'
                                       ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
                                       : shotComments.length > 0
@@ -2496,104 +2896,19 @@ export default function Zinc75StoryboardClient() {
                                   )}
                                 </button>
                               </div>
-
-                              {/* In Grid layout, still expose 1-click Live Transition Player on key pivot shots */}
-                              {storyboardLayout === 'grid' && tr && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTransitionPreviewShotId(shot.id);
-                                    setTransitionReplayKey((k) => k + 1);
-                                  }}
-                                  className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#FFC557]/30 bg-[#FFC557]/[0.07] px-3 py-2 text-left text-[11px] transition hover:border-[#FFC557]/65 hover:bg-[#FFC557]/15 cursor-pointer"
-                                >
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <Play className="h-3.5 w-3.5 shrink-0 fill-[#FFC557] text-[#FFC557]" />
-                                    <span className="truncate font-semibold text-[#FFE09A]">
-                                      {tr.label} → {tr.toShotId}
-                                    </span>
-                                  </span>
-                                  <span className="shrink-0 rounded-md bg-[#FFC557] px-2 py-0.5 text-[10px] font-bold text-[#111428]">
-                                    Ver efecto
-                                  </span>
-                                </button>
-                              )}
                             </div>
                           </article>
-
-                          {/* Option 3 Timeline Bridge between consecutive shots (or end-of-scene cross-scene bridge) */}
-                          {storyboardLayout === 'timeline' && !isLastInScene && (
-                            tr ? (
-                              <div className="flex w-32 shrink-0 flex-col items-center justify-center px-2">
-                                <div className="flex w-full items-center">
-                                  <div className="h-[2px] flex-1 bg-gradient-to-r from-white/15 to-[#FFC557]/70" />
-                                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                                  <div className="h-[2px] flex-1 bg-gradient-to-r from-[#FFC557]/70 to-white/15" />
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setTransitionPreviewShotId(shot.id);
-                                    setTransitionReplayKey((k) => k + 1);
-                                  }}
-                                  title={tr.detail}
-                                  className="mt-2.5 flex w-full flex-col items-center gap-1.5 rounded-xl border border-[#FFC557]/40 bg-[#121523]/95 p-2.5 text-center shadow-lg transition hover:scale-[1.03] hover:border-[#FFC557] hover:bg-[#191D30] cursor-pointer"
-                                >
-                                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-md shadow-[#FF6F57]/25">
-                                    <Play className="h-3.5 w-3.5 translate-x-[1px] fill-[#111428]" />
-                                  </span>
-                                  <span className="text-[10.5px] font-bold leading-tight text-white">
-                                    {tr.label}
-                                  </span>
-                                  <span className="rounded bg-[#FFC557]/18 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#FFC557]">
-                                    {shot.id} → {tr.toShotId}
-                                  </span>
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex w-8 shrink-0 flex-col items-center justify-center">
-                                <div className="flex w-full items-center">
-                                  <div className="h-px flex-1 bg-white/15" />
-                                  <span
-                                    title="Corte directo"
-                                    className="h-2 w-2 rounded-full border border-white/30 bg-[#0E1018]"
-                                  />
-                                  <div className="h-px flex-1 bg-white/15" />
-                                </div>
-                              </div>
-                            )
-                          )}
-
-                          {storyboardLayout === 'timeline' && isLastInScene && tr && (
-                            <div className="flex w-36 shrink-0 flex-col items-center justify-center pl-2.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTransitionPreviewShotId(shot.id);
-                                  setTransitionReplayKey((k) => k + 1);
-                                }}
-                                title={tr.detail}
-                                className="flex w-full flex-col items-center gap-2 rounded-2xl border border-dashed border-[#FFC557]/45 bg-[#FFC557]/[0.06] px-3 py-4 text-center transition hover:scale-[1.03] hover:border-[#FFC557] hover:bg-[#FFC557]/14 cursor-pointer"
-                              >
-                                <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-md">
-                                  <Play className="h-4 w-4 translate-x-[1px] fill-[#111428]" />
-                                </span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
-                                  Siguiente escena
-                                </span>
-                                <span className="text-xs font-bold leading-tight text-white">
-                                  {tr.label}
-                                </span>
-                                <span className="rounded bg-black/40 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
-                                  {shot.id} → {tr.toShotId}
-                                </span>
-                              </button>
-                            </div>
-                          )}
-                          </React.Fragment>
                         );
-                      })}
-                    </div>
+                      };
+
+                      return storyboardLayout === 'timeline' ? (
+                        <DragCarousel>{sceneShots.map(renderShotCard)}</DragCarousel>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                          {sceneShots.map(renderShotCard)}
+                        </div>
+                      );
+                    })()}
                   </section>
                 );
               }
@@ -3155,34 +3470,70 @@ export default function Zinc75StoryboardClient() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative bg-black">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={currentLb.option?.src || ''}
-                alt={currentLb.shot.title}
-                className="mx-auto max-h-[60vh] w-auto object-contain"
-              />
+              {(() => {
+                const { isSequence, sequenceOptions } = getActiveSequence(currentLb.shot);
+                if (isSequence) {
+                  return (
+                    <div
+                      className={`grid gap-1 bg-black p-2 ${
+                        sequenceOptions.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+                      }`}
+                    >
+                      {sequenceOptions.map((sq, sqIdx) => (
+                        <div key={sq.id} className="relative overflow-hidden rounded-lg bg-black">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={sq.src}
+                            alt={`${currentLb.shot.id} Plano ${sqIdx + 1}`}
+                            className="aspect-video w-full object-cover"
+                          />
+                          <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-xs font-bold text-[#FFC557] backdrop-blur">
+                            Plano {sqIdx + 1} · {sq.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+                return (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={currentLb.option?.src || ''}
+                    alt={currentLb.shot.title}
+                    className="mx-auto max-h-[60vh] w-auto object-contain"
+                  />
+                );
+              })()}
             </div>
 
             <div className="space-y-2.5 border-t border-white/10 p-4 sm:p-5">
-              {/* Option switcher inside Lightbox too (+ Catalog picker!) */}
+              {/* Option switcher inside Lightbox too (+ Catalog picker + Secuencia toggle!) */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Opción de imagen:
+                  {getActiveSequence(currentLb.shot).isSequence ? 'Planos en secuencia:' : 'Opción de imagen:'}
                 </span>
                 {getEffectiveOptions(currentLb.shot).map((opt, idx) => {
-                  const isSelected = getActiveOption(currentLb.shot).idx === idx;
+                  const { isSequence, sequenceOptions } = getActiveSequence(currentLb.shot);
+                  const seqIdx = isSequence ? sequenceOptions.findIndex((o) => o.id === opt.id) : -1;
+                  const isSelected = isSequence ? seqIdx >= 0 : getActiveOption(currentLb.shot).idx === idx;
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => handleSelectOption(currentLb.shot.id, idx, opt.label)}
+                      onClick={() => handleOptionPillClick(currentLb.shot, opt, idx)}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
                         isSelected
                           ? 'bg-[#FFC557] text-[#0B0D14] font-semibold'
                           : 'border border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/35'
                       }`}
                     >
-                      <ImageIcon className="h-3 w-3" />
+                      {isSequence && seqIdx >= 0 ? (
+                        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#111428] text-[10px] font-bold text-[#FFC557]">
+                          {seqIdx + 1}
+                        </span>
+                      ) : (
+                        <ImageIcon className="h-3 w-3" />
+                      )}
                       <span>{opt.label}</span>
                     </button>
                   );
@@ -3198,6 +3549,20 @@ export default function Zinc75StoryboardClient() {
                 >
                   <Plus className="h-3 w-3" />
                   <span>Elegir del catálogo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleSequenceMode(currentLb.shot)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    getActiveSequence(currentLb.shot).isSequence
+                      ? 'border-[#FF6F57]/60 bg-[#FF6F57]/20 text-[#FFB4A6]'
+                      : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/50 hover:text-[#FFE09A]'
+                  }`}
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>
+                    {getActiveSequence(currentLb.shot).isSequence ? 'Secuencia ON' : 'Modo Secuencia'}
+                  </span>
                 </button>
               </div>
 
@@ -3657,182 +4022,6 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* OPTION 3: LIVE ANIMATED TRANSITION PREVIEW PLAYER (Real Frame A -> Frame B visual effect) */}
-      {activeTransitionFrom && activeTransitionTo && activeTransitionFrom.transitionOut && (
-        <div
-          className="fixed inset-0 z-[58] flex items-center justify-center bg-[#05050A]/85 p-4 backdrop-blur-md print:hidden"
-          onClick={() => setTransitionPreviewShotId(null)}
-        >
-          {(() => {
-            const tr = activeTransitionFrom.transitionOut!;
-            const optA = getActiveOption(activeTransitionFrom).option;
-            const optB = getActiveOption(activeTransitionTo).option;
-            const curTrIdx = transitionShots.findIndex((s) => s.id === activeTransitionFrom.id);
-
-            return (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-3xl overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
-              >
-                <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#121624] px-5 py-3.5">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
-                        {activeTransitionFrom.id} → {activeTransitionTo.id}
-                      </span>
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#FFE09A]">
-                        {tr.label}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-zinc-300">{tr.detail}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTransitionPreviewShotId(null)}
-                    className="rounded-lg border border-white/12 p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-
-                {/* Real 16:9 Animated Cinema Stage */}
-                <div
-                  key={`${activeTransitionFrom.id}-${transitionReplayKey}`}
-                  className="relative aspect-video w-full overflow-hidden bg-black"
-                >
-                  {/* Frame A */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={optA?.src || ''}
-                    alt={activeTransitionFrom.id}
-                    className={`absolute inset-0 h-full w-full object-cover ${
-                      tr.type === 'fade' ? 'tr-anim-fade-a' : ''
-                    }`}
-                  />
-
-                  {/* Frame B with real CSS transition animation */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={optB?.src || ''}
-                    alt={activeTransitionTo.id}
-                    className={`absolute inset-0 h-full w-full object-cover ${
-                      tr.type === 'dissolve'
-                        ? 'tr-anim-dissolve-b'
-                        : tr.type === 'wipe'
-                          ? 'tr-anim-wipe-b'
-                          : tr.type === 'match'
-                            ? 'tr-anim-match-b'
-                            : tr.type === 'lcut'
-                              ? 'tr-anim-lcut-b'
-                              : 'tr-anim-fade-b'
-                    }`}
-                  />
-
-                  {/* Special visual overlays per transition type */}
-                  {tr.type === 'dissolve' && (
-                    <div className="tr-anim-dissolve-flash pointer-events-none absolute inset-0 bg-gradient-to-tr from-[#FFC557]/55 via-amber-200/60 to-white/40 mix-blend-screen" />
-                  )}
-
-                  {tr.type === 'wipe' && (
-                    <div className="tr-anim-wipe-bar pointer-events-none absolute inset-y-0 w-10 -skew-x-12 bg-gradient-to-r from-transparent via-[#FFC557] to-[#FF6F57] shadow-[0_0_28px_rgba(255,197,87,0.85)]" />
-                  )}
-
-                  {tr.type === 'match' && (
-                    <div className="tr-anim-match-guide pointer-events-none absolute inset-x-0 top-[36%] flex items-center">
-                      <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#FFC557] to-transparent shadow-[0_0_12px_rgba(255,197,87,0.9)]" />
-                      <span className="absolute right-4 -top-5 rounded bg-black/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
-                        Eje de ojos sincronizado
-                      </span>
-                    </div>
-                  )}
-
-                  {tr.type === 'lcut' && (
-                    <div className="pointer-events-none absolute inset-x-4 bottom-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/40 bg-black/75 px-3.5 py-2 backdrop-blur-md">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-200">
-                        <Mic className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>Audio de {activeTransitionTo.id} entra primero</span>
-                      </div>
-                      <div className="flex h-5 items-end gap-1">
-                        {[0.5, 0.9, 0.65, 1, 0.75, 0.95, 0.6, 0.85].map((h, idx) => (
-                          <span
-                            key={idx}
-                            className="tr-anim-lcut-audio w-1 rounded-full bg-emerald-400"
-                            style={{
-                              height: `${Math.round(h * 18)}px`,
-                              animationDelay: `${idx * 0.08}s`,
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Top A / B labels */}
-                  <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between">
-                    <span className="rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 backdrop-blur">
-                      A · {activeTransitionFrom.id}: {activeTransitionFrom.title}
-                    </span>
-                    <span className="rounded-md bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-[#FFC557] backdrop-blur">
-                      B · {activeTransitionTo.id}: {activeTransitionTo.title}
-                    </span>
-                  </div>
-
-                  {/* Live Loop Progress Bar */}
-                  <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
-                    <div className="tr-anim-progress h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557]" />
-                  </div>
-                </div>
-
-                {/* Controls Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0A0C12] px-5 py-3.5">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTransitionReplayKey((k) => k + 1)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/12 cursor-pointer"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 text-[#FFC557]" />
-                      <span>Repetir</span>
-                    </button>
-                    <span className="text-xs text-zinc-400">
-                      Transición {curTrIdx + 1} de {transitionShots.length}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prevIdx =
-                          (curTrIdx - 1 + transitionShots.length) % transitionShots.length;
-                        setTransitionPreviewShotId(transitionShots[prevIdx].id);
-                        setTransitionReplayKey((k) => k + 1);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Anterior</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextIdx = (curTrIdx + 1) % transitionShots.length;
-                        setTransitionPreviewShotId(transitionShots[nextIdx].id);
-                        setTransitionReplayKey((k) => k + 1);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] hover:brightness-105 cursor-pointer"
-                    >
-                      <span>Siguiente transición</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
       {/* LARGE CATALOG PICKER POP-UP ("+" button inside every Toma) */}
       {activePickerShot && (
         <div
@@ -4272,25 +4461,54 @@ export default function Zinc75StoryboardClient() {
                     <div className="grid grid-cols-2 gap-4">
                       {slide.shots.map((shot) => {
                         const { option } = getActiveOption(shot);
+                        const { isSequence, sequenceOptions } = getActiveSequence(shot);
                         return (
                           <article
                             key={shot.id}
                             className="print-keep-together flex flex-col overflow-hidden rounded-xl border border-zinc-300 bg-white"
                           >
                             <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={option?.src || ''}
-                                alt={shot.id}
-                                className="h-full w-full object-cover"
-                              />
+                              {isSequence ? (
+                                <div
+                                  className={`grid h-full w-full gap-[2px] bg-black ${
+                                    sequenceOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                                  }`}
+                                >
+                                  {sequenceOptions.map((sq, sqIdx) => (
+                                    <div key={sq.id} className="relative h-full w-full overflow-hidden">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={sq.src}
+                                        alt={`${shot.id}-${sqIdx + 1}`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                      <span className="absolute bottom-1 left-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
+                                        {sqIdx + 1}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={option?.src || ''}
+                                  alt={shot.id}
+                                  className="h-full w-full object-cover"
+                                />
+                              )}
                               <span className="absolute left-2 top-2 rounded-md bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
                                 {shot.id} · {shot.timecode}
                               </span>
-                              {option?.isConcept && (
-                                <span className="absolute right-2 top-2 rounded-md bg-[#FFC557] px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#111428]">
-                                  Concepto visual
+                              {isSequence ? (
+                                <span className="absolute right-2 top-2 rounded-md bg-black/85 px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#FFC557]">
+                                  Secuencia · {sequenceOptions.length} planos
                                 </span>
+                              ) : (
+                                option?.isConcept && (
+                                  <span className="absolute right-2 top-2 rounded-md bg-[#FFC557] px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#111428]">
+                                    Concepto visual
+                                  </span>
+                                )
                               )}
                             </div>
 
@@ -4300,7 +4518,11 @@ export default function Zinc75StoryboardClient() {
                                   {shot.visualRole}
                                 </span>
                                 <span className="truncate font-mono text-zinc-600">
-                                  {option?.label}
+                                  {isSequence
+                                    ? sequenceOptions
+                                        .map((o, i) => `${i + 1}:${o.catalogId ? `#${o.catalogId}` : o.label}`)
+                                        .join(' → ')
+                                    : option?.label}
                                 </span>
                               </div>
 

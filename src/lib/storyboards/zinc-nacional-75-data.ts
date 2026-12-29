@@ -42,13 +42,6 @@ export interface ShotVisualOption {
   catalogShotKey?: string;
 }
 
-export interface ShotTransitionOut {
-  type: 'lcut' | 'dissolve' | 'wipe' | 'match' | 'fade';
-  label: string;
-  toShotId: string;
-  detail: string;
-}
-
 export interface StoryboardShot {
   id: string; // T01..T26
   sceneId: string; // ESC01..ESC06
@@ -56,6 +49,10 @@ export interface StoryboardShot {
   durationSec: number;
   title: string;
   scriptLine: string;
+  /** Optional phrase splits aligned with multi-plano sequence [Plano 1, Plano 2, ...] */
+  scriptBeats?: string[];
+  /** Optional default multi-plano sequence (2-3 option IDs in playback order) */
+  defaultSequenceIds?: string[];
   locationName: string;
   /** Section anchor inside /catalogo/zinc-nacional#<catalogSectionId> */
   catalogSectionId?: string;
@@ -63,8 +60,6 @@ export interface StoryboardShot {
   visualAction: string;
   defaultEditorNote: string;
   visualRole: VisualRole;
-  /** Key cinematic transition to the next shot (only set on narrative pivot shots) */
-  transitionOut?: ShotTransitionOut;
 }
 
 export interface StoryboardScene {
@@ -367,6 +362,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 5,
     title: 'Inicio de jornada — Colaboradores en explanada arbolada',
     scriptLine: '«...Cuando el propósito de cada día es alcanzar la excelencia y proteger el entorno que nos rodea...»',
+    scriptBeats: [
+      '«...Cuando el propósito de cada día es alcanzar la excelencia»',
+      '«y proteger el entorno que nos rodea...»',
+    ],
+    defaultSequenceIds: ['cat-107', 'cat-111'],
     locationName: '12. Vialidades Arboladas, Explanada y Flotilla ZN',
     catalogSectionId: '12_Accesos_Exteriores_y_Camiones',
     options: [
@@ -375,7 +375,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
       catOpt(109, 'Equipo en vialidad verde'),
     ],
     visualAction:
-      'Plano general acompañando a colaboradores caminando por la explanada arbolada hacia planta con los silos blancos y cielo limpio al fondo.',
+      'Secuencia en 2 planos: (1) explanada amplia con silos blancos reflejando excelencia operativa, cortando a (2) colaboradores caminando por la vialidad arbolada verde.',
     defaultEditorNote:
       '• Palabras clave suaves en pantalla (esquina libre): "Excelencia · Entorno".',
     visualRole: 'Operación / Planta',
@@ -387,6 +387,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 5,
     title: 'Escala industrial viva — Hornos Rotatorios Waelz',
     scriptLine: '«...cada esfuerzo se convierte en evolución continua...»',
+    scriptBeats: [
+      '«...cada esfuerzo»',
+      '«se convierte en evolución continua...»',
+    ],
+    defaultSequenceIds: ['cat-11', 'cat-9'],
     locationName: '01. Hornos Rotatorios Waelz',
     catalogSectionId: '01_Hornos_Rotatorios_Waelz',
     options: [
@@ -419,12 +424,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Línea gráfica / shape limpio de transición hacia el corte de Entrevista 1.',
     visualRole: 'Operación / Planta',
-    transitionOut: {
-      type: 'lcut',
-      label: 'Enlace de voz (L-Cut)',
-      toShotId: 'T05',
-      detail: 'Voz en off cede la frase a la voz de Entrevista 1 antes del corte a cámara.',
-    },
   },
 
   // ================= ESCENA 02 (T05 – T07) =================
@@ -435,6 +434,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 7,
     title: 'ENTREVISTA 1 — Operario / Ingeniero en Planta',
     scriptLine: '«...Y esa evolución se vive aquí adentro. Cada detalle que cuidamos en la línea...»',
+    scriptBeats: [
+      '«...Y esa evolución se vive aquí adentro.»',
+      '«Cada detalle que cuidamos en la línea...»',
+    ],
+    defaultSequenceIds: ['c-ent1', 'cat-12'],
     locationName: '01. Hornos Waelz / 08. Cuarto de Control con vista a planta',
     catalogSectionId: '08_Cuartos_Control_y_Subestacion',
     options: [
@@ -443,7 +447,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
       catOpt(12, 'Supervisor en planta'),
     ],
     visualAction:
-      'Entrevista a dos planos (medio + cerrado). Colaborador en tercio izquierdo mirando hacia el entrevistador con fondo industrial vivo suavemente desenfocado.',
+      'Secuencia en 2 planos: (1) entrevista a cámara en tercio izquierdo con fondo industrial vivo, cortando a (2) B-roll operativo supervisando el detalle en línea mientras continúa la voz.',
     defaultEditorNote:
       '• Pleca / Lower third con nombre y puesto del entrevistado usando shape institucional de Zinc Nacional.',
     visualRole: 'Entrevista',
@@ -455,6 +459,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 5,
     title: 'Precisión en línea — Grúa Viajera, Oxzinal y Supervisión',
     scriptLine: '«...nace de nuestro compromiso por brindar confianza...»',
+    scriptBeats: [
+      '«...nace de nuestro compromiso»',
+      '«por brindar confianza...»',
+      '«[Detalle de supervisión]»',
+    ],
+    defaultSequenceIds: ['cat-16', 'cat-27', 'cat-86'],
     locationName: '02. Grúa Viajera · 03. Oxzinal · 09. Mantenimiento',
     catalogSectionId: '02_Grua_Viajera_y_Bandas',
     options: [
@@ -463,7 +473,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
       catOpt(86, 'Supervisión / registro'),
     ],
     visualAction:
-      'Secuencia ágil de operación: grúa viajera descendiendo en claro-oscuro industrial, manos verificando llenado en Oxzinal y detalle de supervisor registrando parámetros.',
+      'Secuencia ágil de 3 planos de operación: grúa viajera descendiendo en claro-oscuro industrial, manos verificando llenado en Oxzinal y detalle de supervisor registrando parámetros.',
     defaultEditorNote:
       '• Sin gráficos pesados; cortes limpios al ritmo de la voz con ligero acento visual en el cambio de plano.',
     visualRole: 'Operación / Planta',
@@ -475,6 +485,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 4,
     title: 'Respaldo global — Almacén simétrico y Espuela Ferroviaria',
     scriptLine: '«...y respaldo a clientes de las más diversas industrias alrededor del mundo.»',
+    scriptBeats: [
+      '«...y respaldo a clientes de las más diversas industrias»',
+      '«alrededor del mundo.»',
+    ],
+    defaultSequenceIds: ['cat-49', 'cat-48'],
     locationName: '05. Espuela Ferroviaria · 06. Almacén Producto Terminado',
     catalogSectionId: '05_Vias_Ferrocarril_y_Tolvas',
     options: [
@@ -497,6 +512,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 6,
     title: 'Compuestos de zinc — Óxido, Sulfato y Lingotes',
     scriptLine: '«Esa es la clave. Porque hoy, ser un líder global en compuestos de zinc, como el óxido y sulfato...»',
+    scriptBeats: [
+      '«Esa es la clave. Porque hoy, ser un líder global en compuestos de zinc,»',
+      '«como el óxido»',
+      '«y sulfato...»',
+    ],
+    defaultSequenceIds: ['cat-37', 'cat-35', 'cat-65'],
     locationName: '03. Planta Óxido de Zinc / Oxzinal · 04. Lingotes',
     catalogSectionId: '03_Oxzinal_Silos_y_Envasadora',
     options: [
@@ -610,12 +631,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Corte limpio hacia Entrevista 2 (sin gráfico para no distraer del cambio de voz).',
     visualRole: 'Operación / Planta',
-    transitionOut: {
-      type: 'lcut',
-      label: 'Puente de voz (J-Cut)',
-      toShotId: 'T14',
-      detail: 'La voz de la Ingeniera completa la frase de VO y abre la Entrevista 2.',
-    },
   },
 
   // ================= ESCENA 04 (T14 – T17) =================
@@ -666,6 +681,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 5,
     title: 'Rigor técnico y normativa — Espectrómetro, análisis y protocolos',
     scriptLine: '«...respetando cada normativa y sumando esfuerzos con las autoridades...»',
+    scriptBeats: [
+      '«...respetando cada normativa»',
+      '«y sumando esfuerzos con las autoridades...»',
+    ],
+    defaultSequenceIds: ['cat-70', 'cat-73', 'cat-113'],
     locationName: '07. Laboratorios de Calidad · 13. Caseta de Seguridad',
     catalogSectionId: '07_Laboratorios_Calidad',
     options: [
@@ -707,6 +727,12 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 6,
     title: 'El legado se construye con personas — Rostros de toda la planta',
     scriptLine: '«Ese es verdaderamente el legado que forjamos a diario. Porque una historia como la nuestra no se sostiene sola; se construye con personas...»',
+    scriptBeats: [
+      '«Ese es verdaderamente el legado que forjamos a diario.»',
+      '«Porque una historia como la nuestra no se sostiene sola;»',
+      '«se construye con personas...»',
+    ],
+    defaultSequenceIds: ['cat-103', 'cat-97', 'cat-38'],
     locationName: '11. Oficinas · 10. Servicio Médico · 04. Lingotes',
     catalogSectionId: '11_Oficinas_y_Sala_Capacitacion',
     options: [
@@ -720,12 +746,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Shape sutil de Zinc Nacional pasando detrás de los sujetos en el retrato grupal para dar dinamismo editorial.',
     visualRole: 'Comunidad / Entorno',
-    transitionOut: {
-      type: 'dissolve',
-      label: 'Disolvencia histórica',
-      toShotId: 'T19',
-      detail: 'Destello cálido / cross-dissolve del presente hacia archivo histórico 1951 → 2026.',
-    },
   },
   {
     id: 'T19',
@@ -754,6 +774,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 6,
     title: 'Comunidad y entorno — Campos Deportivos, Escuelas y Parque',
     scriptLine: '«...trabajamos siempre pensando en el bien de nuestras comunidades y desarrollando nuestro entorno...»',
+    scriptBeats: [
+      '«...trabajamos siempre pensando en el bien de nuestras comunidades»',
+      '«y desarrollando nuestro entorno...»',
+    ],
+    defaultSequenceIds: ['cat-141', 'cat-195', 'cat-202'],
     locationName: '15. Campos Deportivos ZN · 19. Escuelas y Parque Comunitario',
     catalogSectionId: '19_Locaciones_Externas_Escuelas_y_Parque',
     options: [
@@ -775,6 +800,11 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 6,
     title: 'Paso cada vez más limpio y seguro',
     scriptLine: '«...asegurando que nuestro paso por el mundo sea cada vez más limpio y seguro...»',
+    scriptBeats: [
+      '«...asegurando que nuestro paso por el mundo sea cada vez más limpio»',
+      '«y seguro...»',
+    ],
+    defaultSequenceIds: ['cat-109', 'cat-118', 'cat-161'],
     locationName: '12. Vialidades Arboladas · 13. Caseta de Seguridad',
     catalogSectionId: '13_Caseta_Seguridad_y_Filtros',
     options: [
@@ -787,12 +817,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Transición limpia por movimiento hacia la secuencia de vida diaria (T22).',
     visualRole: 'Comunidad / Entorno',
-    transitionOut: {
-      type: 'wipe',
-      label: 'Wipe gráfico ZN',
-      toShotId: 'T22',
-      detail: 'Barrido fluido con shape de Zinc Nacional cruzando de la planta a la vida cotidiana.',
-    },
   },
   {
     id: 'T22',
@@ -832,12 +856,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Shape sutil de Zinc Nacional pasando por detrás del colaborador (rotoscopia limpia) para dar cierre premium.',
     visualRole: 'Entrevista',
-    transitionOut: {
-      type: 'match',
-      label: 'Match-cut ojos',
-      toShotId: 'T24',
-      detail: 'Corte exacto manteniendo altura de ojos y sonrisa hacia la segunda voz.',
-    },
   },
   {
     id: 'T24',
@@ -857,12 +875,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Match-cut exacto a la línea de ojos de T23, sin texto para mantener el foco en la sonrisa.',
     visualRole: 'Entrevista',
-    transitionOut: {
-      type: 'match',
-      label: 'Match-cut ojos',
-      toShotId: 'T25',
-      detail: 'Mismo eje de mirada y ritmo para rematar la frase en exteriores.',
-    },
   },
   {
     id: 'T25',
@@ -883,12 +895,6 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     defaultEditorNote:
       '• Match-cut exacto a ojos; fundido suave hacia toma aérea final de Packshot (T26).',
     visualRole: 'Entrevista',
-    transitionOut: {
-      type: 'fade',
-      label: 'Fundido a Packshot',
-      toShotId: 'T26',
-      detail: 'Transición suave hacia toma aérea al atardecer y logotipo 75 Años.',
-    },
   },
   {
     id: 'T26',

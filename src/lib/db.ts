@@ -195,6 +195,14 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (storyboard_slug, shot_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_shot_sequences (
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    option_ids_json TEXT NOT NULL DEFAULT '[]',
+    updated_by TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (storyboard_slug, shot_id)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -1249,6 +1257,7 @@ export interface StoryboardActivityRecord {
 export interface StoryboardShotExtrasRecord {
   addedCatalogIds: number[];
   excludedOptionIds: string[];
+  sequenceOptionIds?: string[] | null;
   updatedBy: string | null;
   updatedAt: string;
 }
@@ -1342,9 +1351,34 @@ export async function getStoryboardState(storyboardSlug: string): Promise<{
     shotExtras[String(r.shot_id)] = {
       addedCatalogIds: added,
       excludedOptionIds: excluded,
+      sequenceOptionIds: null,
       updatedBy: r.updated_by ? String(r.updated_by) : null,
       updatedAt: String(r.updated_at || ''),
     };
+  }
+
+  const seqRows = await db.all(
+    'SELECT shot_id, option_ids_json, updated_by, updated_at FROM storyboard_shot_sequences WHERE storyboard_slug = ?',
+    [storyboardSlug]
+  );
+  for (const r of seqRows) {
+    const sid = String(r.shot_id);
+    let seqIds: string[] = [];
+    try {
+      const parsed = JSON.parse(String(r.option_ids_json || '[]'));
+      if (Array.isArray(parsed)) seqIds = parsed.map(String).filter(Boolean).slice(0, 3);
+    } catch {}
+    if (!shotExtras[sid]) {
+      shotExtras[sid] = {
+        addedCatalogIds: [],
+        excludedOptionIds: [],
+        sequenceOptionIds: seqIds,
+        updatedBy: r.updated_by ? String(r.updated_by) : null,
+        updatedAt: String(r.updated_at || ''),
+      };
+    } else {
+      shotExtras[sid].sequenceOptionIds = seqIds;
+    }
   }
 
   return { shots, comments, editorNotes, activity, shotExtras };
@@ -1356,6 +1390,7 @@ export async function upsertStoryboardShotExtras(
   patch: {
     addedCatalogIds?: number[];
     excludedOptionIds?: string[];
+    sequenceOptionIds?: string[] | null;
     updatedBy?: string | null;
   }
 ): Promise<StoryboardShotExtrasRecord> {
@@ -1407,7 +1442,49 @@ export async function upsertStoryboardShotExtras(
     );
   }
 
-  return { addedCatalogIds, excludedOptionIds, updatedBy, updatedAt: now };
+  let sequenceOptionIds: string[] | null = null;
+  if (patch.sequenceOptionIds !== undefined) {
+    if (patch.sequenceOptionIds === null) {
+      await db.run(
+        'DELETE FROM storyboard_shot_sequences WHERE storyboard_slug = ? AND shot_id = ?',
+        [storyboardSlug, shotId]
+      );
+      sequenceOptionIds = null;
+    } else {
+      sequenceOptionIds = Array.from(
+        new Set(patch.sequenceOptionIds.map(String).filter(Boolean))
+      ).slice(0, 3);
+      const seqJson = JSON.stringify(sequenceOptionIds);
+      const existingSeq = await db.get(
+        'SELECT shot_id FROM storyboard_shot_sequences WHERE storyboard_slug = ? AND shot_id = ?',
+        [storyboardSlug, shotId]
+      );
+      if (existingSeq) {
+        await db.run(
+          'UPDATE storyboard_shot_sequences SET option_ids_json = ?, updated_by = ?, updated_at = ? WHERE storyboard_slug = ? AND shot_id = ?',
+          [seqJson, updatedBy, now, storyboardSlug, shotId]
+        );
+      } else {
+        await db.run(
+          'INSERT INTO storyboard_shot_sequences (storyboard_slug, shot_id, option_ids_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)',
+          [storyboardSlug, shotId, seqJson, updatedBy, now]
+        );
+      }
+    }
+  } else {
+    const existingSeq = await db.get(
+      'SELECT option_ids_json FROM storyboard_shot_sequences WHERE storyboard_slug = ? AND shot_id = ?',
+      [storyboardSlug, shotId]
+    );
+    if (existingSeq) {
+      try {
+        const parsed = JSON.parse(String(existingSeq.option_ids_json || '[]'));
+        if (Array.isArray(parsed)) sequenceOptionIds = parsed.map(String).filter(Boolean).slice(0, 3);
+      } catch {}
+    }
+  }
+
+  return { addedCatalogIds, excludedOptionIds, sequenceOptionIds, updatedBy, updatedAt: now };
 }
 
 export async function logStoryboardActivity(
@@ -1480,6 +1557,7 @@ export async function resetStoryboardState(
   await db.run('DELETE FROM storyboard_comments WHERE storyboard_slug = ?', [storyboardSlug]);
   await db.run('DELETE FROM storyboard_activity_log WHERE storyboard_slug = ?', [storyboardSlug]);
   await db.run('DELETE FROM storyboard_shot_extras WHERE storyboard_slug = ?', [storyboardSlug]);
+  await db.run('DELETE FROM storyboard_shot_sequences WHERE storyboard_slug = ?', [storyboardSlug]);
   if (includeEditorNotes) {
     await db.run('DELETE FROM storyboard_editor_notes WHERE storyboard_slug = ?', [storyboardSlug]);
   }

@@ -51,6 +51,7 @@ export async function PATCH(
       editorNote?: string;
       addedCatalogIds?: number[];
       excludedOptionIds?: string[];
+      sequenceOptionIds?: string[] | null;
       extraActionSummary?: string;
       updatedBy?: string | null;
     };
@@ -63,11 +64,21 @@ export async function PATCH(
         ? body.updatedBy.trim().slice(0, 80)
         : 'Invitado';
 
-    // Handle added catalog options (+) or per-shot excluded options ("No usar aquí")
-    if (Array.isArray(body.addedCatalogIds) || Array.isArray(body.excludedOptionIds)) {
+    // Handle added catalog options (+), per-shot excluded options, or Multi-Plano sequence updates
+    if (
+      Array.isArray(body.addedCatalogIds) ||
+      Array.isArray(body.excludedOptionIds) ||
+      body.sequenceOptionIds !== undefined
+    ) {
       const extrasRecord = await upsertStoryboardShotExtras(slug, shotId, {
         addedCatalogIds: Array.isArray(body.addedCatalogIds) ? body.addedCatalogIds : undefined,
         excludedOptionIds: Array.isArray(body.excludedOptionIds) ? body.excludedOptionIds : undefined,
+        sequenceOptionIds:
+          body.sequenceOptionIds === null
+            ? null
+            : Array.isArray(body.sequenceOptionIds)
+              ? body.sequenceOptionIds
+              : undefined,
         updatedBy: actor,
       });
       if (typeof body.selectedOptionIdx === 'number') {
