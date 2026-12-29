@@ -27,7 +27,7 @@ export default function ZincLocationCatalog() {
       clientName: 'Zinc Nacional',
       clientLogoSrc: '/catalogo/zinc-nacional/brand/zinc-nacional-white.png',
       clientLogoAlt: 'Zinc Nacional',
-      kicker: 'Scouting Visual',
+      kicker: 'Scouting Digital',
       heroTitlePrefix: 'Catálogo de Locaciones',
       heroTitleAccent: 'Zinc Nacional',
       heroDescription:
