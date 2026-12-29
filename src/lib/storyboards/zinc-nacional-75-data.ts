@@ -7,6 +7,29 @@ export type ProductionSource =
   | 'Stock'
   | 'Por definir';
 
+export type MessagePillar =
+  | 'Líder global en zinc'
+  | 'Óxido y sulfato de zinc'
+  | 'Diversas industrias'
+  | 'Enfoque al cliente'
+  | 'Comunidad y entorno'
+  | 'Normativa y autoridades'
+  | 'Sustentabilidad'
+  | 'Legado 75 años y gente'
+  | 'Vida diaria';
+
+export const MESSAGE_PILLARS: MessagePillar[] = [
+  'Líder global en zinc',
+  'Óxido y sulfato de zinc',
+  'Diversas industrias',
+  'Enfoque al cliente',
+  'Comunidad y entorno',
+  'Normativa y autoridades',
+  'Sustentabilidad',
+  'Legado 75 años y gente',
+  'Vida diaria',
+];
+
 export interface ShotVisualOption {
   id: string;
   label: string;
@@ -28,6 +51,7 @@ export interface StoryboardShot {
   lightingAudio: string;
   observations?: string;
   productionSource: ProductionSource;
+  messagePillars: MessagePillar[];
 }
 
 export interface StoryboardScene {
@@ -66,6 +90,13 @@ export interface ValidationItem {
   affectsShots: string;
 }
 
+export interface PrepGuideSection {
+  id: string;
+  title: string;
+  subtitle: string;
+  items: string[];
+}
+
 // Fast lookup of every verified real shot from the Zinc Nacional catalog
 const ZINC_SHOT_BY_ID: Record<number, { src: string; clipName: string }> = {};
 for (const loc of ZINC_CATALOG_LOCATIONS) {
@@ -96,8 +127,12 @@ function conceptOpt(id: string, filename: string, shortDesc: string): ShotVisual
 
 export const STORYBOARD_META = {
   slug: 'zinc-nacional-75',
-  projectTitle: 'Video Institucional — 75 Años Zinc Nacional',
+  kickerLabel: 'Escaleta y Storyboard Visual',
+  heroMainTitle: '75 Años Zinc Nacional',
+  heroSubtitle: 'Video Institucional Conmemorativo',
   proposalName: 'Propuesta B v1.2 Aprobada',
+  privacyNotice:
+    'Plataforma y contenido de carácter estrictamente privado y confidencial para uso exclusivo de MANGOAMARGO y Zinc Nacional. Queda prohibida su reproducción, difusión o distribución total o parcial a terceros sin autorización previa.',
   clientName: 'Zinc Nacional',
   agencyName: 'MANGOAMARGO',
   synopsisTitle: 'Sinopsis',
@@ -112,6 +147,62 @@ export const STORYBOARD_META = {
   agencyLogo: '/brand/wordmark-2.svg',
   dateLabel: 'Diciembre 2026',
 };
+
+export const PREP_GUIDE_SECTIONS: PrepGuideSection[] = [
+  {
+    id: 'coordinacion',
+    title: '1. Permisos, Jefaturas y Disposición del Equipo',
+    subtitle: 'Para evitar retrasos en planta y asegurar tomas naturales.',
+    items: [
+      'Confirmar con anticipación el visto bueno de gerentes y jefes directos de cada área para que las personas participantes estén disponibles en su horario asignado.',
+      'Comunicar previamente al personal que aparecerá a cuadro que, por estándares de cine y luz, algunas tomas podrán repetirse las veces necesarias hasta quedar impecables.',
+      'Designar un enlace interno de planta que acompañe los traslados entre áreas y agilice accesos de seguridad.',
+    ],
+  },
+  {
+    id: 'uniforme_epp',
+    title: '2. Uniformes, Logotipo Vigente y EPP en Estado Nuevo',
+    subtitle: 'Detalle crítico de imagen corporativa en video 4K.',
+    items: [
+      'Logotipo oficial vigente únicamente: verificar que ningún casco, camisola, chaleco, vehículo o letrero en cuadro muestre el logotipo antiguo de Zinc Nacional (solo la imagen actual).',
+      'Se recomienda ampliamente a la empresa proporcionar juegos nuevos de uniforme y EPP exclusivos para el rodaje, garantizando que todo el personal luzca reluciente.',
+      'Armonía de color y tallas: cuidar que la camisola de manga larga y el pantalón sean de la talla adecuada y del mismo tono/desgaste (evitar mezclar mezclilla nueva con prendas deslavadas o rotas).',
+      'EPP completo e impecable: casco limpio sin calcomanías ajenas ni raspones severos, lentes de seguridad transparentes sin rayones, guantes nuevos, botas de seguridad limpias y mascarilla/respirador en perfecto estado.',
+      'Accesorios y detalles: cinturón y calzado en buen estado; definir previamente la política a cámara para relojes, pulseras y tatuajes visibles (ocultar o mantener de manera uniforme).',
+    ],
+  },
+  {
+    id: 'imagen_personal',
+    title: '3. Imagen Personal de Colaboradores a Cuadro',
+    subtitle: 'Presentación cuidada y coherente con las políticas internas.',
+    items: [
+      'Personal bien peinado y con presentación aseada.',
+      'Respetar la política interna de vello facial en planta (sin barba; en caso de portar bigote permitido, llevarlo bien delineado y aseado).',
+      'Para perfiles en oficinas o entrevistas sin uniforme operativo, elegir prendas lisas en tonos neutros o institucionales (evitar rayas muy finas, estampados llamativos o marcas externas visibles).',
+    ],
+  },
+  {
+    id: 'instalaciones',
+    title: '4. Estado Estético de Instalaciones y Áreas Verdes',
+    subtitle: 'En 4K cada detalle del fondo suma credibilidad y orgullo.',
+    items: [
+      'Áreas muy limpias y ordenadas, libres de basura, materiales acumulados o vehículos ajenos estacionados en el fondo.',
+      'Verificar que la pintura de muros, estructuras y señalamientos se encuentre en excelente estado, sin focos fundidos ni grietas notorias en paredes, pisos o vialidades.',
+      'Asegurar que las áreas verdes, vialidades arboladas y el vivero estén podados, regados y en óptimo estado estético.',
+      'Revisar que cualquier logotipo, lona o señalética instalada en las zonas de grabación corresponda a la identidad vigente y esté limpia y tensa.',
+    ],
+  },
+  {
+    id: 'entrevistas_horarios',
+    title: '5. Condiciones de Entrevistas y Horarios Óptimos de Luz',
+    subtitle: 'Clave para audio limpio y fotografía cinematográfica.',
+    items: [
+      'Espacios de entrevista: seleccionar y reservar lugares silenciosos, con clima confortable y sin interrupciones, tránsito de personal ni ruido constante de maquinaria durante la grabación de voz.',
+      'Horarios de exteriores: priorizar mañana temprana (7:00–10:00 am) y tarde (3:30–6:00 pm). Evitar grabar rostros y exteriores en pleno mediodía (11:30 am – 2:30 pm), cuando la luz cenital genera sombras duras poco favorecedoras.',
+      'Vuelos de dron: coordinar permisos con anticipación y aprovechar ventanas de amanecer o atardecer con cielo despejado.',
+    ],
+  },
+];
 
 export const STORYBOARD_SCENES: StoryboardScene[] = [
   {
@@ -213,6 +304,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Hora dorada natural (amanecer o atardecer). Ambiente sutil de planta y arranque musical.',
     observations: 'Tramitar permiso interno de vuelo con anticipación; contamos con archivo de respaldo si el clima complica el vuelo.',
     productionSource: 'Archivo',
+    messagePillars: ['Líder global en zinc', 'Legado 75 años y gente'],
   },
   {
     id: 'T02',
@@ -230,8 +322,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Plano general acompañando a 2–3 colaboradores caminando por la explanada arbolada hacia planta con los silos blancos y cielo limpio al fondo.',
     lightingAudio: 'Luz natural suave de primera hora (7:30–8:30 am). Sin audio directo, solo ambiente ligero.',
-    observations: 'Asegurar uniformes limpios y EPP completo en el grupo que camina a cuadro.',
+    observations: 'Asegurar uniformes nuevos y armónicos, logotipo vigente y EPP completo impecable en el grupo.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Legado 75 años y gente', 'Sustentabilidad'],
   },
   {
     id: 'T03',
@@ -251,25 +344,27 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Contraste cálido real del horno activo en interior y luz natural en exterior.',
     observations: 'EPP térmico obligatorio para personal en área de hornos y respetar distancia de seguridad durante vaciado.',
     productionSource: 'Archivo',
+    messagePillars: ['Líder global en zinc', 'Diversas industrias'],
   },
   {
     id: 'T04',
     sceneId: 'ESC01',
     timecode: '0:15 – 0:20',
     durationSec: 5,
-    title: 'Evolución tecnológica — Cuarto de Control SCADA',
+    title: 'Evolución tecnológica — Cuarto de Control',
     scriptLine: '«...No llegamos hasta aquí trabajando igual que ayer...»',
     locationName: '08. Cuartos de Control y Tableros Eléctricos',
     options: [
-      catOpt(77, 'Cabina SCADA vista planta'),
-      catOpt(74, 'Monitoreo pantallas'),
+      catOpt(77, 'Cuarto de control vista planta'),
+      catOpt(74, 'Monitoreo en pantallas'),
       catOpt(78, 'Consola de control'),
     ],
     visualAction:
-      'Encuadre sobre el hombro en cabina de control mirando pantallas digitales SCADA mientras a través del ventanal se observa la planta Waelz operando; transición natural hacia la Entrevista 1.',
+      'Encuadre sobre el hombro dentro del cuarto de control mirando las pantallas de operación mientras a través del ventanal se observa la planta Waelz trabajando; transición natural hacia la Entrevista 1.',
     lightingAudio: 'Luz controlada interior equilibrada con la luminosidad del ventanal exterior.',
-    observations: 'Confirmar que las pantallas visibles no muestren datos sensibles o confidenciales de producción.',
+    observations: 'Confirmar que las pantallas visibles no muestren datos sensibles o confidenciales de operación.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Líder global en zinc', 'Normativa y autoridades'],
   },
 
   // ================= ESCENA 02 =================
@@ -280,7 +375,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     durationSec: 7,
     title: 'ENTREVISTA 1 — Operario / Ingeniero en Planta',
     scriptLine: '«...Y esa evolución se vive aquí adentro. Cada detalle que cuidamos en la línea...»',
-    locationName: '01. Hornos Waelz / 08. Cabina con vista a planta',
+    locationName: '01. Hornos Waelz / 08. Cuarto de Control con vista a planta',
     options: [
       conceptOpt('c-ent1', 'sb_01_entrevista1.jpg', 'Concepto visual (Tercio izq.)'),
       catOpt(79, 'Técnico en tableros'),
@@ -289,8 +384,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Entrevista a dos planos (medio + cerrado). Colaborador en tercio izquierdo mirando hacia el entrevistador con fondo industrial vivo suavemente desenfocado.',
     lightingAudio: 'Iluminación cálida suave sobre el rostro + audio limpio en voz directa.',
-    observations: 'Elegir corredor techado o cabina con ventanal hacia los hornos para reducir el ruido de maquinaria en la grabación de voz.',
+    observations: 'Elegir espacio silencioso o cabina con ventanal hacia los hornos para evitar ruido de maquinaria e interrupciones durante la entrevista.',
     productionSource: 'Entrevista',
+    messagePillars: ['Enfoque al cliente', 'Diversas industrias', 'Legado 75 años y gente'],
   },
   {
     id: 'T06',
@@ -308,8 +404,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Secuencia ágil de operación: grúa viajera descendiendo en claro-oscuro industrial, manos verificando llenado en Oxzinal y detalle de supervisor registrando parámetros.',
     lightingAudio: 'Luz industrial natural de nave con alto contraste cinematográfico.',
-    observations: 'Respirador y lentes de seguridad obligatorios para todo el equipo al ingresar a nave de grúa y Oxzinal.',
+    observations: 'Respirador, guantes nuevos y lentes de seguridad obligatorios al ingresar a nave de grúa y Oxzinal.',
     productionSource: 'Archivo',
+    messagePillars: ['Enfoque al cliente', 'Óxido y sulfato de zinc'],
   },
   {
     id: 'T07',
@@ -329,6 +426,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Luz interior limpia de almacén y luz natural de tarde en espuela ferroviaria.',
     observations: 'Coordinar horario exacto de maniobra de la locomotora Rail King con logística para no interrumpir embarques.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Líder global en zinc', 'Diversas industrias', 'Enfoque al cliente'],
   },
 
   // ================= ESCENA 03 =================
@@ -349,8 +447,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Tres detalles cerrados y muy limpios del producto: brillo metálico de bloques de zinc, sacos estibados de Óxido de Zinc MAXIMO 360 y muestra pura de sulfato/óxido en laboratorio.',
     lightingAudio: 'Luz lateral controlada para resaltar texturas metálicas y pureza del polvo blanco.',
-    observations: 'Solicitar a calidad 2 frascos limpios y etiquetados de óxido y sulfato de zinc listos para tomas de detalle.',
+    observations: 'Solicitar a calidad 2 frascos limpios y etiquetados con logotipo vigente de óxido y sulfato de zinc.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Óxido y sulfato de zinc', 'Líder global en zinc'],
   },
   {
     id: 'T09',
@@ -370,6 +469,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Luz natural de mañana o tarde con cielo limpio.',
     observations: 'Aprovechar el mismo bloque de vuelo de dron del Día 1 para optimizar tiempos de autorización.',
     productionSource: 'Archivo',
+    messagePillars: ['Líder global en zinc', 'Diversas industrias'],
   },
   {
     id: 'T10',
@@ -387,8 +487,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Montaje sincronizado con cada frase: despacho ordenado de tarimas ("clientes"), niños y familias felices en campos ZN ("comunidad") y manos sosteniendo planta verde en el Vivero ("ecosistema").',
     lightingAudio: 'Luz natural cálida en exteriores y luz difusa suave bajo malla sombra del vivero.',
-    observations: 'Cuidar continuidad de color cálido entre las tres áreas para que el montaje se sienta cohesivo.',
+    observations: 'Asegurar excelente estado estético de áreas verdes y limpieza visual del almacén.',
     productionSource: 'Archivo',
+    messagePillars: ['Enfoque al cliente', 'Comunidad y entorno', 'Sustentabilidad'],
   },
   {
     id: 'T11',
@@ -408,6 +509,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Luz blanca limpia de laboratorio complementada con luz cálida suave en rostro.',
     observations: 'Grabar este plano inmediatamente antes o después de la Entrevista 2 para mantener exactamente el mismo vestuario.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Sustentabilidad', 'Normativa y autoridades'],
   },
 
   // ================= ESCENA 04 =================
@@ -427,8 +529,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Entrevista encuadrada en tercio derecho (mirando ligeramente hacia la izquierda) para equilibrar visualmente con la Entrevista 1. Fondo luminoso de laboratorio y vegetación exterior.',
     lightingAudio: 'Luz natural difusa + iluminación cálida suave en rostro; espacio silencioso con excelente acústica.',
-    observations: 'Reservar el laboratorio ~90 minutos en horario de baja actividad para evitar interrupciones de equipos o tránsito.',
+    observations: 'Reservar el laboratorio ~90 minutos en horario silencioso y sin tránsito para evitar interrupciones.',
     productionSource: 'Entrevista',
+    messagePillars: ['Sustentabilidad', 'Normativa y autoridades'],
   },
   {
     id: 'T13',
@@ -448,6 +551,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Luz natural filtrada bajo la malla sombra del vivero (ideal entre 8:00 y 9:30 am).',
     observations: 'Por confirmar con el cliente si Planta Cartoncillo / Clarificador de Agua entra en este institucional.',
     productionSource: 'Por definir',
+    messagePillars: ['Sustentabilidad', 'Normativa y autoridades'],
   },
   {
     id: 'T14',
@@ -465,8 +569,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Secuencia de rigor y transparencia: especialista operando espectrómetro PerkinElmer, análisis químico de precisión en equipo y control ordenado en caseta de monitoreo.',
     lightingAudio: 'Iluminación interior limpia de laboratorio y caseta.',
-    observations: 'Si Zinc Nacional provee los sellos de certificaciones vigentes (ISO, Industria Limpia, etc.), pueden integrarse como gráficos discretos.',
+    observations: 'Si el cliente provee los sellos de certificaciones vigentes (ISO, Industria Limpia, etc.), pueden integrarse como gráficos discretos.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Normativa y autoridades', 'Óxido y sulfato de zinc'],
   },
   {
     id: 'T15',
@@ -485,6 +590,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Misma atmósfera controlada de T12; respiro breve antes de retomar la Voz en Off.',
     observations: 'Pedir a la entrevistada 2–3 repeticiones naturales de la frase final para elegir la entonación más orgánica.',
     productionSource: 'Entrevista',
+    messagePillars: ['Normativa y autoridades', 'Legado 75 años y gente'],
   },
 
   // ================= ESCENA 05 =================
@@ -505,8 +611,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Ráfaga humana y cálida (3 tomas breves): equipo colaborando en oficinas, médico en consultorio cuidando al personal y cuadrilla de planta sonriendo en equipo.',
     lightingAudio: 'Luz interior cálida y uniforme para favorecer tonos de piel naturales.',
-    observations: 'Procurar diversidad de edades y áreas (veteranos y nuevas generaciones) para reforzar el mensaje de legado.',
+    observations: 'Procurar diversidad de edades y áreas (veteranos y nuevas generaciones), todos con presentación impecable.',
     productionSource: 'Archivo',
+    messagePillars: ['Legado 75 años y gente'],
   },
   {
     id: 'T17',
@@ -526,6 +633,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Crecimiento emotivo en la música con transición sonora sutil.',
     observations: 'Solicitar al cliente de 3 a 5 fotografías históricas en buena resolución (si no hubiera archivo, se resuelve con generaciones de colaboradores actuales).',
     productionSource: 'Por definir',
+    messagePillars: ['Legado 75 años y gente', 'Líder global en zinc'],
   },
   {
     id: 'T18',
@@ -543,9 +651,10 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     ],
     visualAction:
       'Plano amplio emotivo de niños y familias en los Campos Deportivos ZN con los silos al fondo, enlazando con tomas horizontales nuevas en escuela "Apoyando la Educación" y parque comunitario.',
-    lightingAudio: 'Luz de mañana o tarde suave en exteriores comunitarios.',
+    lightingAudio: 'Luz de mañana o tarde suave en exteriores comunitarios (evitar mediodía).',
     observations: 'Las tomas actuales de escuelas y parque en el catálogo (#187–#203) están en formato vertical 9:16; programar captura en horizontal 16:9 y permisos escolares.',
     productionSource: 'Grabar nueva',
+    messagePillars: ['Comunidad y entorno', 'Sustentabilidad'],
   },
   {
     id: 'T19',
@@ -563,8 +672,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Secuencia luminosa que transmite orden y cuidado: corredor verde arbolado interior, equipo de seguridad industrial y vista aérea limpia de la planta rodeada de árboles.',
     lightingAudio: 'Luz natural limpia y fresca de mañana o tarde.',
-    observations: 'Mantener vialidades despejadas de vehículos ajenos durante las tomas de recorrido.',
+    observations: 'Mantener vialidades despejadas de vehículos ajenos y revisar estado de pintura y áreas verdes.',
     productionSource: 'Archivo',
+    messagePillars: ['Sustentabilidad', 'Normativa y autoridades', 'Comunidad y entorno'],
   },
   {
     id: 'T20',
@@ -582,6 +692,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Clímax musical optimista y cálido; cortes rítmicos por movimiento.',
     observations: 'Se propone cubrir con clips 4K licenciados e igualados al mismo color del video para evitar costos de 4 locaciones externas adicionales.',
     productionSource: 'Stock',
+    messagePillars: ['Vida diaria', 'Diversas industrias', 'Enfoque al cliente'],
   },
 
   // ================= ESCENA 06 =================
@@ -601,8 +712,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Colaborador veterano de planta mirando directo a cámara con sonrisa cálida frente a las estibas metálicas de lingotes de zinc.',
     lightingAudio: 'Luz natural suave de tarde con rebote cálido y voz directa limpia.',
-    observations: 'Grabar 3–4 variaciones de ritmo para empatar exactamente la cadencia con las tomas T22 y T23.',
+    observations: 'Grabar 3–4 variaciones de ritmo para empatar exactamente la cadencia con las tomas T22 y T23. Uniforme y casco impecables con logo vigente.',
     productionSource: 'Entrevista',
+    messagePillars: ['Vida diaria', 'Legado 75 años y gente', 'Óxido y sulfato de zinc'],
   },
   {
     id: 'T22',
@@ -619,8 +731,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Corte ágil manteniendo exactamente la misma altura de ojos y encuadre: colaboradora en laboratorio luminoso mirando directo a cámara con sonrisa cercana.',
     lightingAudio: 'Luz blanca limpia con relleno suave; mismo volumen vocal y naturalidad que T21.',
-    observations: 'Aprovechar el mismo horario reservado del Laboratorio en el Día 3.',
+    observations: 'Aprovechar el mismo horario reservado y silencioso del Laboratorio en el Día 3.',
     productionSource: 'Entrevista',
+    messagePillars: ['Vida diaria', 'Enfoque al cliente'],
   },
   {
     id: 'T23',
@@ -638,8 +751,9 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     visualAction:
       'Tercer corte al mismo eje visual: colaborador (o pequeño grupo) en entorno verde luminoso con montañas al fondo, cerrando la frase con calidez genuina.',
     lightingAudio: 'Luz natural difusa en vivero o luz dorada suave en exterior; voz directa limpia.',
-    observations: 'Definir con Zinc Nacional si prefieren 1 sola persona o 2–3 colaboradores sonriendo juntos en el remate final.',
+    observations: 'Definir con el cliente si prefieren 1 sola persona o 2–3 colaboradores sonriendo juntos en el remate final.',
     productionSource: 'Entrevista',
+    messagePillars: ['Vida diaria', 'Comunidad y entorno', 'Enfoque al cliente'],
   },
   {
     id: 'T24',
@@ -659,6 +773,7 @@ export const STORYBOARD_SHOTS: StoryboardShot[] = [
     lightingAudio: 'Cierre musical cálido y resolutivo con cola natural.',
     observations: 'Solicitar vectores oficiales del emblema conmemorativo "75 Años Zinc Nacional" antes de postproducción.',
     productionSource: 'Archivo',
+    messagePillars: ['Legado 75 años y gente', 'Líder global en zinc'],
   },
 ];
 
@@ -673,14 +788,14 @@ export const SHOOT_DAYS: ShootDayPlan[] = [
         zone: 'Exteriores Planta · Vuelo Dron + Explanada Arbolada',
         shots: ['T01', 'T02', 'T09'],
         focus: 'Aprovechar primera luz dorada para tomas aéreas de planta y silos, y caminata de colaboradores ingresando por explanada.',
-        coordinationNote: 'Requiere permiso de vuelo en planta y 3 colaboradores con uniforme limpio y EPP completo.',
+        coordinationNote: 'Requiere permiso de vuelo en planta y 3 colaboradores con uniforme nuevo, logo vigente y EPP completo.',
       },
       {
         time: '09:00 – 11:30',
-        zone: 'Cuarto de Control SCADA + Entrevista 1',
+        zone: 'Cuarto de Control + Entrevista 1',
         shots: ['T04', 'T05'],
-        focus: 'Tomas de monitoreo en cabina SCADA con vista a planta + grabación completa de Entrevista 1 (Operario / Ingeniero).',
-        coordinationNote: 'Bloquear disponibilidad del entrevistado 90 min y elegir zona con bajo ruido ambiental.',
+        focus: 'Tomas de monitoreo en el cuarto de control con vista a planta + grabación completa de Entrevista 1 (Operario / Ingeniero).',
+        coordinationNote: 'Bloquear disponibilidad del entrevistado 90 min y asegurar espacio silencioso sin interrupciones.',
       },
       {
         time: '12:00 – 15:30',
@@ -729,14 +844,14 @@ export const SHOOT_DAYS: ShootDayPlan[] = [
         zone: 'Vivero Zinc Nacional y Corredores Verdes',
         shots: ['T10', 'T13', 'T19', 'T23'],
         focus: 'Cuidado de especies bajo luz difusa de mañana en el vivero + grabación de frase final 3/3 en entorno verde.',
-        coordinationNote: 'Horario clave para aprovechar luz suave; coordinar equipo de jardinería y colaborador de cierre.',
+        coordinationNote: 'Horario clave para evitar sol duro; coordinar equipo de jardinería y colaborador de cierre.',
       },
       {
         time: '10:15 – 12:45',
         zone: 'Laboratorio de Calidad + Entrevista 2',
         shots: ['T11', 'T12', 'T15', 'T22'],
         focus: 'Entrevista 2 completa (Ingeniera Ambiental / Calidad), puente de entrada y frase final 2/3 a cámara.',
-        coordinationNote: 'Reservar laboratorio ~2 horas con mínimo tránsito para garantizar audio limpio.',
+        coordinationNote: 'Reservar laboratorio ~2 horas en ambiente silencioso y sin tránsito para audio limpio.',
       },
       {
         time: '14:00 – 16:00',
@@ -785,7 +900,7 @@ export const SHOOT_DAYS: ShootDayPlan[] = [
         time: '08:00 – 11:30',
         zone: 'Planta Cartoncillo / Clarificador de Agua (Opcional)',
         shots: ['T13'],
-        focus: 'Si Zinc Nacional autoriza incluir el clarificador de agua o áreas de Cartoncillo, se concentra en esta mañana.',
+        focus: 'Si el cliente autoriza incluir el clarificador de agua o áreas de Cartoncillo, se concentra en esta mañana.',
         coordinationNote: 'Requiere acceso independiente coordinado con Planta Cartoncillo.',
       },
       {

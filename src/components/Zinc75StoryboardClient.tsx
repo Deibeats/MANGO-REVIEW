@@ -9,12 +9,15 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Film,
   Image as ImageIcon,
   Layers,
+  Lock,
   MapPin,
   MessageSquare,
   Mic,
@@ -25,16 +28,20 @@ import {
   Sparkles,
   Sun,
   Table2,
+  Tag,
   Trash2,
   User,
   X,
 } from 'lucide-react';
 import {
   CLIENT_VALIDATIONS,
+  MESSAGE_PILLARS,
+  PREP_GUIDE_SECTIONS,
   SHOOT_DAYS,
   STORYBOARD_META,
   STORYBOARD_SCENES,
   STORYBOARD_SHOTS,
+  type MessagePillar,
   type ProductionSource,
   type StoryboardShot,
 } from '@/lib/storyboards/zinc-nacional-75-data';
@@ -94,6 +101,9 @@ export default function Zinc75StoryboardClient() {
   const [viewMode, setViewMode] = useState<ViewMode>('storyboard');
   const [activeSource, setActiveSource] = useState<string>('ALL');
   const [activeScene, setActiveScene] = useState<string>('ALL');
+  const [activePillar, setActivePillar] = useState<MessagePillar | 'ALL'>('ALL');
+  const [showPillarsOnCards, setShowPillarsOnCards] = useState<boolean>(true);
+  const [prepGuideOpen, setPrepGuideOpen] = useState<boolean>(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   // Cloud-synced state (option index, approvals, discrete comments)
@@ -390,9 +400,10 @@ export default function Zinc75StoryboardClient() {
     return STORYBOARD_SHOTS.filter((s) => {
       if (activeSource !== 'ALL' && s.productionSource !== activeSource) return false;
       if (activeScene !== 'ALL' && s.sceneId !== activeScene) return false;
+      if (activePillar !== 'ALL' && !s.messagePillars.includes(activePillar)) return false;
       return true;
     });
-  }, [activeSource, activeScene]);
+  }, [activeSource, activeScene, activePillar]);
 
   const lightboxItems = useMemo(() => {
     return filteredShots.map((shot) => {
@@ -419,13 +430,43 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId) return;
+    if (!activeCommentShotId && !prepGuideOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveCommentShotId(null);
+      if (e.key === 'Escape') {
+        setActiveCommentShotId(null);
+        setPrepGuideOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId]);
+  }, [activeCommentShotId, prepGuideOpen]);
+
+  const pillarCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: STORYBOARD_SHOTS.length };
+    STORYBOARD_SHOTS.forEach((s) => {
+      s.messagePillars.forEach((p) => {
+        counts[p] = (counts[p] || 0) + 1;
+      });
+    });
+    return counts;
+  }, []);
+
+  const copyPrepGuideText = () => {
+    const lines: string[] = [
+      'GUÍA DE PREPARACIÓN PARA RODAJE — 75 AÑOS ZINC NACIONAL (MANGOAMARGO)',
+      'Documento privado de uso exclusivo interno.',
+      '',
+    ];
+    PREP_GUIDE_SECTIONS.forEach((sec) => {
+      lines.push(sec.title.toUpperCase());
+      sec.items.forEach((it) => lines.push(`• ${it}`));
+      lines.push('');
+    });
+    navigator.clipboard
+      .writeText(lines.join('\n'))
+      .then(() => showToast('Guía de rodaje copiada al portapapeles'))
+      .catch(() => showToast('No se pudo copiar automáticamente'));
+  };
 
   const approvalStats = useMemo(() => {
     let approved = 0;
@@ -463,6 +504,7 @@ export default function Zinc75StoryboardClient() {
       'Luz y Ambiente',
       'Observaciones',
       'Tipo',
+      'Pilares de Mensaje',
       'Estado Aprobación',
       'Comentarios',
     ];
@@ -487,6 +529,7 @@ export default function Zinc75StoryboardClient() {
         s.lightingAudio,
         s.observations || '',
         s.productionSource,
+        s.messagePillars.join(', '),
         stLabel,
         cmts,
       ];
@@ -535,15 +578,16 @@ export default function Zinc75StoryboardClient() {
               alt="Zinc Nacional"
               className="h-4 w-auto sm:h-5"
             />
-            <span className="hidden rounded-full border border-[#FFC557]/30 bg-[#FFC557]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#FFC557] md:inline-flex">
-              75 Años · Storyboard + Escaleta
+            <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 md:inline-flex">
+              <Lock className="h-3 w-3 text-[#FFC557]" />
+              <span>Uso Privado</span>
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Cloud sync + optional Reviewer badge */}
             <span
-              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400 lg:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400 xl:inline-flex"
               title={
                 syncState === 'cloud'
                   ? 'Selecciones, aprobaciones y comentarios sincronizados en la nube'
@@ -573,6 +617,15 @@ export default function Zinc75StoryboardClient() {
                 <span>{reviewerName}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setPrepGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-medium text-[#FFE09A] transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/20"
+            >
+              <ClipboardCheck className="h-3.5 w-3.5 text-[#FFC557]" />
+              <span>Guía de Rodaje</span>
+            </button>
 
             <Link
               href={STORYBOARD_META.catalogHref}
@@ -604,6 +657,14 @@ export default function Zinc75StoryboardClient() {
         </div>
       </header>
 
+      {/* Subtle Private & Confidential Banner */}
+      <div className="border-b border-white/[0.07] bg-[#0C0E16] px-4 py-2 print:border-zinc-200 print:bg-zinc-100">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-2 text-[11px] leading-snug text-zinc-400 sm:px-2 print:text-zinc-700">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-[#FFC557] print:text-zinc-700" />
+          <span>{STORYBOARD_META.privacyNotice}</span>
+        </div>
+      </div>
+
       {/* Hero Banner */}
       <section className="relative overflow-hidden border-b border-white/10 print:border-zinc-200">
         <div
@@ -615,9 +676,13 @@ export default function Zinc75StoryboardClient() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#08090E]/75 via-[#08090E]/90 to-[#08090E] print:hidden" />
 
         <div className="relative mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10 print:py-4">
-          {/* Official Approved Proposal Badge with Green Check */}
+          {/* Kicker + Official Approved Proposal Badge */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-200 print:border-emerald-600 print:bg-emerald-50 print:text-emerald-800">
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557] print:text-amber-700">
+              {STORYBOARD_META.kickerLabel}
+            </span>
+            <span className="text-white/25 print:text-zinc-400">·</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200 print:border-emerald-600 print:bg-emerald-50 print:text-emerald-800">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 print:text-emerald-700" />
               <span>{STORYBOARD_META.proposalName}</span>
             </span>
@@ -626,12 +691,15 @@ export default function Zinc75StoryboardClient() {
             </span>
           </div>
 
-          <h1 className="mt-3 max-w-4xl text-2xl font-bold tracking-tight text-white sm:text-4xl print:text-2xl print:text-zinc-900">
-            Escaleta y Storyboard Visual —{' '}
-            <span className="bg-gradient-to-r from-[#FF6F57] to-[#FFC557] bg-clip-text text-transparent print:text-zinc-900">
-              75 Años Zinc Nacional
+          {/* Editorial H1: Project Name as Hero Protagonist */}
+          <h1 className="mt-2.5 max-w-4xl text-3xl font-bold tracking-tight text-white sm:text-5xl print:text-3xl print:text-zinc-900">
+            <span className="bg-gradient-to-r from-white via-white to-[#FFE09A] bg-clip-text text-transparent print:text-zinc-900">
+              {STORYBOARD_META.heroMainTitle}
             </span>
           </h1>
+          <p className="mt-1 text-sm font-medium text-zinc-400 sm:text-base print:text-zinc-600">
+            {STORYBOARD_META.heroSubtitle}
+          </p>
 
           {/* Sinopsis block */}
           <div className="mt-4 max-w-3xl">
@@ -783,6 +851,52 @@ export default function Zinc75StoryboardClient() {
                   {sc.number} · {sc.speaker} ({sc.timeRange})
                 </button>
               ))}
+            </div>
+          )}
+
+          {/* Message Pillar Filter (Prueba de pilares clave de marca) */}
+          {viewMode !== 'rodaje' && (
+            <div className="mt-3.5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <Tag className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>Qué proyecta cada toma (Pilares del brief):</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPillarsOnCards((v) => !v)}
+                  className="text-[11px] text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                >
+                  {showPillarsOnCards ? 'Ocultar etiquetas en tarjetas' : 'Mostrar etiquetas en tarjetas'}
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActivePillar('ALL')}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    activePillar === 'ALL'
+                      ? 'border-white/40 bg-white/15 text-white'
+                      : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                  }`}
+                >
+                  Todos ({pillarCounts.ALL})
+                </button>
+                {MESSAGE_PILLARS.map((pillar) => (
+                  <button
+                    key={pillar}
+                    type="button"
+                    onClick={() => setActivePillar(activePillar === pillar ? 'ALL' : pillar)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                      activePillar === pillar
+                        ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                        : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                    }`}
+                  >
+                    {pillar} ({pillarCounts[pillar] || 0})
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -949,6 +1063,29 @@ export default function Zinc75StoryboardClient() {
                               <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 print:text-zinc-700">
                                 {shot.visualAction}
                               </p>
+
+                              {/* Optional subtle Message Pillar pills */}
+                              {showPillarsOnCards && shot.messagePillars.length > 0 && (
+                                <div className="mt-2.5 flex flex-wrap gap-1">
+                                  {shot.messagePillars.map((p) => (
+                                    <button
+                                      key={p}
+                                      type="button"
+                                      onClick={() =>
+                                        setActivePillar(activePillar === p ? 'ALL' : p)
+                                      }
+                                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                        activePillar === p
+                                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                                          : 'border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200 print:border-zinc-300 print:bg-zinc-100 print:text-zinc-700'
+                                      }`}
+                                      title="Filtrar tomas que proyectan este pilar"
+                                    >
+                                      {p}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
 
                               {/* Clean Metadata: Locación + Luz/Ambiente + Observaciones (NO Cámara!) */}
                               <div className="mt-auto space-y-1.5 border-t border-white/[0.08] pt-3 text-[11px] text-zinc-400 print:border-zinc-200 print:text-zinc-600">
@@ -1333,6 +1470,61 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
+          {/* Prep Guide Callout + Printable Section inside Plan de Rodaje */}
+          <div className="rounded-2xl border border-white/12 bg-[#10121B] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="h-5 w-5 text-[#FFC557] print:text-amber-700" />
+                <div>
+                  <h2 className="text-lg font-bold text-white print:text-zinc-900">
+                    Guía de Preparación y Consideraciones de Rodaje
+                  </h2>
+                  <p className="text-xs text-zinc-400 print:text-zinc-600">
+                    Recomendaciones clave de imagen, uniformes, EPP, instalaciones y horarios de luz para lograr un resultado impecable.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={copyPrepGuideText}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+                >
+                  <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>Copiar guía para compartir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrepGuideOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] transition hover:brightness-105"
+                >
+                  <span>Ver guía completa</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {PREP_GUIDE_SECTIONS.map((sec) => (
+                <div
+                  key={sec.id}
+                  className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 print:border-zinc-200 print:bg-zinc-50"
+                >
+                  <h3 className="text-xs font-bold text-[#FFE09A] print:text-zinc-900">
+                    {sec.title}
+                  </h3>
+                  <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-zinc-300 print:text-zinc-700">
+                    {sec.items.map((item, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#FFC557] print:bg-zinc-600" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Client Validation Checklist */}
           <div className="rounded-2xl border border-[#FFC557]/25 bg-[#FFC557]/[0.04] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-zinc-50">
             <div className="flex items-center gap-2">
@@ -1382,10 +1574,93 @@ export default function Zinc75StoryboardClient() {
       </main>
 
       {/* Footer */}
-      <footer className="mt-10 border-t border-white/10 py-6 text-center text-xs text-zinc-500 print:border-zinc-200 print:text-zinc-600">
-        © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y
-        Zinc Nacional.
+      <footer className="mt-10 border-t border-white/10 px-4 py-6 text-center text-xs text-zinc-500 print:border-zinc-200 print:text-zinc-600">
+        <div>
+          © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y
+          Zinc Nacional.
+        </div>
+        <div className="mt-1 text-[11px] text-zinc-500/80">
+          {STORYBOARD_META.privacyNotice}
+        </div>
       </footer>
+
+      {/* Production Prep Guide Modal (Accessible from top bar on any view) */}
+      {prepGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05050A]/80 p-4 backdrop-blur-md print:hidden"
+          onClick={() => setPrepGuideOpen(false)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  <span>Protocolo Pre-Producción</span>
+                </div>
+                <h2 className="mt-1 text-lg font-bold text-white">
+                  Guía de Preparación y Consideraciones de Rodaje
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Lista práctica para compartir con gerentes de área, seguridad industrial y personal participante antes de los días de grabación.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrepGuideOpen(false)}
+                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {PREP_GUIDE_SECTIONS.map((sec) => (
+                <div
+                  key={sec.id}
+                  className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
+                >
+                  <h3 className="text-sm font-bold text-[#FFE09A]">{sec.title}</h3>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">{sec.subtitle}</p>
+                  <ul className="mt-3 space-y-2 text-xs leading-relaxed text-zinc-200">
+                    {sec.items.map((item, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0A0C12] px-5 py-3.5">
+              <span className="text-[11px] text-zinc-400">
+                También se incluye automáticamente al generar el PDF.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={copyPrepGuideText}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                >
+                  <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>Copiar texto para WhatsApp / Correo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrepGuideOpen(false)}
+                  className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428]"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Translucent HD Lightbox (click outside or Esc to close) */}
       {currentLb && (
