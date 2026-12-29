@@ -17,6 +17,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   Film,
   Flag,
   FolderOpen,
@@ -65,7 +66,6 @@ import {
 } from '@/lib/catalogs/zinc-nacional-data';
 import MangoSplash from './MangoSplash';
 import {
-  CLIENT_VALIDATIONS,
   MESSAGE_PILLARS,
   PREP_GUIDE_SECTIONS,
   SHOOT_DAYS,
@@ -80,9 +80,11 @@ import {
 } from '@/lib/storyboards/zinc-nacional-75-data';
 import { exportStyledEscaletaXlsx } from '@/lib/storyboards/export-escaleta-xlsx';
 
-type ViewMode = 'storyboard' | 'escaleta' | 'rodaje';
+type ViewMode = 'guion' | 'storyboard' | 'escaleta' | 'rodaje';
 type PrintTarget = 'storyboard' | 'escaleta' | 'rodaje' | 'guia';
 type ApprovalStatus = 'pending' | 'approved' | 'changes';
+
+const PRIVACY_ACCEPTED_KEY = `mango_privacy_accepted_${STORYBOARD_META.slug}_v1`;
 
 function renderRichText(text: string, strongClass = 'font-semibold text-white') {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -451,6 +453,31 @@ export default function Zinc75StoryboardClient() {
   const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  // One-time Privacy Acceptance Gate (shown once per browser/person)
+  const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
+  // Interactive Script ("Guion") view toggles + quick Toma preview pop-up
+  const [showScriptTiming, setShowScriptTiming] = useState<boolean>(true);
+  const [showScriptTomaBreaks, setShowScriptTomaBreaks] = useState<boolean>(true);
+  const [showScriptDirection, setShowScriptDirection] = useState<boolean>(false);
+  const [showScriptPillars, setShowScriptPillars] = useState<boolean>(true);
+  const [scriptPreviewShotId, setScriptPreviewShotId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const accepted = window.localStorage.getItem(PRIVACY_ACCEPTED_KEY);
+      if (!accepted) {
+        const t = window.setTimeout(() => setPrivacyModalOpen(true), 1750);
+        return () => window.clearTimeout(t);
+      }
+    } catch {}
+  }, []);
+
+  const acceptPrivacyNotice = useCallback(() => {
+    setPrivacyModalOpen(false);
+    try {
+      window.localStorage.setItem(PRIVACY_ACCEPTED_KEY, new Date().toISOString());
+    } catch {}
+  }, []);
 
   // Cloud-synced state (option index, approvals, discrete comments, editor notes, shot extras, text overrides, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
@@ -2033,7 +2060,7 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen && !scriptPreviewShotId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
@@ -2043,11 +2070,12 @@ export default function Zinc75StoryboardClient() {
         setPillarsOpen(false);
         setRoleMenuOpen(false);
         setSceneMenuOpen(false);
+        setScriptPreviewShotId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, pillarsOpen, roleMenuOpen, sceneMenuOpen]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, pillarsOpen, roleMenuOpen, sceneMenuOpen, scriptPreviewShotId]);
 
   useEffect(() => {
     if (!pdfMenuOpen && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen) return;
@@ -2160,7 +2188,7 @@ export default function Zinc75StoryboardClient() {
   };
 
   const currentLb = lightboxIdx !== null ? lightboxItems[lightboxIdx] : null;
-  const activePrintDoc: PrintTarget = printTarget ?? viewMode;
+  const activePrintDoc: PrintTarget = printTarget ?? (viewMode === 'guion' ? 'storyboard' : viewMode);
   const globalState = shotStates['__GLOBAL__'];
   const globalComments = commentsByShot['__GLOBAL__'] || [];
   const activeDrawerShot =
@@ -2347,25 +2375,8 @@ export default function Zinc75StoryboardClient() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Cloud sync + optional Reviewer badge */}
-            <span
-              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400 xl:inline-flex"
-              title={
-                syncState === 'cloud'
-                  ? 'Selecciones, aprobaciones y comentarios sincronizados en la nube'
-                  : 'Guardado localmente'
-              }
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  syncState === 'cloud' ? 'bg-emerald-400' : 'bg-[#FFC557]'
-                }`}
-              />
-              <span>{syncState === 'cloud' ? 'Sincronizado' : 'Local'}</span>
-            </span>
-
-            {/* Active User Indicator — ALWAYS visible at the top bar */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {/* Active User Indicator */}
             <button
               type="button"
               onClick={() => {
@@ -2374,7 +2385,7 @@ export default function Zinc75StoryboardClient() {
                 setPendingAction(null);
                 setNameModalOpen(true);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
                 reviewerName
                   ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-100 hover:border-emerald-400/60'
                   : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:border-[#FFC557]/50 hover:text-white'
@@ -2382,28 +2393,33 @@ export default function Zinc75StoryboardClient() {
               title="Cambiar perfil activo (Sara / David / Invitado)"
             >
               <User className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span>{reviewerName ? `Usuario: ${reviewerName}` : 'Elegir usuario'}</span>
+              <span>{reviewerName ? reviewerName.split(' (')[0] : 'Usuario'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
-              title="Ver bitácora completa de cambios en texto"
-            >
-              <History className="h-3.5 w-3.5 text-sky-300" />
-              <span className="hidden md:inline">Historial</span>
-              {activityLog.length > 0 && (
-                <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] text-zinc-200">
-                  {activityLog.length}
-                </span>
-              )}
-            </button>
+            {/* Audit History — ONLY visible when active user is David */}
+            {reviewerName.startsWith('David') && (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] cursor-pointer"
+                title="Ver bitácora completa de cambios en texto (solo visible para David)"
+              >
+                <History className="h-3.5 w-3.5 text-sky-300" />
+                <span className="hidden md:inline">Historial</span>
+                {activityLog.length > 0 && (
+                  <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] text-zinc-200">
+                    {activityLog.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <span className="hidden h-4 w-px bg-white/12 sm:inline-block" />
 
             <button
               type="button"
               onClick={() => setPrepGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-medium text-[#FFE09A] transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/20"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-medium text-[#FFE09A] transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/20 active:scale-[0.97] cursor-pointer"
             >
               <ClipboardCheck className="h-3.5 w-3.5 text-[#FFC557]" />
               <span>Guía de Rodaje</span>
@@ -2411,26 +2427,30 @@ export default function Zinc75StoryboardClient() {
 
             <Link
               href={STORYBOARD_META.catalogHref}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97]"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span className="hidden sm:inline">Catálogo de Locaciones</span>
-              <span className="sm:hidden">Catálogo</span>
+              <span className="hidden sm:inline">Catálogo</span>
             </Link>
 
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                onClick={() => setPdfMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105"
+                onClick={() => {
+                  setPdfMenuOpen((v) => !v);
+                  setSceneMenuOpen(false);
+                  setRoleMenuOpen(false);
+                  setPillarsOpen(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105 active:scale-[0.97] cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>Descargar PDF</span>
+                <span>Descargar</span>
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
 
               {pdfMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-xl border border-white/15 bg-[#121521] p-1.5 shadow-2xl">
+                <div className="animate-mango-pop absolute right-0 mt-2 w-72 overflow-hidden rounded-xl border border-white/15 bg-[#121521] p-1.5 shadow-2xl">
                   <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                     PDFs independientes · Formato horizontal
                   </div>
@@ -2510,15 +2530,7 @@ export default function Zinc75StoryboardClient() {
         </div>
       </header>
 
-      {/* Subtle Private & Confidential Banner */}
-      <div className="border-b border-white/[0.07] bg-[#0C0E16] px-4 py-2 print:border-zinc-200 print:bg-zinc-100">
-        <div className="mx-auto flex max-w-[1440px] items-center gap-2 text-[11px] leading-snug text-zinc-400 sm:px-2 print:text-zinc-700">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-[#FFC557] print:text-zinc-700" />
-          <span>{STORYBOARD_META.privacyNotice}</span>
-        </div>
-      </div>
-
-      {/* Hero Banner */}
+      {/* Hero Banner — Clean, Uncluttered Editorial Header */}
       <section className="relative overflow-hidden border-b border-white/10 print:border-zinc-200">
         <div
           className="absolute inset-0 bg-cover bg-center opacity-22 print:hidden"
@@ -2528,17 +2540,13 @@ export default function Zinc75StoryboardClient() {
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#08090E]/75 via-[#08090E]/90 to-[#08090E] print:hidden" />
 
-        <div className="relative mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10 print:py-4">
-          {/* Kicker + Official Approved Proposal Badge */}
+        <div className="relative mx-auto max-w-[1600px] px-4 py-8 sm:px-6 sm:py-10 print:py-4">
+          {/* Clean Kicker + Date + Version */}
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557] print:text-amber-700">
               {STORYBOARD_META.kickerLabel}
             </span>
             <span className="text-white/25 print:text-zinc-400">·</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-emerald-200 print:border-emerald-600 print:bg-emerald-50 print:text-emerald-800">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 print:text-emerald-700" />
-              <span>{STORYBOARD_META.proposalName}</span>
-            </span>
             <span className="text-xs text-zinc-400 print:text-zinc-600">
               {STORYBOARD_META.dateLabel}
             </span>
@@ -2616,244 +2624,560 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
-          {/* Clean, Minimal Single-Row Mode & Floating Filter Toolbar */}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
-            <div className="inline-flex rounded-xl border border-white/12 bg-white/[0.04] p-1">
+          {/* ELEVATED CENTERED PRIMARY NAVIGATION (Guion · Storyboard · Escaleta · Plan de Rodaje) */}
+          <div className="mt-8 flex justify-center print:hidden">
+            <nav
+              aria-label="Secciones principales"
+              className="inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-white/15 bg-[#0E111C]/90 p-1.5 shadow-2xl backdrop-blur-xl"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('guion')}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
+                  viewMode === 'guion'
+                    ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
+                    : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <FileText className="h-4 w-4" />
+                <span>Guion</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setViewMode('storyboard')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'storyboard'
-                    ? 'bg-white text-[#08090E] shadow'
-                    : 'text-zinc-300 hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
+                    : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <Layers className="h-3.5 w-3.5" />
+                <Layers className="h-4 w-4" />
                 <span>Storyboard</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('escaleta')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'escaleta'
-                    ? 'bg-white text-[#08090E] shadow'
-                    : 'text-zinc-300 hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
+                    : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <Table2 className="h-3.5 w-3.5" />
+                <Table2 className="h-4 w-4" />
                 <span>Escaleta</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('rodaje')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'rodaje'
-                    ? 'bg-white text-[#08090E] shadow'
-                    : 'text-zinc-300 hover:text-white'
+                    ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
+                    : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <CalendarDays className="h-3.5 w-3.5" />
+                <CalendarDays className="h-4 w-4" />
                 <span>Plan de Rodaje</span>
               </button>
-            </div>
-
-            {viewMode !== 'rodaje' && (
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Floating Tipo de Toma Popover */}
-                <div className="relative" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRoleMenuOpen((v) => !v);
-                      setPillarsOpen(false);
-                      setSceneMenuOpen(false);
-                      setPdfMenuOpen(false);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
-                      activeSource !== 'ALL' || roleMenuOpen
-                        ? 'border-[#FFC557]/55 bg-[#FFC557]/15 text-[#FFE09A]'
-                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
-                    }`}
-                  >
-                    <Film className="h-3.5 w-3.5 text-[#FF6F57]" />
-                    <span>{activeSource === 'ALL' ? 'Tipo de toma' : activeSource}</span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                        roleMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {roleMenuOpen && (
-                    <div className="animate-mango-pop absolute right-0 z-40 mt-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-[#111522]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:left-0 sm:right-auto">
-                      {(
-                        [
-                          'ALL',
-                          'Entrevista',
-                          'Aérea / Dron',
-                          'Operación / Planta',
-                          'Comunidad / Entorno',
-                          'Recurso / Stock',
-                        ] as const
-                      ).map((role) => (
-                        <button
-                          key={role}
-                          type="button"
-                          onClick={() => {
-                            setActiveSource(role);
-                            setRoleMenuOpen(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
-                            activeSource === role
-                              ? 'bg-[#FFC557] font-semibold text-[#111428]'
-                              : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
-                          }`}
-                        >
-                          <span>{role === 'ALL' ? 'Todas las tomas' : role}</span>
-                          <span className="font-mono text-[10px] opacity-75">
-                            {sourceCounts[role] || 0}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Floating Mensaje Clave Bubble (closes automatically on ANY click outside!) */}
-                <div className="relative" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPillarsOpen((v) => !v);
-                      setRoleMenuOpen(false);
-                      setSceneMenuOpen(false);
-                      setPdfMenuOpen(false);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
-                      pillarsOpen || activePillar !== 'ALL'
-                        ? 'border-sky-400/55 bg-sky-500/15 text-sky-100'
-                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
-                    }`}
-                  >
-                    <Tag className="h-3.5 w-3.5 text-sky-300" />
-                    <span>{activePillar !== 'ALL' ? activePillar : 'Mensaje clave'}</span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                        pillarsOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {pillarsOpen && (
-                    <div className="animate-mango-pop absolute right-0 z-40 mt-2 w-80 rounded-2xl border border-white/15 bg-[#111522]/98 p-3 shadow-2xl backdrop-blur-xl sm:w-96">
-                      <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        Filtrar por pilar del brief
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActivePillar('ALL');
-                            setPillarsOpen(false);
-                          }}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-                            activePillar === 'ALL'
-                              ? 'border-white/40 bg-white/15 text-white'
-                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:text-white'
-                          }`}
-                        >
-                          Todos ({pillarCounts.ALL})
-                        </button>
-                        {MESSAGE_PILLARS.map((pillar) => (
-                          <button
-                            key={pillar}
-                            type="button"
-                            onClick={() => {
-                              setActivePillar(activePillar === pillar ? 'ALL' : pillar);
-                              setPillarsOpen(false);
-                            }}
-                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
-                              activePillar === pillar
-                                ? 'border-sky-400/60 bg-sky-500/25 text-sky-100 font-semibold'
-                                : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
-                            }`}
-                          >
-                            {pillar} ({pillarCounts[pillar] || 0})
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setOnlyFeedbackShots((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
-                    onlyFeedbackShots
-                      ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                      : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
-                  }`}
-                  title="Mostrar solo tomas con notas o ajustes solicitados"
-                >
-                  <MessageSquare className="h-3.5 w-3.5 text-emerald-300" />
-                  <span>Con notas ({feedbackShotCount})</span>
-                </button>
-
-                {viewMode === 'storyboard' && (
-                  <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setStoryboardLayout('timeline')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                        storyboardLayout === 'timeline'
-                          ? 'bg-[#FFC557] text-[#111428] shadow'
-                          : 'text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      <GalleryHorizontalEnd className="h-3.5 w-3.5" />
-                      <span>Carrusel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStoryboardLayout('grid')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                        storyboardLayout === 'grid'
-                          ? 'bg-white text-[#08090E] shadow'
-                          : 'text-zinc-300 hover:text-white'
-                      }`}
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5" />
-                      <span>Cuadrícula</span>
-                    </button>
-                  </div>
-                )}
-
-                {(activePillar !== 'ALL' ||
-                  onlyFeedbackShots ||
-                  activeSource !== 'ALL' ||
-                  activeScene !== 'ALL') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivePillar('ALL');
-                      setOnlyFeedbackShots(false);
-                      setActiveSource('ALL');
-                      setActiveScene('ALL');
-                    }}
-                    className="text-xs font-semibold text-[#FF6F57] hover:underline cursor-pointer"
-                  >
-                    Limpiar
-                  </button>
-                )}
-              </div>
-            )}
+            </nav>
           </div>
         </div>
       </section>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 print:py-4">
+      <main className="mx-auto max-w-[1600px] px-4 py-7 sm:px-6 print:py-4">
+        {/* SEPARATE SECONDARY FILTER BAR (only shown in Storyboard & Escaleta — visually below main nav!) */}
+        {(viewMode === 'storyboard' || viewMode === 'escaleta') && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/[0.08] bg-[#0D1019]/80 px-3.5 py-2.5 print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="hidden text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 sm:inline">
+                Filtros:
+              </span>
+
+              {/* Floating Tipo de Toma Popover */}
+              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoleMenuOpen((v) => !v);
+                    setPillarsOpen(false);
+                    setSceneMenuOpen(false);
+                    setPdfMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+                    activeSource !== 'ALL' || roleMenuOpen
+                      ? 'border-[#FFC557]/55 bg-[#FFC557]/15 text-[#FFE09A]'
+                      : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5 text-[#FF6F57]" />
+                  <span>{activeSource === 'ALL' ? 'Tipo de toma' : activeSource}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      roleMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {roleMenuOpen && (
+                  <div className="animate-mango-pop absolute left-0 z-40 mt-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-[#111522]/98 p-1.5 shadow-2xl backdrop-blur-xl">
+                    {(
+                      [
+                        'ALL',
+                        'Entrevista',
+                        'Aérea / Dron',
+                        'Operación / Planta',
+                        'Comunidad / Entorno',
+                        'Recurso / Stock',
+                      ] as const
+                    ).map((role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => {
+                          setActiveSource(role);
+                          setRoleMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                          activeSource === role
+                            ? 'bg-[#FFC557] font-semibold text-[#111428]'
+                            : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        <span>{role === 'ALL' ? 'Todas las tomas' : role}</span>
+                        <span className="font-mono text-[10px] opacity-75">
+                          {sourceCounts[role] || 0}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Floating Mensaje Clave Bubble (closes automatically on ANY click outside!) */}
+              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPillarsOpen((v) => !v);
+                    setRoleMenuOpen(false);
+                    setSceneMenuOpen(false);
+                    setPdfMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+                    pillarsOpen || activePillar !== 'ALL'
+                      ? 'border-sky-400/55 bg-sky-500/15 text-sky-100'
+                      : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <Tag className="h-3.5 w-3.5 text-sky-300" />
+                  <span>{activePillar !== 'ALL' ? activePillar : 'Mensaje clave'}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      pillarsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {pillarsOpen && (
+                  <div className="animate-mango-pop absolute left-0 z-40 mt-2 w-80 rounded-2xl border border-white/15 bg-[#111522]/98 p-3 shadow-2xl backdrop-blur-xl sm:w-96">
+                    <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Filtrar por pilar del brief
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivePillar('ALL');
+                          setPillarsOpen(false);
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                          activePillar === 'ALL'
+                            ? 'border-white/40 bg-white/15 text-white'
+                            : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        Todos ({pillarCounts.ALL})
+                      </button>
+                      {MESSAGE_PILLARS.map((pillar) => (
+                        <button
+                          key={pillar}
+                          type="button"
+                          onClick={() => {
+                            setActivePillar(activePillar === pillar ? 'ALL' : pillar);
+                            setPillarsOpen(false);
+                          }}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                            activePillar === pillar
+                              ? 'border-sky-400/60 bg-sky-500/25 text-sky-100 font-semibold'
+                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          {pillar} ({pillarCounts[pillar] || 0})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOnlyFeedbackShots((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+                  onlyFeedbackShots
+                    ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                    : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
+                }`}
+                title="Mostrar solo tomas con notas o ajustes solicitados"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-emerald-300" />
+                <span>Con notas ({feedbackShotCount})</span>
+              </button>
+
+              {(activePillar !== 'ALL' ||
+                onlyFeedbackShots ||
+                activeSource !== 'ALL' ||
+                activeScene !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePillar('ALL');
+                    setOnlyFeedbackShots(false);
+                    setActiveSource('ALL');
+                    setActiveScene('ALL');
+                  }}
+                  className="text-xs font-semibold text-[#FF6F57] hover:underline cursor-pointer"
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+
+            {viewMode === 'storyboard' && (
+              <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStoryboardLayout('timeline')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                    storyboardLayout === 'timeline'
+                      ? 'bg-[#FFC557] text-[#111428] shadow'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <GalleryHorizontalEnd className="h-3.5 w-3.5" />
+                  <span>Carrusel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStoryboardLayout('grid')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                    storyboardLayout === 'grid'
+                      ? 'bg-white text-[#08090E] shadow'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span>Cuadrícula</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* VIEW 0 (NEW!): INTERACTIVE GUION / SCRIPT READER WITH LAYER TOGGLES + CLICK-TO-TOMA PREVIEW */}
+        {viewMode === 'guion' && (
+          <div className="mx-auto max-w-5xl space-y-6">
+            {/* Script Header + Approved Proposal Badge + Layer Toggles */}
+            <div className="rounded-3xl border border-white/12 bg-gradient-to-br from-[#121625] via-[#0E111B] to-[#0B0D14] p-5 sm:p-7 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-200">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>{STORYBOARD_META.proposalName}</span>
+                    </span>
+                    <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
+                      {STORYBOARD_META.balanceLabel} · {STORYBOARD_META.balanceSublabel}
+                    </span>
+                  </div>
+                  <h2 className="mt-2.5 text-2xl font-bold text-white sm:text-3xl">
+                    Guion Oficial — {STORYBOARD_META.heroMainTitle}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400 sm:text-sm">
+                    Tono conversacional, cálido y seguro (arquetipo Héroe Cuidador). Pasa el mouse o haz clic en cualquier frase para ver o editar su toma exacta.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cleanLines = STORYBOARD_SCENES.map(
+                        (sc) => `[${sc.speakerSubtitle} · ${sc.timeRange}]\n${sc.exactScript}`
+                      ).join('\n\n');
+                      navigator.clipboard
+                        .writeText(cleanLines)
+                        .then(() => showToast('Guion limpio copiado (listo para locutor o correo)'))
+                        .catch(() => showToast('No se pudo copiar'));
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/12 active:scale-[0.97] cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
+                    <span>Copiar guion limpio</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Customizable Script Layer Controls (Clean Reading vs Full Technical) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                    Mostrar en guion:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptTiming((v) => !v)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      showScriptTiming
+                        ? 'border-[#FFC557]/55 bg-[#FFC557]/18 text-[#FFE09A]'
+                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {showScriptTiming ? '✓ ' : ''}Escenas y tiempos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptTomaBreaks((v) => !v)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      showScriptTomaBreaks
+                        ? 'border-[#FF6F57]/60 bg-[#FF6F57]/18 text-[#FFB4A6]'
+                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {showScriptTomaBreaks ? '✓ ' : ''}Tomas interactivas (T01–T26)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptDirection((v) => !v)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      showScriptDirection
+                        ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
+                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {showScriptDirection ? '✓ ' : ''}Dirección visual y gráficos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowScriptPillars((v) => !v)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      showScriptPillars
+                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-200'
+                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {showScriptPillars ? '✓ ' : ''}Objetivo y pilares
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowScriptTiming(false);
+                      setShowScriptTomaBreaks(false);
+                      setShowScriptDirection(false);
+                      setShowScriptPillars(false);
+                    }}
+                    className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    Lectura limpia
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowScriptTiming(true);
+                      setShowScriptTomaBreaks(true);
+                      setShowScriptDirection(true);
+                      setShowScriptPillars(true);
+                    }}
+                    className="rounded-lg border border-[#FFC557]/40 bg-[#FFC557]/12 px-2.5 py-1 text-[11px] font-semibold text-[#FFE09A] hover:bg-[#FFC557]/20 cursor-pointer"
+                  >
+                    Técnico completo
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Script Scenes */}
+            <div className="space-y-5">
+              {STORYBOARD_SCENES.map((scene) => {
+                const th = SCENE_THEMES[scene.theme];
+                const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+
+                return (
+                  <article
+                    key={scene.id}
+                    className={`rounded-3xl border ${th.wrapperBorder} bg-gradient-to-b ${th.headerBg} p-5 sm:p-6 space-y-4`}
+                  >
+                    {/* Scene Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {showScriptTiming && (
+                          <span
+                            className={`rounded-lg px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${th.badgeBg}`}
+                          >
+                            {scene.number}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${
+                            SPEAKER_ACCENT[scene.speaker] ||
+                            'border-white/15 bg-white/5 text-zinc-200'
+                          }`}
+                        >
+                          {scene.speakerSubtitle}
+                        </span>
+                        {showScriptTiming && (
+                          <span className="text-xs font-semibold text-zinc-300">
+                            · {scene.chapterName}
+                          </span>
+                        )}
+                      </div>
+
+                      {showScriptTiming && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/35 px-3 py-1 font-mono text-xs text-zinc-200">
+                          <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
+                          {scene.timeRange} ({scene.durationLabel}) · {scene.shotsRange}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Spoken Script — Either Pure Clean Reading OR Interactive Click-to-Toma Segments! */}
+                    {!showScriptTomaBreaks ? (
+                      <p
+                        className={`border-l-[3px] ${th.quoteBorder} pl-4 text-base font-medium leading-relaxed text-white sm:text-lg`}
+                      >
+                        {scene.exactScript}
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {sceneShots.map((rawShot) => {
+                          const eff = getEffectiveShot(rawShot);
+                          const { activePlanos } = getActiveSequence(rawShot);
+                          const thumb = activePlanos[0]?.src || '';
+                          const st = shotStates[rawShot.id]?.approvalStatus || 'pending';
+
+                          return (
+                            <div
+                              key={rawShot.id}
+                              onClick={() => setScriptPreviewShotId(rawShot.id)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setScriptPreviewShotId(rawShot.id);
+                                }
+                              }}
+                              className="group/line flex items-start gap-3.5 rounded-2xl border border-white/[0.07] bg-black/25 p-3.5 transition hover:border-[#FFC557]/55 hover:bg-white/[0.05] cursor-pointer"
+                            >
+                              {/* Mini Live Frame Preview */}
+                              <div className="relative hidden w-28 shrink-0 overflow-hidden rounded-lg border border-white/12 bg-black sm:block">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={thumb}
+                                  alt={eff.id}
+                                  className="aspect-video w-full object-cover transition duration-300 group-hover/line:scale-105"
+                                />
+                                <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-[#FFC557]">
+                                  {eff.id}
+                                </span>
+                                {activePlanos.length > 1 && (
+                                  <span className="absolute top-1 right-1 rounded bg-black/80 px-1 py-0.2 text-[9px] font-bold text-white">
+                                    {activePlanos.length}P
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="min-w-0 flex-1 space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded bg-[#FFC557]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
+                                      {eff.id} · {eff.timecode}
+                                    </span>
+                                    <span className="text-xs font-semibold text-zinc-300">
+                                      {eff.title}
+                                    </span>
+                                    {st === 'approved' && (
+                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                        <Check className="h-2.5 w-2.5" /> Aprobada
+                                      </span>
+                                    )}
+                                    {st === 'changes' && (
+                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFC557]/20 px-2 py-0.5 text-[10px] font-semibold text-[#FFE09A]">
+                                        <Flag className="h-2.5 w-2.5" /> Ajuste
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#FFC557]/35 bg-[#FFC557]/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FFE09A] opacity-70 transition group-hover/line:opacity-100 group-hover/line:bg-[#FFC557] group-hover/line:text-[#111428]">
+                                    <span>Ver / Editar toma</span>
+                                    <ChevronRight className="h-3 w-3" />
+                                  </span>
+                                </div>
+
+                                <p className="text-sm font-medium italic leading-relaxed text-[#FFE6AC] sm:text-base">
+                                  {eff.scriptLine}
+                                </p>
+
+                                {showScriptDirection && (
+                                  <div className="mt-2 grid gap-2 pt-1 text-xs sm:grid-cols-2">
+                                    <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 text-zinc-300">
+                                      <span className="font-semibold text-white">Visual: </span>
+                                      {eff.visualAction}
+                                    </div>
+                                    <div className="rounded-lg border border-violet-400/20 bg-violet-500/[0.08] px-2.5 py-2 text-violet-100">
+                                      <span className="font-semibold text-violet-200">
+                                        Gráficos / Editor:{' '}
+                                      </span>
+                                      <span className="whitespace-pre-line">
+                                        {getEffectiveEditorNote(rawShot)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Optional Objective & Message Pillars per Scene */}
+                    {showScriptPillars && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
+                        <span>
+                          <strong className={th.accentText}>Objetivo:</strong> {scene.narrativeGoal}
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {scene.messagePillars.map((p) => (
+                            <span
+                              key={p}
+                              className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-300"
+                            >
+                              {p}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* VIEW 1: STORYBOARD VISUAL */}
         {viewMode === 'storyboard' && (
           <div className="space-y-12 print:space-y-8">
@@ -3847,38 +4171,40 @@ export default function Zinc75StoryboardClient() {
           </div>
         )}
 
-        {/* VIEW 3: PLAN DE RODAJE (4 DÍAS + 1 RESPALDO) + VALIDACIONES */}
+        {/* VIEW 3: PLAN DE RODAJE (3 BLOQUES VISUALMENTE SEPARADOS: DÍAS 1–4 · DÍA 5 RESPALDO · GUÍA DE RODAJE) */}
         <section
           className={`${
             viewMode === 'rodaje' ? 'block' : 'hidden print:mt-10 print:block'
-          } space-y-8`}
+          } space-y-12`}
         >
+          {/* BLOQUE 01: JORNADAS BASE (DÍAS 1 A 4) */}
           <div>
-            <h2 className="text-xl font-bold text-white print:text-zinc-900">
-              Plan de Rodaje Propuesto (4 Días Base + 1 Día de Respaldo)
-            </h2>
-            <p className="mt-1 text-xs text-zinc-400 print:text-zinc-600">
-              Organizado por zonas de planta y horarios de mejor luz natural para facilitar accesos, permisos y disponibilidad del equipo sin detener la operación.
-            </p>
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#FF6F57]">
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  <span>Bloque 01 · Jornadas base</span>
+                </div>
+                <h2 className="mt-1 text-2xl font-bold text-white print:text-zinc-900">
+                  Días de Rodaje Principal (Días 1 a 4)
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400 print:text-zinc-600">
+                  Organizado por zonas de planta y horarios de mejor luz natural para facilitar accesos, permisos y disponibilidad del equipo sin detener la operación.
+                </p>
+              </div>
+              <span className="rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 font-mono text-xs font-semibold text-zinc-200">
+                4 jornadas operativas
+              </span>
+            </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-              {SHOOT_DAYS.map((day) => (
+            <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {SHOOT_DAYS.filter((d) => !d.isBufferDay).map((day) => (
                 <div
                   key={day.day}
-                  className={`rounded-2xl border p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white ${
-                    day.isBufferDay
-                      ? 'border-[#FFC557]/30 bg-[#FFC557]/[0.03] lg:col-span-2'
-                      : 'border-white/10 bg-[#10121B]'
-                  }`}
+                  className="rounded-2xl border border-white/10 bg-[#10121B] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-lg px-2.5 py-0.5 text-xs font-bold ${
-                        day.isBufferDay
-                          ? 'border border-[#FFC557]/50 bg-[#FFC557]/20 text-[#FFE09A]'
-                          : 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428]'
-                      }`}
-                    >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2.5 py-0.5 text-xs font-bold text-[#111428]">
                       {day.day}
                     </span>
                     <h3 className="text-base font-bold text-white print:text-zinc-900">
@@ -3887,11 +4213,7 @@ export default function Zinc75StoryboardClient() {
                   </div>
                   <p className="mt-1 text-xs text-zinc-400 print:text-zinc-600">{day.subtitle}</p>
 
-                  <div
-                    className={`mt-4 grid gap-3 ${
-                      day.isBufferDay ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
+                  <div className="mt-4 grid grid-cols-1 gap-3">
                     {day.slots.map((slot) => (
                       <div
                         key={slot.time}
@@ -3932,25 +4254,101 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
-          {/* Prep Guide Callout inside Plan de Rodaje */}
-          <div className="rounded-2xl border border-white/12 bg-[#10121B] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <ClipboardCheck className="h-5 w-5 text-[#FFC557]" />
-                <div>
-                  <h2 className="text-lg font-bold text-white">
-                    Guía de preparación y consideraciones de rodaje
-                  </h2>
-                  <p className="text-sm text-zinc-400">
-                    Recomendaciones clave de imagen, uniformes, EPP, instalaciones y horarios de luz para lograr un resultado impecable.
-                  </p>
+          {/* BLOQUE 02: DÍA DE RESPALDO Y CONTINGENCIA (DÍA 5 — SEPARADO VISUALMENTE) */}
+          <div className="border-t border-white/10 pt-10">
+            <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFC557]">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span>Bloque 02 · Contingencia y retomas</span>
                 </div>
+                <h2 className="mt-1 text-2xl font-bold text-white print:text-zinc-900">
+                  Día de Respaldo y Contingencia (Día 5)
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400 print:text-zinc-600">
+                  Jornada independiente reservada únicamente para clima adverso, ajustes operativos de planta o retomas clave.
+                </p>
+              </div>
+              <span className="rounded-full border border-[#FFC557]/40 bg-[#FFC557]/12 px-3 py-1 text-xs font-semibold text-[#FFE09A]">
+                Jornada de respaldo · Opcional
+              </span>
+            </div>
+
+            {SHOOT_DAYS.filter((d) => d.isBufferDay).map((day) => (
+              <div
+                key={day.day}
+                className="mt-2 rounded-3xl border border-[#FFC557]/35 bg-gradient-to-br from-[#FFC557]/[0.07] via-[#131522] to-[#10121B] p-6 shadow-lg print:break-inside-avoid print:border-zinc-300 print:bg-white"
+              >
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="rounded-lg border border-[#FFC557]/50 bg-[#FFC557]/20 px-3 py-1 text-xs font-bold text-[#FFE09A]">
+                    {day.day}
+                  </span>
+                  <h3 className="text-lg font-bold text-white print:text-zinc-900">
+                    {day.title}
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-sm text-zinc-300 print:text-zinc-600">{day.subtitle}</p>
+
+                <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {day.slots.map((slot) => (
+                    <div
+                      key={slot.time}
+                      className="rounded-2xl border border-[#FFC557]/20 bg-black/30 p-4 print:border-zinc-200 print:bg-zinc-50"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold text-[#FFC557] print:text-amber-700">
+                          {slot.time}
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {slot.shots.map((sh) => (
+                            <span
+                              key={sh}
+                              className="rounded bg-[#FFC557]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FFE09A] print:bg-zinc-200 print:text-zinc-800"
+                            >
+                              {sh}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 text-sm font-semibold text-white print:text-zinc-900">
+                        {slot.zone}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-300 print:text-zinc-700">
+                        {slot.focus}
+                      </p>
+                      <p className="mt-2 text-[11px] text-zinc-400 print:text-zinc-600">
+                        <strong className="text-zinc-200 print:text-zinc-800">
+                          Coordinación:
+                        </strong>{' '}
+                        {slot.coordinationNote}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* BLOQUE 03: GUÍA DE PREPARACIÓN Y CONSIDERACIONES DE RODAJE (SECCIÓN PROPIA) */}
+          <div className="border-t border-white/10 pt-10">
+            <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
+              <div>
+                <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-sky-300">
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  <span>Bloque 03 · Protocolo pre-rodaje</span>
+                </div>
+                <h2 className="mt-1 text-2xl font-bold text-white">
+                  Guía de Preparación y Consideraciones de Rodaje
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Recomendaciones clave de imagen, uniformes, EPP, instalaciones y horarios de luz para compartir con jefaturas y personal antes de grabar.
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={copyPrepGuideText}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.1] cursor-pointer"
                 >
                   <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
                   <span>Copiar para WhatsApp / correo</span>
@@ -3958,7 +4356,7 @@ export default function Zinc75StoryboardClient() {
                 <button
                   type="button"
                   onClick={() => triggerPdf('guia')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] transition hover:brightness-105"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFC557] px-3.5 py-2 text-xs font-bold text-[#111428] transition hover:brightness-105 cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Descargar PDF de guía</span>
@@ -3966,70 +4364,26 @@ export default function Zinc75StoryboardClient() {
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {PREP_GUIDE_SECTIONS.map((sec) => (
-                <div
-                  key={sec.id}
-                  className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4"
-                >
-                  <h3 className="text-sm font-bold text-[#FFE09A]">{sec.title}</h3>
-                  <p className="mt-0.5 text-xs text-zinc-400">{sec.subtitle}</p>
-                  <ul className="mt-3 space-y-2 text-sm leading-relaxed text-zinc-300">
-                    {sec.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FFC557]" />
-                        <span>{renderRichText(item)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Client Validation Checklist */}
-          <div className="rounded-2xl border border-[#FFC557]/25 bg-[#FFC557]/[0.04] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-zinc-50">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-[#FFC557] print:text-amber-700" />
-              <h2 className="text-lg font-bold text-white print:text-zinc-900">
-                Checklist de Validación Pre-Rodaje (Zinc Nacional)
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-zinc-300 print:text-zinc-600">
-              6 puntos rápidos a confirmar con el cliente antes de cerrar fechas de grabación.
-            </p>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-              {CLIENT_VALIDATIONS.map((v) => (
-                <div
-                  key={v.id}
-                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#10121B]/90 p-3.5 print:border-zinc-200 print:bg-white"
-                >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC557] print:text-amber-700" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-white print:text-zinc-900">
-                        {v.topic}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          v.priority === 'Alta'
-                            ? 'bg-[#FF6F57]/20 text-[#FFB4A6]'
-                            : 'bg-white/10 text-zinc-300'
-                        } print:bg-zinc-200 print:text-zinc-800`}
-                      >
-                        Prioridad {v.priority}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-300 print:text-zinc-700">
-                      {v.detail}
-                    </p>
-                    <div className="mt-1.5 font-mono text-[10px] text-zinc-400">
-                      Tomas: {v.affectsShots}
-                    </div>
+            <div className="rounded-3xl border border-white/12 bg-[#10121B] p-6">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {PREP_GUIDE_SECTIONS.map((sec) => (
+                  <div
+                    key={sec.id}
+                    className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5"
+                  >
+                    <h3 className="text-base font-bold text-[#FFE09A]">{sec.title}</h3>
+                    <p className="mt-0.5 text-xs text-zinc-400">{sec.subtitle}</p>
+                    <ul className="mt-3.5 space-y-2.5 text-sm leading-relaxed text-zinc-300">
+                      {sec.items.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2.5">
+                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FFC557]" />
+                          <span>{renderRichText(item)}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -5769,6 +6123,372 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
+      {/* Quick Toma Preview Pop-up triggered from Interactive Guion */}
+      {scriptPreviewShotId && (() => {
+        const rawShot = STORYBOARD_SHOTS.find((s) => s.id === scriptPreviewShotId);
+        if (!rawShot) return null;
+        const shotIdx = STORYBOARD_SHOTS.findIndex((s) => s.id === scriptPreviewShotId);
+        const effShot = getEffectiveShot(rawShot);
+        const scene = STORYBOARD_SCENES.find((sc) => sc.id === rawShot.sceneId);
+        const th = scene ? SCENE_THEMES[scene.theme] : SCENE_THEMES.amber;
+        const { isSequence, sequenceOptions, activePlanos } = getActiveSequence(rawShot);
+        const primaryOpt = activePlanos[0];
+        const status = shotStates[rawShot.id]?.approvalStatus || 'pending';
+        const prevShot = shotIdx > 0 ? STORYBOARD_SHOTS[shotIdx - 1] : null;
+        const nextShot =
+          shotIdx >= 0 && shotIdx < STORYBOARD_SHOTS.length - 1
+            ? STORYBOARD_SHOTS[shotIdx + 1]
+            : null;
+
+        // Build clickable catalog location(s) matching the Storyboard card
+        const locMap = new Map<string, { locId: string; label: string; ids: number[] }>();
+        for (const p of activePlanos) {
+          if (!p.catalogId) continue;
+          const info = CATALOG_SHOT_INDEX.get(p.catalogId);
+          if (!info) continue;
+          const existing = locMap.get(info.locId);
+          if (existing) {
+            if (!existing.ids.includes(p.catalogId)) existing.ids.push(p.catalogId);
+          } else {
+            locMap.set(info.locId, {
+              locId: info.locId,
+              label: `${String(info.locIndex).padStart(2, '0')}. ${info.locTitle}`,
+              ids: [p.catalogId],
+            });
+          }
+        }
+        const locEntries = Array.from(locMap.values());
+
+        return (
+          <div
+            className="fixed inset-0 z-[54] flex items-center justify-center bg-[#05050A]/78 p-4 backdrop-blur-md print:hidden"
+            onClick={() => setScriptPreviewShotId(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0E1018] shadow-2xl"
+            >
+              {/* Pop-up Header with Scene badge + Prev/Next Toma arrows */}
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#121420] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {scene && (
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${th.badgeBg}`}
+                    >
+                      {scene.number}
+                    </span>
+                  )}
+                  <span className="font-mono text-xs font-bold text-[#FFC557]">
+                    {effShot.id} · {effShot.timecode}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      ROLE_BADGE_STYLES[effShot.visualRole]
+                    }`}
+                  >
+                    {effShot.visualRole}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={!prevShot}
+                    onClick={() => prevShot && setScriptPreviewShotId(prevShot.id)}
+                    title={prevShot ? `Anterior (${prevShot.id})` : 'Primera toma'}
+                    className="rounded-lg border border-white/10 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!nextShot}
+                    onClick={() => nextShot && setScriptPreviewShotId(nextShot.id)}
+                    title={nextShot ? `Siguiente (${nextShot.id})` : 'Última toma'}
+                    className="rounded-lg border border-white/10 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScriptPreviewShotId(null)}
+                    title="Cerrar (Esc)"
+                    className="ml-1 rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Toma Card Body */}
+              <div className="flex-1 overflow-y-auto">
+                {/* Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout */}
+                <div
+                  className={`relative w-full overflow-hidden bg-black ${
+                    isSequence && sequenceOptions.length === 3 ? '' : 'aspect-video'
+                  }`}
+                >
+                  {isSequence ? (
+                    sequenceOptions.length === 3 ? (
+                      <div className="flex w-full flex-col gap-[3px] bg-black">
+                        <div className="relative aspect-[16/8.6] w-full overflow-hidden bg-black">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={sequenceOptions[0].src}
+                            alt={`${effShot.id} Plano 1`}
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                            1 {sequenceOptions[0].catalogId ? `#${sequenceOptions[0].catalogId}` : ''}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-[3px]">
+                          {[sequenceOptions[1], sequenceOptions[2]].map((sq, sIdx) => (
+                            <div
+                              key={sq.id}
+                              className="relative aspect-video w-full overflow-hidden bg-black"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={sq.src}
+                                alt={`${effShot.id} Plano ${sIdx + 2}`}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                                {sIdx + 2} {sq.catalogId ? `#${sq.catalogId}` : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid h-full w-full grid-cols-2 gap-[3px] bg-black">
+                        {sequenceOptions.map((sq, sIdx) => (
+                          <div
+                            key={sq.id}
+                            className="relative h-full w-full overflow-hidden bg-black"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={sq.src}
+                              alt={`${effShot.id} Plano ${sIdx + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                              {sIdx + 1} {sq.catalogId ? `#${sq.catalogId}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={primaryOpt?.src || ''}
+                      alt={effShot.title}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+
+                  {isSequence && (
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2 py-0.5 text-[10px] font-bold uppercase text-[#FFE09A] backdrop-blur">
+                      <Layers className="h-3 w-3 text-[#FFC557]" />
+                      {sequenceOptions.length} planos
+                    </span>
+                  )}
+                </div>
+
+                {/* Details matching Storyboard Card */}
+                <div className="space-y-3.5 p-5">
+                  <div>
+                    <h3 className="text-lg font-bold text-white">{effShot.title}</h3>
+                    <div className="mt-2 rounded-xl border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3.5 py-2.5 text-sm font-medium italic leading-relaxed text-[#FFE6AC] sm:text-base">
+                      {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
+                        <div className="space-y-1">
+                          {effShot.scriptBeats.map((beat, bIdx) => (
+                            <div key={bIdx} className="flex items-start gap-2">
+                              <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[10px] font-bold not-italic text-[#111428]">
+                                {bIdx + 1}
+                              </span>
+                              <span>{beat}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        effShot.scriptLine
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-zinc-200">{effShot.visualAction}</p>
+
+                  {/* Clickable Locations */}
+                  <div className="space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
+                    {locEntries.length > 1 ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5 font-semibold text-white">
+                          <MapPin className="h-3.5 w-3.5 text-[#FFC557]" />
+                          <span>Locaciones ({locEntries.length}):</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {locEntries.map((le) => (
+                            <a
+                              key={le.locId}
+                              href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
+                            >
+                              <span>{le.label}</span>
+                              <span className="font-mono text-[10px] text-[#FFC557]">
+                                #{le.ids.join(',')}
+                              </span>
+                              <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <a
+                        href={`${STORYBOARD_META.catalogHref}${
+                          locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
+                        }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group/loc flex items-start gap-1.5 rounded-lg px-1.5 py-1 -mx-1.5 transition hover:bg-white/[0.05]"
+                      >
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                        <span className="flex-1">
+                          <strong className="text-white">Locación:</strong>{' '}
+                          <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
+                            {effShot.locationName}
+                          </span>
+                        </span>
+                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
+                      </a>
+                    )}
+
+                    {/* Static Gráficos / Editor */}
+                    <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] px-3 py-2.5 text-xs">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                        <Wand2 className="h-3 w-3" />
+                        <span>Gráficos / Editor</span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-line leading-relaxed text-violet-100">
+                        {getEffectiveEditorNote(rawShot)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Footer: Aprobar + Abrir en Take Editor */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121420] px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSetApproval(
+                        rawShot.id,
+                        status === 'approved' ? 'pending' : 'approved'
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                      status === 'approved'
+                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-200'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSetApproval(
+                        rawShot.id,
+                        status === 'changes' ? 'pending' : 'changes'
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                      status === 'changes'
+                        ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                        : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
+                    }`}
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    <span>{status === 'changes' ? 'Con ajuste' : 'Marcar ajuste'}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScriptPreviewShotId(null);
+                    openCatalogPickerForShot(rawShot, 'planos');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-bold text-[#111428] shadow transition hover:brightness-105 cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Abrir en Take Editor</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* One-Time Confidentiality / Privacy Notice Modal ("Acepto") */}
+      {privacyModalOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#04050A]/88 p-4 backdrop-blur-lg print:hidden">
+          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#10131D] p-6 sm:p-7 shadow-2xl">
+            <div className="flex items-center justify-center gap-3.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={STORYBOARD_META.agencyLogo}
+                alt="MANGOAMARGO"
+                className="h-5 w-auto opacity-95"
+              />
+              <span className="h-5 w-px bg-white/20" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={STORYBOARD_META.clientLogo}
+                alt="Zinc Nacional"
+                className="h-6 w-auto"
+              />
+            </div>
+
+            <div className="mt-5 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFC557]/35 bg-[#FFC557]/12 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FFE09A]">
+                <Lock className="h-3.5 w-3.5 text-[#FFC557]" />
+                <span>App de Uso Privado</span>
+              </span>
+            </div>
+
+            <h2 className="mt-4 text-center text-lg font-bold text-white">
+              Contenido estrictamente confidencial
+            </h2>
+
+            <p className="mt-2.5 text-center text-xs leading-relaxed text-zinc-300 sm:text-[13px]">
+              {STORYBOARD_META.privacyNotice}
+            </p>
+
+            <button
+              type="button"
+              onClick={acceptPrivacyNotice}
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-5 py-3 text-sm font-bold text-[#111428] shadow-lg transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
+            >
+              <Check className="h-4 w-4" />
+              <span>Acepto</span>
+            </button>
+
+            <p className="mt-3 text-center text-[10.5px] text-zinc-500">
+              Este aviso se muestra una sola vez en este dispositivo.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* 1-Tap Profile Picker: Sara / David / Invitado (zero passwords!) */}
       {nameModalOpen && (
         <div
@@ -6355,18 +7075,21 @@ export default function Zinc75StoryboardClient() {
               ))}
             </div>
 
-            {/* Page 3: Day 5 Buffer + Client Validations */}
+            {/* Page 3: Day 5 Buffer (distinct contingency page) */}
             <div className="print-page-break space-y-4">
-              {SHOOT_DAYS.slice(4).map((day) => (
+              {SHOOT_DAYS.filter((d) => d.isBufferDay).map((day) => (
                 <div
                   key={day.day}
-                  className="print-keep-together rounded-xl border border-zinc-300 bg-amber-50/60 p-4"
+                  className="print-keep-together rounded-xl border border-amber-400 bg-amber-50/70 p-4"
                 >
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    Bloque 02 · Día de respaldo y contingencia (opcional)
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
                       {day.day}
                     </span>
-                    <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
+                    <h3 className="text-[13.5px] font-bold text-zinc-950">{day.title}</h3>
                   </div>
                   <p className="mt-0.5 text-[11px] text-zinc-600">{day.subtitle}</p>
                   <div className="mt-3 grid grid-cols-2 gap-3">
@@ -6394,31 +7117,6 @@ export default function Zinc75StoryboardClient() {
                   </div>
                 </div>
               ))}
-
-              <div className="print-keep-together rounded-xl border border-zinc-300 bg-zinc-50 p-4">
-                <h3 className="text-[13px] font-bold uppercase tracking-wider text-zinc-950">
-                  Checklist de validación pre-rodaje (con el cliente)
-                </h3>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  {CLIENT_VALIDATIONS.map((v) => (
-                    <div
-                      key={v.id}
-                      className="rounded-lg border border-zinc-200 bg-white p-3 text-[11px] leading-snug"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-[11.5px] text-zinc-950">{v.topic}</strong>
-                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-800">
-                          Prioridad {v.priority}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-zinc-800">{v.detail}</p>
-                      <div className="mt-1 font-mono text-[9.5px] text-zinc-500">
-                        Tomas: {v.affectsShots}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           </div>
         )}
