@@ -11,7 +11,7 @@ import {
 
 const ZINC_TIER_META: Record<string, { shortLabel: string; tone: 'coral' | 'amber' | 'sky' }> = {
   planta_zn: { shortLabel: 'Planta Zinc Nacional', tone: 'coral' },
-  empresa_hermana: { shortLabel: 'Hermana: Cartoncillo', tone: 'amber' },
+  empresa_hermana: { shortLabel: 'Cartoncillo', tone: 'amber' },
   externas: { shortLabel: 'Externas: Comunidad', tone: 'sky' },
 };
 
@@ -31,7 +31,7 @@ export default function ZincLocationCatalog() {
       heroTitlePrefix: 'Catálogo de Locaciones',
       heroTitleAccent: 'Zinc Nacional',
       heroDescription:
-        'Organizado en 3 categorías: Planta Zinc Nacional (incluyendo Vivero y Campos), Empresa Hermana (Cartoncillo + Clarificador) y Locaciones Externas. Combina filtros de 16:9 / 9:16, Interior/Exterior, plano, luz y elementos para armar tu escaleta.',
+        'Organizado en 3 categorías: Planta Zinc Nacional (incluyendo Vivero y Campos), Cartoncillo (incluye Clarificador) y Locaciones Externas. Combina filtros de 16:9 / 9:16, Interior/Exterior, plano, luz y elementos para armar tu escaleta.',
       heroBgSrc,
       csvFilename: 'CATALOGO_LOCACIONES_ZINC_NACIONAL.csv',
       tiersLabelPlural: 'Categorías',

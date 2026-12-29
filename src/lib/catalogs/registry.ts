@@ -35,7 +35,7 @@ export const CLIENT_CATALOGS: ClientCatalogSummary[] = [
     clientName: 'Zinc Nacional',
     title: 'Catálogo de Locaciones — Zinc Nacional',
     subtitle:
-      'Planta propia (incl. Vivero y Campos), Empresa Hermana (Cartoncillo + Clarificador) y Locaciones Externas.',
+      'Planta Zinc Nacional (incl. Vivero y Campos), Cartoncillo (+ Clarificador) y Locaciones Externas.',
     path: '/catalogo/zinc-nacional',
     accentColor: '#3B82F6',
     coverImage: zincHeroShot,

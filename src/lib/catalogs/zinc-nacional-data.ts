@@ -74,9 +74,9 @@ export const ZINC_CATALOG_TIERS: CatalogTier[] = [
   },
   {
     "id": "empresa_hermana",
-    "label": "Empresa Hermana — Planta Cartoncillo",
-    "subtitle": "Instalación hermana separada (incluye Planta de Tratamiento de Agua / Clarificador)",
-    "badge": "EMPRESA HERMANA"
+    "label": "Cartoncillo",
+    "subtitle": "Nave Papelera, Cuarto de Control y Planta de Tratamiento de Agua / Clarificador",
+    "badge": "CARTONCILLO"
   },
   {
     "id": "externas",
@@ -3698,11 +3698,11 @@ export const ZINC_CATALOG_LOCATIONS: CatalogLocation[] = [
     "groupId": "hermana_cartoncillo",
     "folder": "18_Planta_Cartoncillo_y_Clarificador",
     "defaultTitle": "Planta de Cartoncillo — Nave Papelera, Control y Planta de Tratamiento de Agua",
-    "defaultBlock": "Empresa Hermana · Economía Circular y Agua",
+    "defaultBlock": "Cartoncillo · Economía Circular y Agua",
     "isSisterCompany": true,
-    "contextNote": "Planta hermana de Zinc Nacional (instalación separada). Incluye internamente la Planta de Tratamiento de Agua / Clarificador (identificadas con etiqueta verde).",
+    "contextNote": "Instalación independiente de Cartoncillo. Incluye internamente la Planta de Tratamiento de Agua / Clarificador (identificadas con etiqueta verde).",
     "shotsNote": "Nave de cartoncillo con rodillos gigantes y pasarelas amarillas, cuarto de control SCADA y recorrido exterior sobre el clarificador de agua con montañas de fondo.",
-    "lightEpp": "Coordinar acceso por separado como planta hermana. Interior amplio con luz lateral de ventanales altos; exterior limpio en clarificador con cerro de fondo.",
+    "lightEpp": "Coordinar acceso por separado para Planta Cartoncillo. Interior amplio con luz lateral de ventanales altos; exterior limpio en clarificador con cerro de fondo.",
     "shots": [
       {
         "id": 176,
