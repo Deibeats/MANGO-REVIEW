@@ -10,7 +10,7 @@ import {
   type CatalogShotMetaRecord,
 } from '@/lib/db';
 
-const ALLOWED_SLUGS = new Set(['zinc-nacional', 'red-ambiental']);
+const ALLOWED_SLUGS = new Set(['zinc-nacional', 'red-ambiental', 'calidra']);
 
 export async function GET(
   _req: NextRequest,

@@ -827,7 +827,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               <div className="rounded-2xl border border-dashed border-white/15 bg-[#14172E]/60 p-6 flex flex-col items-center justify-center text-center min-h-[260px]">
                 <MapPin className="w-9 h-9 text-zinc-600 mb-3" />
                 <h3 className="text-sm font-semibold text-zinc-200">
-                  ¿Sumamos otro cliente? (Calidra, Celestica, Home Depot…)
+                  ¿Sumamos otro cliente? (Celestica, Home Depot, ESAB…)
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
                   Cada nuevo catálogo se monta en su propia ruta privada <code className="text-[#FFC557]">/catalogo/cliente</code> visible aquí en tu panel Studio y aislada para cada cliente.
