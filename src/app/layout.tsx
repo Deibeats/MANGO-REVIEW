@@ -24,7 +24,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" className={`${poppins.variable} dark`}>
-      <body className="min-h-screen bg-[#111428] text-white font-sans antialiased selection:bg-[#FF6F57]/30 selection:text-[#FFC557]">
+      <body className={`${poppins.className} min-h-screen bg-[#111428] text-white font-sans antialiased selection:bg-[#FF6F57]/30 selection:text-[#FFC557]`}>
         {children}
       </body>
     </html>

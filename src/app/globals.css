@@ -16,6 +16,10 @@
   --mango-yellow: #FFC557;
 }
 
+body {
+  font-family: var(--font-poppins), ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
