@@ -709,11 +709,11 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
             <span className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
               <span>
-                Estás viendo una URL temporal de despliegue de Vercel. Los botones <strong>Copiar enlace</strong> ya usan automáticamente <code className="text-amber-300">mango-review.vercel.app</code> para que tus clientes nunca vean bloqueo SSO.
+                Estás viendo una URL temporal de despliegue de Vercel. Los botones <strong>Copiar enlace</strong> ya usan automáticamente <code className="text-amber-300">app.mangoamargo.mx</code> para que tus clientes nunca vean bloqueo SSO.
               </span>
             </span>
             <a
-              href="https://mango-review.vercel.app/studio"
+              href="https://app.mangoamargo.mx/studio"
               className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#111428] hover:bg-amber-300 text-xs font-bold shrink-0"
             >
               Ir al dominio oficial

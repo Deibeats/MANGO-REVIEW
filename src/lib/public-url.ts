@@ -4,7 +4,7 @@
  * (e.g. `mango-review-ck6ikz1h5-edavidbkp-6438.vercel.app`) which are locked behind Vercel SSO.
  */
 const DEFAULT_PRODUCTION_ORIGIN =
-  process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || 'https://mango-review.vercel.app';
+  process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || 'https://app.mangoamargo.mx';
 
 export function isVercelPreviewHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -16,7 +16,8 @@ export function isVercelPreviewHost(hostname: string): boolean {
 export function getPublicAppOrigin(): string {
   if (typeof window === 'undefined') return DEFAULT_PRODUCTION_ORIGIN;
   const { origin, hostname } = window.location;
-  if (isVercelPreviewHost(hostname)) {
+  // Rewrite any Vercel preview hash or old vercel.app hostname to the branded custom domain
+  if (isVercelPreviewHost(hostname) || hostname.toLowerCase() === 'mango-review.vercel.app') {
     return DEFAULT_PRODUCTION_ORIGIN;
   }
   return origin;
