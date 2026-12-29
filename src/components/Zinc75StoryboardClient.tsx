@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Camera,
+  AlertCircle,
+  CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -11,35 +13,56 @@ import {
   Download,
   ExternalLink,
   Film,
+  Image as ImageIcon,
   Layers,
+  MapPin,
+  MessageSquare,
   Mic,
+  Pencil,
   Printer,
+  Send,
+  ShieldAlert,
   Sparkles,
   Sun,
   Table2,
-  CalendarDays,
-  AlertCircle,
+  Trash2,
+  User,
   X,
-  Image as ImageIcon,
 } from 'lucide-react';
 import {
   CLIENT_VALIDATIONS,
   SHOOT_DAYS,
-  STORYBOARD_BLOCKS,
   STORYBOARD_META,
   STORYBOARD_SCENES,
+  STORYBOARD_SHOTS,
   type ProductionSource,
-  type StoryboardScene,
+  type StoryboardShot,
 } from '@/lib/storyboards/zinc-nacional-75-data';
 
 type ViewMode = 'storyboard' | 'escaleta' | 'rodaje';
+type ApprovalStatus = 'pending' | 'approved' | 'changes';
+
+interface ShotState {
+  selectedOptionIdx: number;
+  approvalStatus: ApprovalStatus;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+interface ShotComment {
+  id: string;
+  shotId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
 
 const SOURCE_BADGE_STYLES: Record<ProductionSource, string> = {
-  'Entrevista (Grabar)': 'border-[#FF6F57]/40 bg-[#FF6F57]/15 text-[#FFB4A6]',
-  'Grabar en Planta': 'border-sky-400/35 bg-sky-500/15 text-sky-200',
-  'Ref. Catálogo + Grabar': 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
-  'Lifestyle / Stock': 'border-violet-400/35 bg-violet-500/15 text-violet-200',
-  'Validar con Cliente': 'border-[#FFC557]/45 bg-[#FFC557]/15 text-[#FFE09A]',
+  Entrevista: 'border-[#FF6F57]/40 bg-[#FF6F57]/15 text-[#FFB4A6]',
+  'Grabar nueva': 'border-sky-400/35 bg-sky-500/15 text-sky-200',
+  Archivo: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
+  Stock: 'border-violet-400/35 bg-violet-500/15 text-violet-200',
+  'Por definir': 'border-[#FFC557]/45 bg-[#FFC557]/15 text-[#FFE09A]',
 };
 
 const SPEAKER_ACCENT: Record<string, string> = {
@@ -49,39 +72,334 @@ const SPEAKER_ACCENT: Record<string, string> = {
   'Cierre · 3 Colaboradores': 'border-[#FFC557]/45 bg-[#FFC557]/15 text-[#FFE09A]',
 };
 
-interface LightboxEntry {
-  scene: StoryboardScene;
-  src: string;
-  label: string;
-  isConcept: boolean;
+const REVIEWER_NAME_KEY = 'mango_storyboard_reviewer_name';
+const LOCAL_STATE_KEY = `mango_storyboard_state_${STORYBOARD_META.slug}`;
+
+function formatShortDate(iso: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('es-MX', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
 }
 
 export default function Zinc75StoryboardClient() {
   const [viewMode, setViewMode] = useState<ViewMode>('storyboard');
   const [activeSource, setActiveSource] = useState<string>('ALL');
-  const [activeBlock, setActiveBlock] = useState<string>('ALL');
+  const [activeScene, setActiveScene] = useState<string>('ALL');
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const [showRefInstead, setShowRefInstead] = useState<Record<string, boolean>>({});
 
-  const filteredScenes = useMemo(() => {
-    return STORYBOARD_SCENES.filter((s) => {
+  // Cloud-synced state (option index, approvals, discrete comments)
+  const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
+  const [commentsByShot, setCommentsByShot] = useState<Record<string, ShotComment[]>>({});
+  const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
+
+  // Reviewer identity (asked once lightly, stored locally)
+  const [reviewerName, setReviewerName] = useState<string>('');
+  const [nameModalOpen, setNameModalOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [pendingAction, setPendingAction] = useState<((name: string) => void) | null>(null);
+
+  // Discrete Comment Drawer (hidden until clicked!)
+  const [activeCommentShotId, setActiveCommentShotId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+
+  // Lightweight feedback toast
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2400);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Load saved reviewer name + initial local cache + live Supabase state
+  useEffect(() => {
+    try {
+      const savedName = window.localStorage.getItem(REVIEWER_NAME_KEY);
+      if (savedName) setReviewerName(savedName);
+      const cached = window.localStorage.getItem(LOCAL_STATE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as {
+          shots?: Record<string, ShotState>;
+          comments?: Record<string, ShotComment[]>;
+        };
+        if (parsed.shots) setShotStates(parsed.shots);
+        if (parsed.comments) setCommentsByShot(parsed.comments);
+      }
+    } catch {}
+
+    fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+      cache: 'no-store',
+    })
+      .then((r) => r.json())
+      .then(
+        (data: {
+          shots?: Record<string, ShotState>;
+          comments?: Record<string, ShotComment[]>;
+          offline?: boolean;
+        }) => {
+          if (!data.offline) {
+            setShotStates(data.shots || {});
+            setCommentsByShot(data.comments || {});
+            setSyncState('cloud');
+            try {
+              window.localStorage.setItem(
+                LOCAL_STATE_KEY,
+                JSON.stringify({ shots: data.shots || {}, comments: data.comments || {} })
+              );
+            } catch {}
+          } else {
+            setSyncState('local');
+          }
+        }
+      )
+      .catch(() => setSyncState('local'));
+  }, []);
+
+  const persistLocalCache = useCallback(
+    (nextShots: Record<string, ShotState>, nextComments: Record<string, ShotComment[]>) => {
+      try {
+        window.localStorage.setItem(
+          LOCAL_STATE_KEY,
+          JSON.stringify({ shots: nextShots, comments: nextComments })
+        );
+      } catch {}
+    },
+    []
+  );
+
+  const requireReviewerName = useCallback(
+    (action: (name: string) => void) => {
+      if (reviewerName.trim()) {
+        action(reviewerName.trim());
+        return;
+      }
+      setPendingAction(() => action);
+      setNameDraft('');
+      setNameModalOpen(true);
+    },
+    [reviewerName]
+  );
+
+  const confirmReviewerName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = nameDraft.trim();
+    if (!clean) return;
+    setReviewerName(clean);
+    try {
+      window.localStorage.setItem(REVIEWER_NAME_KEY, clean);
+    } catch {}
+    setNameModalOpen(false);
+    const fn = pendingAction;
+    setPendingAction(null);
+    if (fn) fn(clean);
+  };
+
+  const getActiveOption = useCallback(
+    (shot: StoryboardShot) => {
+      const idx = shotStates[shot.id]?.selectedOptionIdx ?? 0;
+      const safeIdx = idx >= 0 && idx < shot.options.length ? idx : 0;
+      return { idx: safeIdx, option: shot.options[safeIdx] || shot.options[0] };
+    },
+    [shotStates]
+  );
+
+  const handleSelectOption = useCallback(
+    async (shotId: string, optionIdx: number, optionLabel: string) => {
+      const now = new Date().toISOString();
+      setShotStates((prev) => {
+        const current = prev[shotId] || {
+          selectedOptionIdx: 0,
+          approvalStatus: 'pending' as ApprovalStatus,
+          updatedBy: null,
+          updatedAt: now,
+        };
+        const next = {
+          ...prev,
+          [shotId]: {
+            ...current,
+            selectedOptionIdx: optionIdx,
+            updatedBy: reviewerName || current.updatedBy,
+            updatedAt: now,
+          },
+        };
+        persistLocalCache(next, commentsByShot);
+        return next;
+      });
+      showToast(`${shotId}: guardada opción "${optionLabel}"`);
+
+      try {
+        const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shotId,
+            selectedOptionIdx: optionIdx,
+            updatedBy: reviewerName || undefined,
+          }),
+        });
+        if (res.ok) setSyncState('cloud');
+      } catch {
+        setSyncState('local');
+      }
+    },
+    [commentsByShot, persistLocalCache, reviewerName, showToast]
+  );
+
+  const handleSetApproval = useCallback(
+    (shotId: string, targetStatus: ApprovalStatus) => {
+      const currentStatus = shotStates[shotId]?.approvalStatus || 'pending';
+      const nextStatus: ApprovalStatus = currentStatus === targetStatus ? 'pending' : targetStatus;
+
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        setShotStates((prev) => {
+          const current = prev[shotId] || {
+            selectedOptionIdx: 0,
+            approvalStatus: 'pending' as ApprovalStatus,
+            updatedBy: author,
+            updatedAt: now,
+          };
+          const next = {
+            ...prev,
+            [shotId]: {
+              ...current,
+              approvalStatus: nextStatus,
+              updatedBy: author,
+              updatedAt: now,
+            },
+          };
+          persistLocalCache(next, commentsByShot);
+          return next;
+        });
+
+        const label =
+          shotId === '__GLOBAL__'
+            ? nextStatus === 'approved'
+              ? 'Storyboard aprobado por ' + author
+              : nextStatus === 'changes'
+                ? 'Storyboard marcado con ajustes'
+                : 'Estado general reiniciado'
+            : nextStatus === 'approved'
+              ? `${shotId} aprobada ✓`
+              : nextStatus === 'changes'
+                ? `${shotId} marcada con ajuste`
+                : `${shotId} pendiente`;
+        showToast(label);
+
+        try {
+          const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              shotId,
+              approvalStatus: nextStatus,
+              updatedBy: author,
+            }),
+          });
+          if (res.ok) setSyncState('cloud');
+        } catch {
+          setSyncState('local');
+        }
+      });
+    },
+    [commentsByShot, persistLocalCache, requireReviewerName, shotStates, showToast]
+  );
+
+  const handleAddComment = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!activeCommentShotId || !commentDraft.trim()) return;
+      const text = commentDraft.trim();
+      const targetShot = activeCommentShotId;
+
+      requireReviewerName(async (author) => {
+        setSubmittingComment(true);
+        try {
+          const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              shotId: targetShot,
+              authorName: author,
+              body: text,
+            }),
+          });
+          let created: ShotComment = {
+            id: `local-${Date.now()}`,
+            shotId: targetShot,
+            authorName: author,
+            body: text,
+            createdAt: new Date().toISOString(),
+          };
+          if (res.ok) {
+            const data = (await res.json()) as { comment?: ShotComment };
+            if (data.comment) created = data.comment;
+            setSyncState('cloud');
+          }
+          setCommentsByShot((prev) => {
+            const list = [...(prev[targetShot] || []), created];
+            const next = { ...prev, [targetShot]: list };
+            persistLocalCache(shotStates, next);
+            return next;
+          });
+          setCommentDraft('');
+          showToast('Comentario guardado');
+        } catch {
+          setSyncState('local');
+        } finally {
+          setSubmittingComment(false);
+        }
+      });
+    },
+    [activeCommentShotId, commentDraft, persistLocalCache, requireReviewerName, shotStates, showToast]
+  );
+
+  const handleDeleteComment = useCallback(
+    async (shotId: string, commentId: string) => {
+      setCommentsByShot((prev) => {
+        const list = (prev[shotId] || []).filter((c) => c.id !== commentId);
+        const next = { ...prev, [shotId]: list };
+        persistLocalCache(shotStates, next);
+        return next;
+      });
+      try {
+        await fetch(
+          `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state?commentId=${encodeURIComponent(commentId)}`,
+          { method: 'DELETE' }
+        );
+      } catch {}
+    },
+    [persistLocalCache, shotStates]
+  );
+
+  const filteredShots = useMemo(() => {
+    return STORYBOARD_SHOTS.filter((s) => {
       if (activeSource !== 'ALL' && s.productionSource !== activeSource) return false;
-      if (activeBlock !== 'ALL' && s.blockId !== activeBlock) return false;
+      if (activeScene !== 'ALL' && s.sceneId !== activeScene) return false;
       return true;
     });
-  }, [activeSource, activeBlock]);
+  }, [activeSource, activeScene]);
 
-  const lightboxItems = useMemo<LightboxEntry[]>(() => {
-    return filteredScenes.map((scene) => {
-      const useRef = showRefInstead[scene.id] && scene.referenceImage;
-      return {
-        scene,
-        src: useRef ? scene.referenceImage! : scene.primaryImage,
-        label: useRef ? scene.referenceImageLabel || scene.primaryImageLabel : scene.primaryImageLabel,
-        isConcept: useRef ? false : scene.isConceptFrame,
-      };
+  const lightboxItems = useMemo(() => {
+    return filteredShots.map((shot) => {
+      const { option } = getActiveOption(shot);
+      return { shot, option };
     });
-  }, [filteredScenes, showRefInstead]);
+  }, [filteredShots, getActiveOption]);
 
   useEffect(() => {
     if (lightboxIdx === null) return;
@@ -100,38 +418,79 @@ export default function Zinc75StoryboardClient() {
     return () => window.removeEventListener('keydown', onKey);
   }, [lightboxIdx, lightboxItems.length]);
 
+  useEffect(() => {
+    if (!activeCommentShotId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveCommentShotId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeCommentShotId]);
+
+  const approvalStats = useMemo(() => {
+    let approved = 0;
+    let changes = 0;
+    let totalComments = 0;
+    STORYBOARD_SHOTS.forEach((s) => {
+      const st = shotStates[s.id]?.approvalStatus;
+      if (st === 'approved') approved++;
+      if (st === 'changes') changes++;
+      totalComments += (commentsByShot[s.id] || []).length;
+    });
+    totalComments += (commentsByShot['__GLOBAL__'] || []).length;
+    return { approved, changes, total: STORYBOARD_SHOTS.length, totalComments };
+  }, [shotStates, commentsByShot]);
+
+  const sourceCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: STORYBOARD_SHOTS.length };
+    STORYBOARD_SHOTS.forEach((s) => {
+      counts[s.productionSource] = (counts[s.productionSource] || 0) + 1;
+    });
+    return counts;
+  }, []);
+
   const exportCsv = () => {
     const headers = [
+      'Toma',
       'Escena',
-      'Bloque',
       'Timecode',
       'Duración (s)',
       'Título',
       'Guion / Voz',
       'Locación',
-      'Ref. Catálogo (#)',
+      'Opción visual seleccionada',
       'Acción y Encuadre',
-      'Cámara y Equipo',
-      'Iluminación y Audio',
-      'Origen / Producción',
-      'Nota de Dirección',
+      'Luz y Ambiente',
+      'Observaciones',
+      'Tipo',
+      'Estado Aprobación',
+      'Comentarios',
     ];
     const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = STORYBOARD_SCENES.map((s) => [
-      s.id,
-      s.blockId,
-      s.timecode,
-      s.durationSec,
-      s.title,
-      s.scriptLine,
-      s.locationName,
-      s.catalogShotIds.map((id) => `#${id}`).join(', '),
-      s.visualAction,
-      s.cameraGear,
-      s.lightingAudio,
-      s.productionSource,
-      s.directorNote || '',
-    ]);
+    const rows = STORYBOARD_SHOTS.map((s) => {
+      const { option } = getActiveOption(s);
+      const st = shotStates[s.id]?.approvalStatus || 'pending';
+      const stLabel = st === 'approved' ? 'Aprobada' : st === 'changes' ? 'Con ajuste' : 'Pendiente';
+      const cmts = (commentsByShot[s.id] || [])
+        .map((c) => `${c.authorName}: ${c.body}`)
+        .join(' | ');
+      return [
+        s.id,
+        s.sceneId,
+        s.timecode,
+        s.durationSec,
+        s.title,
+        s.scriptLine,
+        s.locationName,
+        option?.label || '',
+        s.visualAction,
+        s.lightingAudio,
+        s.observations || '',
+        s.productionSource,
+        stLabel,
+        cmts,
+      ];
+    });
     const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -142,18 +501,23 @@ export default function Zinc75StoryboardClient() {
     URL.revokeObjectURL(url);
   };
 
-  const sourceCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: STORYBOARD_SCENES.length };
-    STORYBOARD_SCENES.forEach((s) => {
-      counts[s.productionSource] = (counts[s.productionSource] || 0) + 1;
-    });
-    return counts;
-  }, []);
-
   const currentLb = lightboxIdx !== null ? lightboxItems[lightboxIdx] : null;
+  const globalState = shotStates['__GLOBAL__'];
+  const globalComments = commentsByShot['__GLOBAL__'] || [];
+  const activeDrawerShot =
+    activeCommentShotId && activeCommentShotId !== '__GLOBAL__'
+      ? STORYBOARD_SHOTS.find((s) => s.id === activeCommentShotId) || null
+      : null;
 
   return (
     <div className="min-h-screen bg-[#08090E] text-white print:bg-white print:text-zinc-900">
+      {/* Floating feedback toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[#FFC557]/35 bg-[#121521]/95 px-4 py-2.5 text-xs font-medium text-[#FFE09A] shadow-2xl backdrop-blur print:hidden">
+          {toast}
+        </div>
+      )}
+
       {/* Top sticky navigation bar */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#08090E]/90 backdrop-blur-xl print:hidden">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -177,13 +541,48 @@ export default function Zinc75StoryboardClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Cloud sync + optional Reviewer badge */}
+            <span
+              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400 lg:inline-flex"
+              title={
+                syncState === 'cloud'
+                  ? 'Selecciones, aprobaciones y comentarios sincronizados en la nube'
+                  : 'Guardado localmente'
+              }
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  syncState === 'cloud' ? 'bg-emerald-400' : 'bg-[#FFC557]'
+                }`}
+              />
+              <span>{syncState === 'cloud' ? 'Sincronizado' : 'Local'}</span>
+            </span>
+
+            {reviewerName && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDraft(reviewerName);
+                  setPendingAction(null);
+                  setNameModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs text-zinc-300 transition hover:border-white/25 hover:text-white"
+                title="Cambiar tu nombre de revisor"
+              >
+                <User className="h-3.5 w-3.5 text-[#FFC557]" />
+                <span>{reviewerName}</span>
+              </button>
+            )}
+
             <Link
               href={STORYBOARD_META.catalogHref}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span>Catálogo de Locaciones</span>
+              <span className="hidden sm:inline">Catálogo de Locaciones</span>
+              <span className="sm:hidden">Catálogo</span>
             </Link>
+
             <button
               type="button"
               onClick={exportCsv}
@@ -192,6 +591,7 @@ export default function Zinc75StoryboardClient() {
               <Download className="h-3.5 w-3.5 text-[#FFC557]" />
               <span>CSV</span>
             </button>
+
             <button
               type="button"
               onClick={() => window.print()}
@@ -207,31 +607,41 @@ export default function Zinc75StoryboardClient() {
       {/* Hero Banner */}
       <section className="relative overflow-hidden border-b border-white/10 print:border-zinc-200">
         <div
-          className="absolute inset-0 bg-cover bg-center opacity-25 print:hidden"
-          style={{ backgroundImage: `url('/storyboard/zinc-nacional-75/sb_06_packshot_75anos.jpg')` }}
+          className="absolute inset-0 bg-cover bg-center opacity-22 print:hidden"
+          style={{
+            backgroundImage: `url('/storyboard/zinc-nacional-75/sb_06_packshot_75anos.jpg')`,
+          }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#08090E]/70 via-[#08090E]/88 to-[#08090E] print:hidden" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#08090E]/75 via-[#08090E]/90 to-[#08090E] print:hidden" />
 
-        <div className="relative mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-11 print:py-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-[#FFC557] print:text-amber-700">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{STORYBOARD_META.proposalName}</span>
-            <span className="text-white/30 print:text-zinc-400">·</span>
-            <span className="text-zinc-300 print:text-zinc-600">{STORYBOARD_META.dateLabel}</span>
+        <div className="relative mx-auto max-w-[1440px] px-4 py-8 sm:px-6 sm:py-10 print:py-4">
+          {/* Official Approved Proposal Badge with Green Check */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-200 print:border-emerald-600 print:bg-emerald-50 print:text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 print:text-emerald-700" />
+              <span>{STORYBOARD_META.proposalName}</span>
+            </span>
+            <span className="text-xs text-zinc-400 print:text-zinc-600">
+              {STORYBOARD_META.dateLabel}
+            </span>
           </div>
 
-          <h1 className="mt-2.5 max-w-4xl text-2xl font-bold tracking-tight text-white sm:text-4xl print:text-2xl print:text-zinc-900">
+          <h1 className="mt-3 max-w-4xl text-2xl font-bold tracking-tight text-white sm:text-4xl print:text-2xl print:text-zinc-900">
             Escaleta y Storyboard Visual —{' '}
             <span className="bg-gradient-to-r from-[#FF6F57] to-[#FFC557] bg-clip-text text-transparent print:text-zinc-900">
               75 Años Zinc Nacional
             </span>
           </h1>
 
-          <p className="mt-2.5 max-w-3xl text-sm leading-relaxed text-zinc-300 print:text-zinc-700">
-            {STORYBOARD_META.archetype}. {STORYBOARD_META.toneNote} Combina{' '}
-            <strong className="text-white print:text-zinc-900">locaciones reales del catálogo de Zinc Nacional</strong> con{' '}
-            <strong className="text-white print:text-zinc-900">6 viñetas conceptuales de storyboard</strong> para alinear cámara, entrevistas, transición histórica y cierre antes de rodaje.
-          </p>
+          {/* Sinopsis block */}
+          <div className="mt-4 max-w-3xl">
+            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#FFC557] print:text-amber-700">
+              {STORYBOARD_META.synopsisTitle}
+            </div>
+            <p className="mt-1 text-sm leading-relaxed text-zinc-300 print:text-zinc-700">
+              {STORYBOARD_META.synopsisBody}
+            </p>
+          </div>
 
           {/* Key metrics bar */}
           <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:max-w-4xl">
@@ -244,31 +654,40 @@ export default function Zinc75StoryboardClient() {
                 {STORYBOARD_META.estimatedDuration}
               </div>
             </div>
+
             <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 print:border-zinc-200 print:bg-zinc-50">
               <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 print:text-zinc-500">
                 <Film className="h-3.5 w-3.5 text-[#FF6F57]" />
                 <span>Estructura</span>
               </div>
               <div className="mt-0.5 text-base font-semibold text-white print:text-zinc-900">
-                6 Bloques · 24 Escenas
+                6 Escenas · 24 Tomas
               </div>
             </div>
+
             <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 print:border-zinc-200 print:bg-zinc-50">
               <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 print:text-zinc-500">
                 <Mic className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Balance Narrativo</span>
+                <span>Balance Narrativo Real</span>
               </div>
               <div className="mt-0.5 text-base font-semibold text-white print:text-zinc-900">
-                50% VO · 50% Equipo
+                {STORYBOARD_META.balanceLabel}
+              </div>
+              <div className="text-[10px] text-zinc-400 print:text-zinc-500">
+                {STORYBOARD_META.balanceSublabel}
               </div>
             </div>
+
             <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 print:border-zinc-200 print:bg-zinc-50">
               <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 print:text-zinc-500">
-                <Camera className="h-3.5 w-3.5 text-sky-400" />
+                <CalendarDays className="h-3.5 w-3.5 text-sky-400" />
                 <span>Formato Master</span>
               </div>
               <div className="mt-0.5 text-base font-semibold text-white print:text-zinc-900">
-                16:9 4K · 2 Días Rodaje
+                {STORYBOARD_META.formatLabel}
+              </div>
+              <div className="text-[10px] text-zinc-400 print:text-zinc-500">
+                4 días base + 1 día respaldo
               </div>
             </div>
           </div>
@@ -298,7 +717,7 @@ export default function Zinc75StoryboardClient() {
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" />
-                <span>Escaleta Técnica</span>
+                <span>Escaleta</span>
               </button>
               <button
                 type="button"
@@ -310,13 +729,13 @@ export default function Zinc75StoryboardClient() {
                 }`}
               >
                 <CalendarDays className="h-3.5 w-3.5" />
-                <span>Plan de Rodaje y Validaciones</span>
+                <span>Plan de Rodaje (4+1 Días)</span>
               </button>
             </div>
 
             {viewMode !== 'rodaje' && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {(['ALL', 'Entrevista (Grabar)', 'Grabar en Planta', 'Ref. Catálogo + Grabar', 'Lifestyle / Stock', 'Validar con Cliente'] as const).map(
+                {(['ALL', 'Entrevista', 'Grabar nueva', 'Archivo', 'Stock', 'Por definir'] as const).map(
                   (src) => (
                     <button
                       key={src}
@@ -336,32 +755,32 @@ export default function Zinc75StoryboardClient() {
             )}
           </div>
 
-          {/* Quick block jump pills */}
+          {/* Quick Scene jump pills */}
           {viewMode !== 'rodaje' && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5 print:hidden">
               <button
                 type="button"
-                onClick={() => setActiveBlock('ALL')}
+                onClick={() => setActiveScene('ALL')}
                 className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                  activeBlock === 'ALL'
+                  activeScene === 'ALL'
                     ? 'bg-white/15 text-white'
                     : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                 }`}
               >
-                Todos los bloques
+                Todas las escenas
               </button>
-              {STORYBOARD_BLOCKS.map((b) => (
+              {STORYBOARD_SCENES.map((sc) => (
                 <button
-                  key={b.id}
+                  key={sc.id}
                   type="button"
-                  onClick={() => setActiveBlock(b.id)}
+                  onClick={() => setActiveScene(sc.id)}
                   className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                    activeBlock === b.id
+                    activeScene === sc.id
                       ? 'bg-[#FF6F57]/25 text-[#FFB4A6] ring-1 ring-[#FF6F57]/50'
                       : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                   }`}
                 >
-                  {b.number} · {b.speaker} ({b.timeRange})
+                  {sc.number} · {sc.speaker} ({sc.timeRange})
                 </button>
               ))}
             </div>
@@ -374,66 +793,74 @@ export default function Zinc75StoryboardClient() {
         {/* VIEW 1: STORYBOARD VISUAL */}
         {viewMode === 'storyboard' && (
           <div className="space-y-12 print:space-y-8">
-            {STORYBOARD_BLOCKS.filter((b) => activeBlock === 'ALL' || b.id === activeBlock).map(
-              (block) => {
-                const blockScenes = filteredScenes.filter((s) => s.blockId === block.id);
-                if (blockScenes.length === 0) return null;
+            {STORYBOARD_SCENES.filter((sc) => activeScene === 'ALL' || sc.id === activeScene).map(
+              (scene) => {
+                const sceneShots = filteredShots.filter((s) => s.sceneId === scene.id);
+                if (sceneShots.length === 0) return null;
 
                 return (
-                  <section key={block.id} className="space-y-5 print:break-inside-avoid-page">
-                    {/* Block Narrative Header */}
+                  <section key={scene.id} className="space-y-5 print:break-inside-avoid-page">
+                    {/* Scene Narrative Header */}
                     <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.05] to-white/[0.015] p-5 print:border-zinc-300 print:bg-zinc-50">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFC557] print:text-amber-700">
-                            {block.number}
+                            {scene.number}
                           </span>
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                              SPEAKER_ACCENT[block.speaker] || 'border-white/15 bg-white/5 text-zinc-200'
+                              SPEAKER_ACCENT[scene.speaker] ||
+                              'border-white/15 bg-white/5 text-zinc-200'
                             } print:border-zinc-400 print:bg-white print:text-zinc-800`}
                           >
-                            {block.speakerSubtitle}
+                            {scene.speakerSubtitle}
                           </span>
                         </div>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1 font-mono text-xs text-zinc-200 print:border-zinc-300 print:bg-white print:text-zinc-800">
                           <Clock className="h-3.5 w-3.5 text-[#FFC557]" />
-                          {block.timeRange} ({block.durationLabel})
+                          {scene.timeRange} ({scene.durationLabel})
                         </span>
                       </div>
 
                       <blockquote className="mt-3 border-l-2 border-[#FF6F57] pl-4 text-sm font-medium leading-relaxed text-white sm:text-base print:text-zinc-900">
-                        {block.exactScript}
+                        {scene.exactScript}
                       </blockquote>
 
                       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-400 print:text-zinc-600">
                         <span>
                           <strong className="text-zinc-200 print:text-zinc-800">Objetivo:</strong>{' '}
-                          {block.narrativeGoal}
+                          {scene.narrativeGoal}
                         </span>
                         <span>
-                          <strong className="text-zinc-200 print:text-zinc-800">Diseño sonoro / música:</strong>{' '}
-                          {block.musicMood}
+                          <strong className="text-zinc-200 print:text-zinc-800">
+                            Música / atmósfera:
+                          </strong>{' '}
+                          {scene.musicMood}
                         </span>
                       </div>
                     </div>
 
-                    {/* Scene Cards Grid */}
+                    {/* Tomas Cards Grid */}
                     <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 print:grid-cols-2">
-                      {blockScenes.map((scene) => {
-                        const lbIndex = filteredScenes.findIndex((x) => x.id === scene.id);
-                        const usingRef = Boolean(showRefInstead[scene.id] && scene.referenceImage);
-                        const activeImg = usingRef ? scene.referenceImage! : scene.primaryImage;
-                        const activeImgLabel = usingRef
-                          ? scene.referenceImageLabel || scene.primaryImageLabel
-                          : scene.primaryImageLabel;
+                      {sceneShots.map((shot) => {
+                        const lbIndex = filteredShots.findIndex((x) => x.id === shot.id);
+                        const { idx: activeOptIdx, option: activeOpt } = getActiveOption(shot);
+                        const st = shotStates[shot.id];
+                        const status: ApprovalStatus = st?.approvalStatus || 'pending';
+                        const shotComments = commentsByShot[shot.id] || [];
 
                         return (
                           <article
-                            key={scene.id}
-                            className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#10121B] transition hover:border-white/25 print:break-inside-avoid print:border-zinc-300 print:bg-white"
+                            key={shot.id}
+                            className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#10121B] transition print:break-inside-avoid print:border-zinc-300 print:bg-white ${
+                              status === 'approved'
+                                ? 'border-emerald-500/40'
+                                : status === 'changes'
+                                  ? 'border-[#FFC557]/45'
+                                  : 'border-white/10 hover:border-white/25'
+                            }`}
                           >
-                            {/* 16:9 Frame */}
+                            {/* Clean 16:9 Frame (NO triple repetition!) */}
                             <div className="relative aspect-video w-full overflow-hidden bg-black">
                               <button
                                 type="button"
@@ -443,114 +870,169 @@ export default function Zinc75StoryboardClient() {
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={activeImg}
-                                  alt={`${scene.id} — ${scene.title}`}
+                                  src={activeOpt?.src || ''}
+                                  alt={`${shot.id} — ${shot.title}`}
                                   className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                                 />
                               </button>
 
-                              {/* Top badges */}
+                              {/* Minimal Top Overlay: only Toma/Timecode left, and Concept badge ONLY when it's an AI concept */}
                               <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
                                 <span className="rounded-md bg-black/75 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557] backdrop-blur-md">
-                                  {scene.id} · {scene.timecode}
+                                  {shot.id} · {shot.timecode}
                                 </span>
-                                {scene.isConceptFrame && !usingRef ? (
+                                {activeOpt?.isConcept && (
                                   <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#111428] shadow">
                                     <Sparkles className="h-3 w-3" />
-                                    Viñeta Storyboard
+                                    Concepto visual
                                   </span>
-                                ) : (
-                                  <span className="rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-200 backdrop-blur-md">
-                                    Ref. Real Catálogo
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Bottom caption + optional toggle between Concept vs Real Reference */}
-                              <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pb-2 pt-6">
-                                <span className="truncate text-[11px] font-medium text-zinc-200">
-                                  {activeImgLabel}
-                                </span>
-                                {scene.referenceImage && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setShowRefInstead((prev) => ({
-                                        ...prev,
-                                        [scene.id]: !prev[scene.id],
-                                      }));
-                                    }}
-                                    className="shrink-0 rounded-md border border-white/25 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur transition hover:bg-white hover:text-black print:hidden"
-                                  >
-                                    {usingRef
-                                      ? scene.isConceptFrame
-                                        ? 'Ver viñeta'
-                                        : 'Ver toma A'
-                                      : 'Ver ref. B'}
-                                  </button>
                                 )}
                               </div>
                             </div>
+
+                            {/* Persistent Visual Options Selector Strip (replaces triple repetition!) */}
+                            {shot.options.length > 1 && (
+                              <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2 print:border-zinc-200 print:bg-zinc-50">
+                                <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                                  Opciones:
+                                </span>
+                                {shot.options.map((opt, idx) => {
+                                  const isSelected = idx === activeOptIdx;
+                                  const shortPill = opt.isConcept
+                                    ? 'Concepto'
+                                    : opt.catalogId
+                                      ? `#${opt.catalogId}`
+                                      : `Opción ${idx + 1}`;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => handleSelectOption(shot.id, idx, opt.label)}
+                                      title={opt.label}
+                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                                        isSelected
+                                          ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
+                                          : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white print:border-zinc-300 print:text-zinc-700'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="h-3 w-3" />}
+                                      <span>{shortPill}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
 
                             {/* Card Body */}
                             <div className="flex flex-1 flex-col p-4">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span
                                   className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                                    SOURCE_BADGE_STYLES[scene.productionSource]
+                                    SOURCE_BADGE_STYLES[shot.productionSource]
                                   } print:border-zinc-300 print:bg-zinc-100 print:text-zinc-800`}
                                 >
-                                  {scene.productionSource}
+                                  {shot.productionSource}
                                 </span>
-                                {scene.catalogShotIds.length > 0 && (
-                                  <span className="font-mono text-[11px] text-zinc-400 print:text-zinc-600">
-                                    Catálogo:{' '}
-                                    {scene.catalogShotIds.map((id) => `#${id}`).join(' · ')}
-                                  </span>
-                                )}
+                                <span className="truncate text-[11px] text-zinc-400 print:text-zinc-600">
+                                  {activeOpt?.label}
+                                </span>
                               </div>
 
                               <h3 className="mt-2.5 text-sm font-semibold text-white print:text-zinc-900">
-                                {scene.title}
+                                {shot.title}
                               </h3>
 
                               <p className="mt-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5 text-xs italic text-[#FFE09A]/95 print:border-zinc-200 print:bg-amber-50 print:text-zinc-800">
-                                {scene.scriptLine}
+                                {shot.scriptLine}
                               </p>
 
                               <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 print:text-zinc-700">
-                                {scene.visualAction}
+                                {shot.visualAction}
                               </p>
 
-                              {/* Technical Specs */}
+                              {/* Clean Metadata: Locación + Luz/Ambiente + Observaciones (NO Cámara!) */}
                               <div className="mt-auto space-y-1.5 border-t border-white/[0.08] pt-3 text-[11px] text-zinc-400 print:border-zinc-200 print:text-zinc-600">
                                 <div className="flex items-start gap-1.5">
-                                  <ImageIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
                                   <span>
-                                    <strong className="text-zinc-200 print:text-zinc-800">Locación:</strong>{' '}
-                                    {scene.locationName}
-                                  </span>
-                                </div>
-                                <div className="flex items-start gap-1.5">
-                                  <Camera className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
-                                  <span>
-                                    <strong className="text-zinc-200 print:text-zinc-800">Cámara:</strong>{' '}
-                                    {scene.cameraGear}
+                                    <strong className="text-zinc-200 print:text-zinc-800">
+                                      Locación:
+                                    </strong>{' '}
+                                    {shot.locationName}
                                   </span>
                                 </div>
                                 <div className="flex items-start gap-1.5">
                                   <Sun className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                                   <span>
-                                    <strong className="text-zinc-200 print:text-zinc-800">Luz / Audio:</strong>{' '}
-                                    {scene.lightingAudio}
+                                    <strong className="text-zinc-200 print:text-zinc-800">
+                                      Luz y ambiente:
+                                    </strong>{' '}
+                                    {shot.lightingAudio}
                                   </span>
                                 </div>
-                                {scene.directorNote && (
-                                  <div className="mt-2 rounded-lg border border-[#FFC557]/25 bg-[#FFC557]/[0.07] px-2.5 py-1.5 text-[11px] text-[#FFE09A] print:border-amber-300 print:bg-amber-50 print:text-amber-900">
-                                    <strong>Nota:</strong> {scene.directorNote}
+                                {shot.observations && (
+                                  <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-zinc-300 print:border-zinc-200 print:bg-zinc-50 print:text-zinc-700">
+                                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                    <span>
+                                      <strong className="text-zinc-100 print:text-zinc-900">
+                                        Observaciones:
+                                      </strong>{' '}
+                                      {shot.observations}
+                                    </span>
                                   </div>
                                 )}
+                              </div>
+
+                              {/* Discrete Client Approval & Hidden-until-clicked Comments Bar */}
+                              <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3 print:hidden">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetApproval(shot.id, 'approved')}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                      status === 'approved'
+                                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-emerald-400/40 hover:text-emerald-200'
+                                    }`}
+                                    title="Marcar toma como aprobada"
+                                  >
+                                    <Check className="h-3 w-3" />
+                                    <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetApproval(shot.id, 'changes')}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                      status === 'changes'
+                                        ? 'border-[#FFC557]/55 bg-[#FFC557]/20 text-[#FFE09A]'
+                                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
+                                    }`}
+                                    title="Marcar toma con ajuste"
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                    <span>{status === 'changes' ? 'Con ajuste' : 'Ajuste'}</span>
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveCommentShotId(shot.id);
+                                    setCommentDraft('');
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                    shotComments.length > 0
+                                      ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                                      : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'
+                                  }`}
+                                  title="Ver o agregar comentarios de esta toma"
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" />
+                                  <span>
+                                    {shotComments.length > 0 ? shotComments.length : 'Comentar'}
+                                  </span>
+                                </button>
                               </div>
                             </div>
                           </article>
@@ -561,84 +1043,212 @@ export default function Zinc75StoryboardClient() {
                 );
               }
             )}
+
+            {/* Global Storyboard Approval Panel */}
+            <section className="rounded-2xl border border-white/12 bg-gradient-to-br from-white/[0.05] to-white/[0.015] p-6 print:hidden">
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-white">
+                      Aprobación General del Storyboard
+                    </h2>
+                    {globalState?.approvalStatus === 'approved' && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Aprobado{globalState.updatedBy ? ` por ${globalState.updatedBy}` : ''}
+                      </span>
+                    )}
+                    {globalState?.approvalStatus === 'changes' && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#FFC557]/45 bg-[#FFC557]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFE09A]">
+                        <Pencil className="h-3 w-3" />
+                        Con ajustes solicitados
+                        {globalState.updatedBy ? ` por ${globalState.updatedBy}` : ''}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Progreso actual:{' '}
+                    <strong className="text-emerald-300">
+                      {approvalStats.approved} de {approvalStats.total} tomas aprobadas
+                    </strong>
+                    {approvalStats.changes > 0 && (
+                      <>
+                        {' · '}
+                        <strong className="text-[#FFE09A]">
+                          {approvalStats.changes} con ajuste
+                        </strong>
+                      </>
+                    )}
+                    {approvalStats.totalComments > 0 && (
+                      <>
+                        {' · '}
+                        <span className="text-sky-300">
+                          {approvalStats.totalComments} comentario
+                          {approvalStats.totalComments === 1 ? '' : 's'}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSetApproval('__GLOBAL__', 'approved')}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                      globalState?.approvalStatus === 'approved'
+                        ? 'bg-emerald-500 text-[#08130D] shadow-lg shadow-emerald-500/20'
+                        : 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {globalState?.approvalStatus === 'approved'
+                        ? 'Storyboard Aprobado ✓'
+                        : 'Aprobar Storyboard Completo'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSetApproval('__GLOBAL__', 'changes')}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                      globalState?.approvalStatus === 'changes'
+                        ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFE09A]'
+                        : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
+                    }`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Solicitar ajustes</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCommentShotId('__GLOBAL__');
+                      setCommentDraft('');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+                    <span>
+                      Comentarios generales
+                      {globalComments.length > 0 ? ` (${globalComments.length})` : ''}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
         )}
 
-        {/* VIEW 2: ESCALETA TÉCNICA (TABLA) */}
+        {/* VIEW 2: ESCALETA (TABLA) */}
         {viewMode === 'escaleta' && (
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#10121B]">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-white/10 bg-white/[0.04] text-[11px] uppercase tracking-wider text-zinc-400">
-                    <th className="px-3.5 py-3">Escena / TC</th>
-                    <th className="px-3.5 py-3">Frame</th>
-                    <th className="px-3.5 py-3">Voz / Guion</th>
+                    <th className="px-3.5 py-3">Toma / TC</th>
+                    <th className="px-3.5 py-3">Frame Elegido</th>
+                    <th className="px-3.5 py-3">Guion / Voz</th>
                     <th className="px-3.5 py-3">Acción y Encuadre</th>
-                    <th className="px-3.5 py-3">Locación y Ref.</th>
-                    <th className="px-3.5 py-3">Equipo / Luz / Audio</th>
-                    <th className="px-3.5 py-3">Origen</th>
+                    <th className="px-3.5 py-3">Locación</th>
+                    <th className="px-3.5 py-3">Luz y Observaciones</th>
+                    <th className="px-3.5 py-3">Tipo / Estado</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.07]">
-                  {filteredScenes.map((s, idx) => (
-                    <tr key={s.id} className="align-top hover:bg-white/[0.025]">
-                      <td className="whitespace-nowrap px-3.5 py-3 font-mono">
-                        <div className="font-bold text-[#FFC557]">{s.id}</div>
-                        <div className="text-[11px] text-zinc-400">{s.timecode}</div>
-                        <div className="text-[10px] text-zinc-500">{s.durationSec}s · {s.blockId}</div>
-                      </td>
-                      <td className="px-3.5 py-3">
-                        <button
-                          type="button"
-                          onClick={() => setLightboxIdx(idx)}
-                          className="block w-28 overflow-hidden rounded-lg border border-white/10 bg-black"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={s.primaryImage}
-                            alt={s.id}
-                            className="aspect-video w-full object-cover"
-                          />
-                        </button>
-                      </td>
-                      <td className="max-w-[230px] px-3.5 py-3 text-zinc-200">
-                        <div className="font-semibold text-white">{s.title}</div>
-                        <div className="mt-1 italic text-[#FFE09A]/90">{s.scriptLine}</div>
-                      </td>
-                      <td className="max-w-[250px] px-3.5 py-3 leading-relaxed text-zinc-300">
-                        {s.visualAction}
-                      </td>
-                      <td className="max-w-[180px] px-3.5 py-3 text-zinc-300">
-                        <div>{s.locationName}</div>
-                        {s.catalogShotIds.length > 0 && (
-                          <div className="mt-1 font-mono text-[11px] text-[#FFC557]">
-                            {s.catalogShotIds.map((id) => `#${id}`).join(', ')}
+                  {filteredShots.map((s, idx) => {
+                    const { option } = getActiveOption(s);
+                    const st = shotStates[s.id]?.approvalStatus || 'pending';
+                    const cCount = (commentsByShot[s.id] || []).length;
+                    return (
+                      <tr key={s.id} className="align-top hover:bg-white/[0.025]">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono">
+                          <div className="font-bold text-[#FFC557]">{s.id}</div>
+                          <div className="text-[11px] text-zinc-400">{s.timecode}</div>
+                          <div className="text-[10px] text-zinc-500">
+                            {s.durationSec}s · {s.sceneId}
                           </div>
-                        )}
-                      </td>
-                      <td className="max-w-[220px] px-3.5 py-3 text-zinc-400">
-                        <div className="text-zinc-200">{s.cameraGear}</div>
-                        <div className="mt-1">{s.lightingAudio}</div>
-                      </td>
-                      <td className="whitespace-nowrap px-3.5 py-3">
-                        <span
-                          className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                            SOURCE_BADGE_STYLES[s.productionSource]
-                          }`}
-                        >
-                          {s.productionSource}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setLightboxIdx(idx)}
+                            className="block w-28 overflow-hidden rounded-lg border border-white/10 bg-black"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={option?.src || ''}
+                              alt={s.id}
+                              className="aspect-video w-full object-cover"
+                            />
+                          </button>
+                          <div className="mt-1 max-w-[120px] truncate text-[10px] text-zinc-400">
+                            {option?.label}
+                          </div>
+                        </td>
+                        <td className="max-w-[230px] px-3.5 py-3 text-zinc-200">
+                          <div className="font-semibold text-white">{s.title}</div>
+                          <div className="mt-1 italic text-[#FFE09A]/90">{s.scriptLine}</div>
+                        </td>
+                        <td className="max-w-[250px] px-3.5 py-3 leading-relaxed text-zinc-300">
+                          {s.visualAction}
+                        </td>
+                        <td className="max-w-[180px] px-3.5 py-3 text-zinc-300">
+                          {s.locationName}
+                        </td>
+                        <td className="max-w-[230px] px-3.5 py-3 text-zinc-400">
+                          <div className="text-zinc-300">{s.lightingAudio}</div>
+                          {s.observations && (
+                            <div className="mt-1.5 text-[11px] text-[#FFE09A]/90">
+                              <strong>Obs:</strong> {s.observations}
+                            </div>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3">
+                          <div className="flex flex-col items-start gap-1.5">
+                            <span
+                              className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                SOURCE_BADGE_STYLES[s.productionSource]
+                              }`}
+                            >
+                              {s.productionSource}
+                            </span>
+                            {st === 'approved' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
+                                <Check className="h-3 w-3" /> Aprobada
+                              </span>
+                            )}
+                            {st === 'changes' && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FFE09A]">
+                                <Pencil className="h-3 w-3" /> Con ajuste
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveCommentShotId(s.id);
+                                setCommentDraft('');
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] text-sky-300 hover:underline"
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                              {cCount > 0 ? `${cCount} comentario(s)` : 'Comentar'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
         )}
 
-        {/* VIEW 3: PLAN DE RODAJE (2 DÍAS) + VALIDACIONES CON CLIENTE (also always printed!) */}
+        {/* VIEW 3: PLAN DE RODAJE (4 DÍAS + 1 RESPALDO) + VALIDACIONES */}
         <section
           className={`${
             viewMode === 'rodaje' ? 'block' : 'hidden print:mt-10 print:block'
@@ -646,20 +1256,30 @@ export default function Zinc75StoryboardClient() {
         >
           <div>
             <h2 className="text-xl font-bold text-white print:text-zinc-900">
-              Plan de Rodaje Sugerido (2 Días Optimizados por Luz)
+              Plan de Rodaje Propuesto (4 Días Base + 1 Día de Respaldo)
             </h2>
             <p className="mt-1 text-xs text-zinc-400 print:text-zinc-600">
-              Diseñado para el equipo base de MANGOAMARGO (Sony FX3 + Sony A7 IV + DJI Air 3S + Amaran 600W/120W + Sennheiser MKE 600 + DJI Mic 3 + DJI Power 1000 V2).
+              Organizado por zonas de planta y horarios de mejor luz natural para facilitar accesos, permisos y disponibilidad del equipo sin detener la operación.
             </p>
 
             <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
               {SHOOT_DAYS.map((day) => (
                 <div
                   key={day.day}
-                  className="rounded-2xl border border-white/10 bg-[#10121B] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white"
+                  className={`rounded-2xl border p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white ${
+                    day.isBufferDay
+                      ? 'border-[#FFC557]/30 bg-[#FFC557]/[0.03] lg:col-span-2'
+                      : 'border-white/10 bg-[#10121B]'
+                  }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2.5 py-0.5 text-xs font-bold text-[#111428]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-lg px-2.5 py-0.5 text-xs font-bold ${
+                        day.isBufferDay
+                          ? 'border border-[#FFC557]/50 bg-[#FFC557]/20 text-[#FFE09A]'
+                          : 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428]'
+                      }`}
+                    >
                       {day.day}
                     </span>
                     <h3 className="text-base font-bold text-white print:text-zinc-900">
@@ -668,7 +1288,11 @@ export default function Zinc75StoryboardClient() {
                   </div>
                   <p className="mt-1 text-xs text-zinc-400 print:text-zinc-600">{day.subtitle}</p>
 
-                  <div className="mt-4 space-y-3">
+                  <div
+                    className={`mt-4 grid gap-3 ${
+                      day.isBufferDay ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
                     {day.slots.map((slot) => (
                       <div
                         key={slot.time}
@@ -679,12 +1303,12 @@ export default function Zinc75StoryboardClient() {
                             {slot.time}
                           </span>
                           <div className="flex flex-wrap gap-1">
-                            {slot.scenes.map((sc) => (
+                            {slot.shots.map((sh) => (
                               <span
-                                key={sc}
+                                key={sh}
                                 className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white print:bg-zinc-200 print:text-zinc-800"
                               >
-                                {sc}
+                                {sh}
                               </span>
                             ))}
                           </div>
@@ -696,7 +1320,10 @@ export default function Zinc75StoryboardClient() {
                           {slot.focus}
                         </p>
                         <p className="mt-1.5 text-[11px] text-zinc-400 print:text-zinc-600">
-                          <strong>Equipo:</strong> {slot.gearNotes}
+                          <strong className="text-zinc-200 print:text-zinc-800">
+                            Coordinación:
+                          </strong>{' '}
+                          {slot.coordinationNote}
                         </p>
                       </div>
                     ))}
@@ -715,7 +1342,7 @@ export default function Zinc75StoryboardClient() {
               </h2>
             </div>
             <p className="mt-1 text-xs text-zinc-300 print:text-zinc-600">
-              6 puntos rápidos a confirmar con Sara y Lilia antes de cerrar fechas de grabación.
+              6 puntos rápidos a confirmar con el cliente antes de cerrar fechas de grabación.
             </p>
 
             <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -744,7 +1371,7 @@ export default function Zinc75StoryboardClient() {
                       {v.detail}
                     </p>
                     <div className="mt-1.5 font-mono text-[10px] text-zinc-400">
-                      Escenas: {v.affectsScenes}
+                      Tomas: {v.affectsShots}
                     </div>
                   </div>
                 </div>
@@ -756,7 +1383,8 @@ export default function Zinc75StoryboardClient() {
 
       {/* Footer */}
       <footer className="mt-10 border-t border-white/10 py-6 text-center text-xs text-zinc-500 print:border-zinc-200 print:text-zinc-600">
-        © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y Zinc Nacional.
+        © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y
+        Zinc Nacional.
       </footer>
 
       {/* Translucent HD Lightbox (click outside or Esc to close) */}
@@ -795,9 +1423,7 @@ export default function Zinc75StoryboardClient() {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setLightboxIdx((prev) =>
-                prev === null ? null : (prev + 1) % lightboxItems.length
-              );
+              setLightboxIdx((prev) => (prev === null ? null : (prev + 1) % lightboxItems.length));
             }}
             className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full border border-white/15 bg-black/60 p-2.5 text-white transition hover:bg-white hover:text-black sm:right-5"
             aria-label="Siguiente"
@@ -812,40 +1438,231 @@ export default function Zinc75StoryboardClient() {
             <div className="relative bg-black">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={currentLb.src}
-                alt={currentLb.scene.title}
-                className="mx-auto max-h-[64vh] w-auto object-contain"
+                src={currentLb.option?.src || ''}
+                alt={currentLb.shot.title}
+                className="mx-auto max-h-[60vh] w-auto object-contain"
               />
             </div>
-            <div className="space-y-2 border-t border-white/10 p-4 sm:p-5">
+
+            <div className="space-y-2.5 border-t border-white/10 p-4 sm:p-5">
+              {/* Option switcher inside Lightbox too! */}
+              {currentLb.shot.options.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Opción de imagen:
+                  </span>
+                  {currentLb.shot.options.map((opt, idx) => {
+                    const isSelected = getActiveOption(currentLb.shot).idx === idx;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectOption(currentLb.shot.id, idx, opt.label)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                          isSelected
+                            ? 'bg-[#FFC557] text-[#0B0D14] font-semibold'
+                            : 'border border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/35'
+                        }`}
+                      >
+                        <ImageIcon className="h-3 w-3" />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-[#FFC557]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557]">
-                    {currentLb.scene.id} · {currentLb.scene.timecode}
+                    {currentLb.shot.id} · {currentLb.shot.timecode}
                   </span>
                   <h3 className="text-sm font-bold text-white sm:text-base">
-                    {currentLb.scene.title}
+                    {currentLb.shot.title}
                   </h3>
                 </div>
                 <span className="text-xs text-zinc-400">
                   {(lightboxIdx ?? 0) + 1} / {lightboxItems.length}
                 </span>
               </div>
-              <p className="text-xs italic text-[#FFE09A]">{currentLb.scene.scriptLine}</p>
-              <p className="text-xs leading-relaxed text-zinc-300">{currentLb.scene.visualAction}</p>
+
+              <p className="text-xs italic text-[#FFE09A]">{currentLb.shot.scriptLine}</p>
+              <p className="text-xs leading-relaxed text-zinc-300">{currentLb.shot.visualAction}</p>
+
               <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-[11px] text-zinc-400">
                 <span>
-                  <strong className="text-zinc-200">Locación:</strong> {currentLb.scene.locationName}
+                  <strong className="text-zinc-200">Locación:</strong> {currentLb.shot.locationName}
                 </span>
                 <span>
-                  <strong className="text-zinc-200">Cámara:</strong> {currentLb.scene.cameraGear}
+                  <strong className="text-zinc-200">Luz y ambiente:</strong>{' '}
+                  {currentLb.shot.lightingAudio}
                 </span>
-                <span>
-                  <strong className="text-zinc-200">Luz/Audio:</strong> {currentLb.scene.lightingAudio}
-                </span>
+                {currentLb.shot.observations && (
+                  <span>
+                    <strong className="text-zinc-200">Observaciones:</strong>{' '}
+                    {currentLb.shot.observations}
+                  </span>
+                )}
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Discrete Comments Drawer (Hidden until user clicks the comment button!) */}
+      {activeCommentShotId && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-[#05050A]/70 backdrop-blur-sm print:hidden"
+          onClick={() => setActiveCommentShotId(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-md flex-col border-l border-white/12 bg-[#0E1018] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-4 sm:p-5">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#FFC557]">
+                  {activeDrawerShot
+                    ? `${activeDrawerShot.id} · ${activeDrawerShot.timecode}`
+                    : 'Storyboard Completo'}
+                </div>
+                <h3 className="mt-0.5 text-sm font-bold text-white">
+                  {activeDrawerShot ? activeDrawerShot.title : 'Comentarios Generales'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveCommentShotId(null)}
+                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+              {(commentsByShot[activeCommentShotId] || []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-xs text-zinc-400">
+                  Aún no hay comentarios aquí. Escribe abajo cualquier observación, ajuste de
+                  locación o nota para producción.
+                </div>
+              ) : (
+                (commentsByShot[activeCommentShotId] || []).map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#FFC557]">{c.authorName}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-zinc-500">
+                          {formatShortDate(c.createdAt)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteComment(activeCommentShotId, c.id)}
+                          className="text-zinc-500 transition hover:text-rose-400"
+                          title="Eliminar comentario"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
+                      {c.body}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form
+              onSubmit={handleAddComment}
+              className="border-t border-white/10 bg-[#0A0C12] p-4"
+            >
+              {reviewerName && (
+                <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>
+                    Comentando como <strong className="text-zinc-200">{reviewerName}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(reviewerName);
+                      setPendingAction(null);
+                      setNameModalOpen(true);
+                    }}
+                    className="text-[#FFC557] hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <textarea
+                  rows={2}
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder="Escribe tu comentario o ajuste..."
+                  className="flex-1 resize-none rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557]/60 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!commentDraft.trim() || submittingComment}
+                  className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 text-[#111428] transition hover:brightness-105 disabled:opacity-40"
+                  title="Enviar comentario"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Lightweight 1-time Reviewer Name Prompt (no password, no account) */}
+      {nameModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#05050A]/75 p-4 backdrop-blur-sm print:hidden"
+          onClick={() => setNameModalOpen(false)}
+        >
+          <form
+            onSubmit={confirmReviewerName}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#10131D] p-5 shadow-2xl"
+          >
+            <h3 className="text-sm font-bold text-white">¿Con qué nombre te registramos?</h3>
+            <p className="mt-1 text-xs text-zinc-400">
+              Solo te lo pedimos una vez para identificar quién aprobó o dejó cada nota (ej. Nombre y
+              área).
+            </p>
+            <input
+              type="text"
+              autoFocus
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="Tu nombre..."
+              className="mt-3.5 w-full rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNameModalOpen(false);
+                  setPendingAction(null);
+                }}
+                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={!nameDraft.trim()}
+                className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40"
+              >
+                Continuar
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

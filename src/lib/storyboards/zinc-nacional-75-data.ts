@@ -1,37 +1,38 @@
-export type ProductionSource =
-  | 'Entrevista (Grabar)'
-  | 'Grabar en Planta'
-  | 'Ref. Catálogo + Grabar'
-  | 'Lifestyle / Stock'
-  | 'Validar con Cliente';
+import { ZINC_CATALOG_LOCATIONS } from '@/lib/catalogs/zinc-nacional-data';
 
-export interface StoryboardScene {
+export type ProductionSource =
+  | 'Entrevista'
+  | 'Grabar nueva'
+  | 'Archivo'
+  | 'Stock'
+  | 'Por definir';
+
+export interface ShotVisualOption {
   id: string;
-  blockId: string;
+  label: string;
+  src: string;
+  isConcept?: boolean;
+  catalogId?: number;
+}
+
+export interface StoryboardShot {
+  id: string; // T01..T24
+  sceneId: string; // ESC01..ESC06
   timecode: string;
   durationSec: number;
   title: string;
   scriptLine: string;
   locationName: string;
-  locationSlugRef?: string;
-  catalogShotIds: number[];
-  /** Primary visual frame shown on the card */
-  primaryImage: string;
-  primaryImageLabel: string;
-  isConceptFrame: boolean;
-  /** Optional real catalog frame paired with a concept frame */
-  referenceImage?: string;
-  referenceImageLabel?: string;
+  options: ShotVisualOption[];
   visualAction: string;
-  cameraGear: string;
   lightingAudio: string;
+  observations?: string;
   productionSource: ProductionSource;
-  directorNote?: string;
 }
 
-export interface StoryboardBlock {
-  id: string;
-  number: string;
+export interface StoryboardScene {
+  id: string; // ESC01..ESC06
+  number: string; // Escena 01..06
   timeRange: string;
   durationLabel: string;
   speaker: 'Voz en Off' | 'Entrevista 1' | 'Entrevista 2' | 'Cierre · 3 Colaboradores';
@@ -44,13 +45,14 @@ export interface StoryboardBlock {
 export interface ShootDaySlot {
   time: string;
   zone: string;
-  scenes: string[];
+  shots: string[];
   focus: string;
-  gearNotes: string;
+  coordinationNote: string;
 }
 
 export interface ShootDayPlan {
   day: string;
+  isBufferDay?: boolean;
   title: string;
   subtitle: string;
   slots: ShootDaySlot[];
@@ -61,7 +63,35 @@ export interface ValidationItem {
   priority: 'Alta' | 'Media';
   topic: string;
   detail: string;
-  affectsScenes: string;
+  affectsShots: string;
+}
+
+// Fast lookup of every verified real shot from the Zinc Nacional catalog
+const ZINC_SHOT_BY_ID: Record<number, { src: string; clipName: string }> = {};
+for (const loc of ZINC_CATALOG_LOCATIONS) {
+  for (const s of loc.shots) {
+    ZINC_SHOT_BY_ID[s.id] = { src: s.src, clipName: s.clipName };
+  }
+}
+
+function catOpt(catalogId: number, shortDesc: string): ShotVisualOption {
+  const found = ZINC_SHOT_BY_ID[catalogId];
+  return {
+    id: `cat-${catalogId}`,
+    label: `#${catalogId} · ${shortDesc}`,
+    src: found?.src || '',
+    isConcept: false,
+    catalogId,
+  };
+}
+
+function conceptOpt(id: string, filename: string, shortDesc: string): ShotVisualOption {
+  return {
+    id,
+    label: shortDesc,
+    src: `/storyboard/zinc-nacional-75/${filename}`,
+    isConcept: true,
+  };
 }
 
 export const STORYBOARD_META = {
@@ -70,640 +100,700 @@ export const STORYBOARD_META = {
   proposalName: 'Propuesta B v1.2 Aprobada',
   clientName: 'Zinc Nacional',
   agencyName: 'MANGOAMARGO',
-  archetype: 'Héroe Cuidador · 50% Voz en Off / 50% Entrevistas',
-  toneNote: 'Cálido, seguro, humano y orgulloso de su legado. Nunca tono rígido ni impositivo.',
+  synopsisTitle: 'Sinopsis',
+  synopsisBody:
+    'Video institucional conmemorativo bajo el arquetipo de Héroe Cuidador: una voz en off cálida y segura conversa con colaboradores reales que reciben y completan cada idea desde planta, laboratorio y comunidad. Combina locaciones reales del catálogo de Zinc Nacional con conceptos visuales de referencia para alinear cada toma antes del rodaje.',
+  balanceLabel: '65% VO · 35% Equipo',
+  balanceSublabel: '162 palabras VO · 87 Equipo',
   estimatedDuration: '2:00 min',
-  format: '16:9 Master 4K (23.976 fps) · Derivados 9:16 para redes',
+  formatLabel: '16:9 4K · 4–5 Días Rodaje',
   catalogHref: '/catalogo/zinc-nacional',
   clientLogo: '/catalogo/zinc-nacional/brand/zinc-nacional-white.png',
   agencyLogo: '/brand/wordmark-2.svg',
   dateLabel: 'Diciembre 2026',
 };
 
-export const STORYBOARD_BLOCKS: StoryboardBlock[] = [
+export const STORYBOARD_SCENES: StoryboardScene[] = [
   {
-    id: 'B1',
-    number: 'Bloque 01',
+    id: 'ESC01',
+    number: 'Escena 01',
     timeRange: '0:00 – 0:20',
     durationLabel: '20 seg',
     speaker: 'Voz en Off',
     speakerSubtitle: 'Intro — Voz en Off Conversacional',
-    narrativeGoal: 'Establecer escala industrial, calidez humana y sentido de evolución continua desde el primer cuadro.',
+    narrativeGoal:
+      'Establecer escala industrial, calidez humana y sentido de evolución continua desde el primer cuadro.',
     exactScript:
       '«El trabajo bien hecho siempre trasciende. Cuando el propósito de cada día es alcanzar la excelencia y proteger el entorno que nos rodea, cada esfuerzo se convierte en evolución continua. No llegamos hasta aquí trabajando igual que ayer...»',
     musicMood: 'Piano minimalista + pad cálido ascendente; ambiente sutil de planta al amanecer.',
   },
   {
-    id: 'B2',
-    number: 'Bloque 02',
+    id: 'ESC02',
+    number: 'Escena 02',
     timeRange: '0:20 – 0:36',
     durationLabel: '16 seg',
     speaker: 'Entrevista 1',
     speakerSubtitle: 'Operario de Planta / Ingeniero',
-    narrativeGoal: 'El colaborador "recibe" la frase de la VO para anclar la excelencia técnica, el detalle en línea y el alcance global.',
+    narrativeGoal:
+      'El colaborador "recibe" la frase de la VO para anclar la excelencia técnica, el detalle en línea y el alcance global.',
     exactScript:
       '«...Y esa evolución se vive aquí adentro. Cada detalle que cuidamos en la línea nace de nuestro compromiso por brindar confianza y respaldo a clientes de las más diversas industrias alrededor del mundo.»',
     musicMood: 'Entra pulso rítmico suave (cuerdas ligeras / percusión orgánica sutil) sin competir con la voz.',
   },
   {
-    id: 'B3',
-    number: 'Bloque 03',
+    id: 'ESC03',
+    number: 'Escena 03',
     timeRange: '0:36 – 0:57',
     durationLabel: '21 seg',
     speaker: 'Voz en Off',
     speakerSubtitle: 'Voz en Off — Liderazgo Global y Responsabilidad',
-    narrativeGoal: 'Mostrar los compuestos clave (óxido y sulfato de zinc) y girar la conversación de producción hacia responsabilidad ambiental y social.',
+    narrativeGoal:
+      'Mostrar los compuestos clave (óxido y sulfato de zinc) y girar la conversación de producción hacia responsabilidad ambiental y social.',
     exactScript:
       '«Esa es la clave. Porque hoy, ser un líder global en compuestos de zinc, como el óxido y sulfato, no se mide únicamente por la capacidad de producción, sino por la gran responsabilidad que asumimos con nuestros clientes, nuestra comunidad y nuestro ecosistema. Y es justo ahí donde enfocamos nuestra energía...»',
     musicMood: 'Construcción progresiva, limpia y moderna; corte limpio en respiración para dar paso a Entrevista 2.',
   },
   {
-    id: 'B4',
-    number: 'Bloque 04',
+    id: 'ESC04',
+    number: 'Escena 04',
     timeRange: '0:57 – 1:18',
     durationLabel: '21 seg',
     speaker: 'Entrevista 2',
     speakerSubtitle: 'Ingeniera Ambiental / Calidad',
-    narrativeGoal: 'Evidenciar con rostro humano el rigor normativo, certificaciones internacionales y armonía real entre industria y naturaleza.',
+    narrativeGoal:
+      'Evidenciar con rostro humano el rigor normativo, certificaciones internacionales y armonía real entre industria y naturaleza.',
     exactScript:
       '«...En lograr que el desarrollo industrial camine de la mano con la naturaleza. Nos regimos por las certificaciones internacionales más exigentes, respetando cada normativa y sumando esfuerzos con las autoridades. No solo por cumplir con un estándar, sino porque aquí nos gusta hacer las cosas BIEN.»',
     musicMood: 'Textura luminosa y esperanzadora (guitarras acústicas sutiles + cuerdas); pausa respirada en "hacer las cosas BIEN".',
   },
   {
-    id: 'B5',
-    number: 'Bloque 05',
+    id: 'ESC05',
+    number: 'Escena 05',
     timeRange: '1:18 – 1:48',
     durationLabel: '30 seg',
     speaker: 'Voz en Off',
     speakerSubtitle: 'Voz en Off — Legado, Personas y 75 Años',
-    narrativeGoal: 'Conectar 75 años de historia y comunidad con la presencia real del zinc en la vida diaria de las personas.',
+    narrativeGoal:
+      'Conectar 75 años de historia y comunidad con la presencia real del zinc en la vida diaria de las personas.',
     exactScript:
       '«Ese es verdaderamente el legado que forjamos a diario. Porque una historia como la nuestra no se sostiene sola; se construye con personas. Desde hace más de siete décadas trabajamos siempre pensando en el bien de nuestras comunidades y desarrollando nuestro entorno, asegurando que nuestro paso por el mundo sea cada vez más limpio y seguro. Hoy, al celebrar 75 años, ese compromiso trasciende nuestras puertas para acompañarte en tu vida diaria; porque hoy más que nunca...»',
     musicMood: 'Clímax emotivo cálido y enérgico (swell orquestal moderno); baja suavemente a cama íntima para las 3 voces finales.',
   },
   {
-    id: 'B6',
-    number: 'Bloque 06',
+    id: 'ESC06',
+    number: 'Escena 06',
     timeRange: '1:48 – 2:00',
     durationLabel: '12 seg',
     speaker: 'Cierre · 3 Colaboradores',
     speakerSubtitle: 'Montaje de Entrevistas + Packshot 75 Años',
-    narrativeGoal: 'Cierre memorable a cámara con 3 perfiles reales sonriendo, rematando la promesa de marca con el sello de 75 Años.',
-    exactScript:
-      '«...nuestro zinc está en todas partes... trabajando para ti.»',
+    narrativeGoal:
+      'Cierre memorable a cámara con 3 perfiles reales sonriendo, rematando la promesa de marca con el sello de 75 Años.',
+    exactScript: '«...nuestro zinc está en todas partes... trabajando para ti.»',
     musicMood: 'Resolución cálida con acorde final limpio + resonancia atmosférica sobre el logo 75 Años.',
   },
 ];
 
-export const STORYBOARD_SCENES: StoryboardScene[] = [
-  // ================= BLOQUE 1 =================
+export const STORYBOARD_SHOTS: StoryboardShot[] = [
+  // ================= ESCENA 01 =================
   {
-    id: 'E01',
-    blockId: 'B1',
+    id: 'T01',
+    sceneId: 'ESC01',
     timecode: '0:00 – 0:05',
     durationSec: 5,
     title: 'Apertura aérea en hora dorada sobre planta',
     scriptLine: '«El trabajo bien hecho siempre trasciende...»',
     locationName: '16. Tomas Aéreas de la Planta (Dron)',
-    catalogShotIds: [170, 162],
-    primaryImage: '/catalogo/zinc-nacional/shots/16_Tomas_Aereas_Planta_Drone/170_ZN_PROJ_HomenajeadosVideo2_Horizontal.jpg',
-    primaryImageLabel: 'Ref. Catálogo #170 · Aérea hora dorada',
-    isConceptFrame: false,
+    options: [
+      catOpt(170, 'Atardecer montañas'),
+      catOpt(162, 'Luz cálida planta'),
+      catOpt(165, 'Silos cercanos'),
+    ],
     visualAction:
-      'Acercamiento aéreo lento (push-in suave) sobre las naves y silos blancos de Zinc Nacional con el amanecer/atardecer dorado detrás de las montañas de Monterrey.',
-    cameraGear: 'DJI Air 3S · 4K 24fps · Movimiento push-in estable',
-    lightingAudio: 'Hora dorada natural (6:45–7:30 am o 5:30 pm). Audio: ambiente sutil + arranque musical.',
-    productionSource: 'Ref. Catálogo + Grabar',
-    directorNote: 'Podemos usar #170/#162 como respaldo o refrescar con vuelo nuevo al amanecer del Día 1.',
+      'Acercamiento aéreo lento sobre las naves y silos blancos de Zinc Nacional con luz dorada de amanecer o atardecer detrás de las montañas de Monterrey.',
+    lightingAudio: 'Hora dorada natural (amanecer o atardecer). Ambiente sutil de planta y arranque musical.',
+    observations: 'Tramitar permiso interno de vuelo con anticipación; contamos con archivo de respaldo si el clima complica el vuelo.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E02',
-    blockId: 'B1',
+    id: 'T02',
+    sceneId: 'ESC01',
     timecode: '0:05 – 0:10',
     durationSec: 5,
     title: 'Inicio de jornada — Colaboradores en explanada arbolada',
     scriptLine: '«...Cuando el propósito de cada día es alcanzar la excelencia y proteger el entorno que nos rodea...»',
     locationName: '12. Vialidades Arboladas, Explanada y Flotilla ZN',
-    catalogShotIds: [107, 109],
-    primaryImage: '/catalogo/zinc-nacional/shots/12_Accesos_Exteriores_y_Camiones/107_C1691.jpg',
-    primaryImageLabel: 'Ref. Catálogo #107 · Explanada y silos',
-    isConceptFrame: false,
+    options: [
+      catOpt(107, 'Explanada y silos'),
+      catOpt(109, 'Vialidad arbolada'),
+      catOpt(111, 'Recorrido interior'),
+    ],
     visualAction:
-      'Plano general con gimbal acompañando a 2–3 colaboradores con EPP impecable caminando por la explanada arbolada hacia planta con los silos blancos y cielo limpio al fondo.',
-    cameraGear: 'Sony FX3 · 35mm f/1.4 · Estabilizador (tracking lateral suave)',
-    lightingAudio: 'Luz natural de mañana (8:00 am). Sin audio directo, solo SFX sutil de pasos/ambiente.',
-    productionSource: 'Grabar en Planta',
+      'Plano general acompañando a 2–3 colaboradores caminando por la explanada arbolada hacia planta con los silos blancos y cielo limpio al fondo.',
+    lightingAudio: 'Luz natural suave de primera hora (7:30–8:30 am). Sin audio directo, solo ambiente ligero.',
+    observations: 'Asegurar uniformes limpios y EPP completo en el grupo que camina a cuadro.',
+    productionSource: 'Grabar nueva',
   },
   {
-    id: 'E03',
-    blockId: 'B1',
+    id: 'T03',
+    sceneId: 'ESC01',
     timecode: '0:10 – 0:15',
     durationSec: 5,
     title: 'Escala industrial viva — Hornos Rotatorios Waelz',
     scriptLine: '«...cada esfuerzo se convierte en evolución continua...»',
     locationName: '01. Hornos Rotatorios Waelz',
-    catalogShotIds: [11, 9, 15],
-    primaryImage: '/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/009__DSC2588.jpg',
-    primaryImageLabel: 'Ref. Catálogo #009 · Horno activo cálido',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/011__DSC2540.jpg',
-    referenceImageLabel: 'Ref. #011 · Exterior Horno Waelz',
+    options: [
+      catOpt(9, 'Horno activo cálido'),
+      catOpt(11, 'Exterior horno Waelz'),
+      catOpt(15, 'Retrato equipo Waelz'),
+    ],
     visualAction:
-      'Corte de contrapicada exterior del Horno Waelz (#011/#015) a plano medio cinematográfico en 60fps del vaciado cálido de metal fundido en horno activo (#009), mostrando maestría técnica y seguridad.',
-    cameraGear: 'Sony FX3 · 35mm/50mm f/1.8 · 60fps (slow motion sutil 40%)',
-    lightingAudio: 'Contraste cálido real del horno. EPP térmico obligatorio para personal y distancia segura.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Corte desde la escala exterior del Horno Waelz hacia un plano cinematográfico en cámara lenta del vaciado cálido en horno activo, mostrando maestría técnica.',
+    lightingAudio: 'Contraste cálido real del horno activo en interior y luz natural en exterior.',
+    observations: 'EPP térmico obligatorio para personal en área de hornos y respetar distancia de seguridad durante vaciado.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E04',
-    blockId: 'B1',
+    id: 'T04',
+    sceneId: 'ESC01',
     timecode: '0:15 – 0:20',
     durationSec: 5,
     title: 'Evolución tecnológica — Cuarto de Control SCADA',
     scriptLine: '«...No llegamos hasta aquí trabajando igual que ayer...»',
     locationName: '08. Cuartos de Control y Tableros Eléctricos',
-    catalogShotIds: [77, 74],
-    primaryImage: '/catalogo/zinc-nacional/shots/08_Cuartos_Control_y_Subestacion/077__DSC2511.jpg',
-    primaryImageLabel: 'Ref. Catálogo #077 · Cabina SCADA con vista a planta',
-    isConceptFrame: false,
+    options: [
+      catOpt(77, 'Cabina SCADA vista planta'),
+      catOpt(74, 'Monitoreo pantallas'),
+      catOpt(78, 'Consola de control'),
+    ],
     visualAction:
-      'Over-the-shoulder (OTS) en cabina de control mirando monitores digitales SCADA mientras a través del ventanal se ve la planta Waelz operando; paneo corto que conecta directo con la voz del Entrevistado 1.',
-    cameraGear: 'Sony FX3 · 24–35mm f/2.8 · Slider o gimbal lento',
-    lightingAudio: 'Mezcla controlada de pantallas + ventanal (compensar rostro con Amaran 120W suave).',
-    productionSource: 'Grabar en Planta',
+      'Encuadre sobre el hombro en cabina de control mirando pantallas digitales SCADA mientras a través del ventanal se observa la planta Waelz operando; transición natural hacia la Entrevista 1.',
+    lightingAudio: 'Luz controlada interior equilibrada con la luminosidad del ventanal exterior.',
+    observations: 'Confirmar que las pantallas visibles no muestren datos sensibles o confidenciales de producción.',
+    productionSource: 'Grabar nueva',
   },
 
-  // ================= BLOQUE 2 =================
+  // ================= ESCENA 02 =================
   {
-    id: 'E05',
-    blockId: 'B2',
+    id: 'T05',
+    sceneId: 'ESC02',
     timecode: '0:20 – 0:27',
     durationSec: 7,
-    title: 'ENTREVISTA 1 — Operario / Ingeniero en Planta (A-Cam + B-Cam)',
+    title: 'ENTREVISTA 1 — Operario / Ingeniero en Planta',
     scriptLine: '«...Y esa evolución se vive aquí adentro. Cada detalle que cuidamos en la línea...»',
-    locationName: '01. Hornos Waelz / 08. Cuarto de Control (Fondo con profundidad)',
-    catalogShotIds: [79, 12],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_01_entrevista1.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · Setup Entrevista 1 (Tercio Izquierdo)',
-    isConceptFrame: true,
-    referenceImage: '/catalogo/zinc-nacional/shots/08_Cuartos_Control_y_Subestacion/079_C6841.jpg',
-    referenceImageLabel: 'Ref. Catálogo #079 · Técnico en planta',
+    locationName: '01. Hornos Waelz / 08. Cabina con vista a planta',
+    options: [
+      conceptOpt('c-ent1', 'sb_01_entrevista1.jpg', 'Concepto visual (Tercio izq.)'),
+      catOpt(79, 'Técnico en tableros'),
+      catOpt(12, 'Supervisor en planta'),
+    ],
     visualAction:
-      'Entrevista a dos cámaras. Sujeto en tercio izquierdo mirando fuera de cámara hacia la derecha (entrevistador). Fondo industrial vivo desenfocado (f/1.8) con estructura Waelz o cabina limpia.',
-    cameraGear: 'A-Cam: Sony FX3 (50mm f/1.8) · B-Cam: Sony A7 IV (85mm f/2.0)',
-    lightingAudio: 'Amaran 600W con softbox + Amaran 120W de contra cálida. Audio: Sennheiser MKE 600 en boom + DJI Mic 3 respaldo.',
-    productionSource: 'Entrevista (Grabar)',
-    directorNote: 'Cuidar piso de ruido de planta: grabar en corredor techado o cabina con ventanal hacia los hornos.',
+      'Entrevista a dos planos (medio + cerrado). Colaborador en tercio izquierdo mirando hacia el entrevistador con fondo industrial vivo suavemente desenfocado.',
+    lightingAudio: 'Iluminación cálida suave sobre el rostro + audio limpio en voz directa.',
+    observations: 'Elegir corredor techado o cabina con ventanal hacia los hornos para reducir el ruido de maquinaria en la grabación de voz.',
+    productionSource: 'Entrevista',
   },
   {
-    id: 'E06',
-    blockId: 'B2',
+    id: 'T06',
+    sceneId: 'ESC02',
     timecode: '0:27 – 0:32',
     durationSec: 5,
     title: 'Precisión en línea — Grúa Viajera, Oxzinal y Supervisión',
     scriptLine: '«...nace de nuestro compromiso por brindar confianza...»',
     locationName: '02. Grúa Viajera · 03. Oxzinal · 09. Mantenimiento',
-    catalogShotIds: [16, 27, 86],
-    primaryImage: '/catalogo/zinc-nacional/shots/02_Grua_Viajera_y_Bandas/016_C1553.jpg',
-    primaryImageLabel: 'Ref. Catálogo #016 · Grúa almeja cinematográfica',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/09_Talleres_Mantenimiento_y_Maquinaria/086_ZN_PROJ_HomenajeadosVideo1_Horizontal_0m42s.jpg',
-    referenceImageLabel: 'Ref. #086 · Supervisión / registro técnico',
+    options: [
+      catOpt(16, 'Grúa viajera'),
+      catOpt(27, 'Envasado Oxzinal'),
+      catOpt(86, 'Supervisión / registro'),
+    ],
     visualAction:
-      'Díptico ágil de B-Roll: (1) grúa viajera descendiendo en claro-oscuro cinematográfico (#016), (2) manos verificando llenado/muestra en Oxzinal (#027) y detalle del ingeniero anotando parámetros (#086).',
-    cameraGear: 'Sony FX3 · 35mm f/1.4 (low light) · 60fps',
-    lightingAudio: 'Luz industrial dramática natural. Respirador + lentes de seguridad en Oxzinal.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Secuencia ágil de operación: grúa viajera descendiendo en claro-oscuro industrial, manos verificando llenado en Oxzinal y detalle de supervisor registrando parámetros.',
+    lightingAudio: 'Luz industrial natural de nave con alto contraste cinematográfico.',
+    observations: 'Respirador y lentes de seguridad obligatorios para todo el equipo al ingresar a nave de grúa y Oxzinal.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E07',
-    blockId: 'B2',
+    id: 'T07',
+    sceneId: 'ESC02',
     timecode: '0:32 – 0:36',
     durationSec: 4,
     title: 'Respaldo global — Almacén simétrico y Espuela Ferroviaria',
     scriptLine: '«...y respaldo a clientes de las más diversas industrias alrededor del mundo.»',
     locationName: '06. Almacén Producto Terminado · 05. Espuela Ferroviaria',
-    catalogShotIds: [49, 48, 40],
-    primaryImage: '/catalogo/zinc-nacional/shots/05_Vias_Ferrocarril_y_Tolvas/048__DSC2474.jpg',
-    primaryImageLabel: 'Ref. Catálogo #048 · Locomotora Rail King en vías',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/06_Almacen_SuperSacos_y_Montacargas/049_C2113.jpg',
-    referenceImageLabel: 'Ref. #049 · Montacargas CAT en almacén',
+    options: [
+      catOpt(48, 'Locomotora Rail King'),
+      catOpt(49, 'Montacargas CAT almacén'),
+      catOpt(40, 'Coordinación por radio'),
+    ],
     visualAction:
-      'Plano simétrico de montacargas CAT avanzando entre racks de producto terminado (#049), cortando a la locomotora naranja Rail King maniobrando vagones tolva entre árboles (#048) para comunicar exportación.',
-    cameraGear: 'Sony FX3 · 24–70mm f/2.8 · Gimbal seguimiento frontal',
-    lightingAudio: 'Interior limpio de almacén + exterior tarde en espuela ferroviaria.',
-    productionSource: 'Grabar en Planta',
+      'Plano simétrico de montacargas avanzando entre pasillos de producto terminado, cortando a la locomotora naranja maniobrando vagones tolva para transmitir escala y exportación.',
+    lightingAudio: 'Luz interior limpia de almacén y luz natural de tarde en espuela ferroviaria.',
+    observations: 'Coordinar horario exacto de maniobra de la locomotora Rail King con logística para no interrumpir embarques.',
+    productionSource: 'Grabar nueva',
   },
 
-  // ================= BLOQUE 3 =================
+  // ================= ESCENA 03 =================
   {
-    id: 'E08',
-    blockId: 'B3',
+    id: 'T08',
+    sceneId: 'ESC03',
     timecode: '0:36 – 0:42',
     durationSec: 6,
     title: 'Compuestos de zinc — Óxido, Sulfato y Lingotes',
     scriptLine: '«Esa es la clave. Porque hoy, ser un líder global en compuestos de zinc, como el óxido y sulfato...»',
     locationName: '03. Oxzinal · 04. Lingotes de Zinc · 07. Laboratorio',
-    catalogShotIds: [35, 36, 65],
-    primaryImage: '/catalogo/zinc-nacional/shots/03_Oxzinal_Silos_y_Envasadora/035__DSC2708.jpg',
-    primaryImageLabel: 'Ref. Catálogo #035 · Sacos MAXIMO 360 (Óxido de Zinc)',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/065_IMG_1720.jpg',
-    referenceImageLabel: 'Ref. #065 · Muestras de compuestos en lab',
+    options: [
+      catOpt(35, 'Sacos MAXIMO 360'),
+      catOpt(65, 'Muestras en laboratorio'),
+      catOpt(37, 'Lingotes metálicos'),
+      catOpt(36, 'Tarima con operador'),
+    ],
     visualAction:
-      'Tres detalles macro súper limpios y gráficos: (1) brillo metálico de bloques/lingotes de zinc (#037), (2) sacos estibados de Óxido de Zinc MAXIMO 360 (#035), (3) muestra de sulfato/óxido en frasco de laboratorio (#065).',
-    cameraGear: 'Sony A7 IV · 85mm / macro · Slider motorizado corto',
-    lightingAudio: 'Luz lateral controlada (Amaran 120W) para resaltar textura metálica y polvo blanco limpio.',
-    productionSource: 'Grabar en Planta',
+      'Tres detalles cerrados y muy limpios del producto: brillo metálico de bloques de zinc, sacos estibados de Óxido de Zinc MAXIMO 360 y muestra pura de sulfato/óxido en laboratorio.',
+    lightingAudio: 'Luz lateral controlada para resaltar texturas metálicas y pureza del polvo blanco.',
+    observations: 'Solicitar a calidad 2 frascos limpios y etiquetados de óxido y sulfato de zinc listos para tomas de detalle.',
+    productionSource: 'Grabar nueva',
   },
   {
-    id: 'E09',
-    blockId: 'B3',
+    id: 'T09',
+    sceneId: 'ESC03',
     timecode: '0:42 – 0:47',
     durationSec: 5,
     title: 'Capacidad productiva en escala — Silos y precisión técnica',
     scriptLine: '«...no se mide únicamente por la capacidad de producción...»',
     locationName: '16. Tomas Aéreas de la Planta · 08. Tableros',
-    catalogShotIds: [165, 155, 76],
-    primaryImage: '/catalogo/zinc-nacional/shots/16_Tomas_Aereas_Planta_Drone/165_DJI_20260626124640_0183_D.jpg',
-    primaryImageLabel: 'Ref. Catálogo #165 · Silos blancos con dron cercano',
-    isConceptFrame: false,
+    options: [
+      catOpt(165, 'Órbita silos blancos'),
+      catOpt(155, 'Vista media naves'),
+      catOpt(76, 'Detalle tablero control'),
+    ],
     visualAction:
-      'Órbita aérea limpia alrededor de los silos blancos y naves (#165/#155), cortando en ritmo a plano cerrado de manos operando controles con precisión (#076).',
-    cameraGear: 'DJI Air 3S (órbita media) + FX3 50mm detalle',
-    lightingAudio: 'Luz de mañana/tarde con cielo azul limpio.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Órbita aérea limpia alrededor de los silos blancos y naves, cortando con ritmo hacia un plano cerrado de manos operando controles con precisión.',
+    lightingAudio: 'Luz natural de mañana o tarde con cielo limpio.',
+    observations: 'Aprovechar el mismo bloque de vuelo de dron del Día 1 para optimizar tiempos de autorización.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E10',
-    blockId: 'B3',
+    id: 'T10',
+    sceneId: 'ESC03',
     timecode: '0:47 – 0:53',
     durationSec: 6,
     title: 'Trípode de valor — Clientes, Comunidad y Ecosistema',
     scriptLine: '«...sino por la gran responsabilidad que asumimos con nuestros clientes, nuestra comunidad y nuestro ecosistema...»',
     locationName: '06. Almacén · 15. Campos ZN · 14. Vivero ZN',
-    catalogShotIds: [55, 141, 121],
-    primaryImage: '/catalogo/zinc-nacional/shots/14_Vivero_Zinc_Nacional/121__DSC0740.jpg',
-    primaryImageLabel: 'Ref. Catálogo #121 · Vivero Zinc Nacional (Ecosistema)',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/141__DSC3882.jpg',
-    referenceImageLabel: 'Ref. #141 · Comunidad en campos con silos al fondo',
+    options: [
+      catOpt(121, 'Vivero (Ecosistema)'),
+      catOpt(141, 'Campos ZN (Comunidad)'),
+      catOpt(55, 'Almacén (Clientes)'),
+    ],
     visualAction:
-      'Montaje sincronizado 1-a-1 con las tres palabras del guion: "clientes" → despacho impecable de tarimas (#055); "comunidad" → niños y familias felices en campos ZN (#141); "ecosistema" → manos sosteniendo planta verde en el Vivero (#121).',
-    cameraGear: 'Sony FX3 · 35mm f/1.4 · 60fps para fluidez emocional',
-    lightingAudio: 'Luz difusa natural bajo malla sombra del vivero y luz suave en exteriores.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Montaje sincronizado con cada frase: despacho ordenado de tarimas ("clientes"), niños y familias felices en campos ZN ("comunidad") y manos sosteniendo planta verde en el Vivero ("ecosistema").',
+    lightingAudio: 'Luz natural cálida en exteriores y luz difusa suave bajo malla sombra del vivero.',
+    observations: 'Cuidar continuidad de color cálido entre las tres áreas para que el montaje se sienta cohesivo.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E11',
-    blockId: 'B3',
+    id: 'T11',
+    sceneId: 'ESC03',
     timecode: '0:53 – 0:57',
     durationSec: 4,
     title: 'Puente visual hacia Entrevista 2',
     scriptLine: '«...Y es justo ahí donde enfocamos nuestra energía...»',
     locationName: '07. Laboratorios de Calidad / 14. Vivero ZN',
-    catalogShotIds: [68, 125],
-    primaryImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/068__DSC2906.jpg',
-    primaryImageLabel: 'Ref. Catálogo #068 · Especialista en balanza de precisión',
-    isConceptFrame: false,
+    options: [
+      catOpt(68, 'Especialista en balanza'),
+      catOpt(125, 'Recorrido en Vivero'),
+      catOpt(66, 'Laboratorio pruebas'),
+    ],
     visualAction:
-      'Seguimiento breve a la Ingeniera Ambiental / Calidad revisando una muestra o ingresando al laboratorio luminoso, preparando el corte natural a su entrevista.',
-    cameraGear: 'Sony FX3 · 35mm f/1.8 · Gimbal suave',
-    lightingAudio: 'Luz blanca limpia de laboratorio + relleno cálido en rostro.',
-    productionSource: 'Grabar en Planta',
+      'Seguimiento breve a la Ingeniera Ambiental / Calidad revisando una muestra o ingresando al laboratorio luminoso, preparando el corte directo a su entrevista.',
+    lightingAudio: 'Luz blanca limpia de laboratorio complementada con luz cálida suave en rostro.',
+    observations: 'Grabar este plano inmediatamente antes o después de la Entrevista 2 para mantener exactamente el mismo vestuario.',
+    productionSource: 'Grabar nueva',
   },
 
-  // ================= BLOQUE 4 =================
+  // ================= ESCENA 04 =================
   {
-    id: 'E12',
-    blockId: 'B4',
+    id: 'T12',
+    sceneId: 'ESC04',
     timecode: '0:57 – 1:04',
     durationSec: 7,
-    title: 'ENTREVISTA 2 — Ingeniera Ambiental / Calidad (Tercio Derecho)',
+    title: 'ENTREVISTA 2 — Ingeniera Ambiental / Calidad',
     scriptLine: '«...En lograr que el desarrollo industrial camine de la mano con la naturaleza...»',
-    locationName: '07. Laboratorio de Calidad (o ventanal hacia áreas verdes/vivero)',
-    catalogShotIds: [71, 66],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_02_entrevista2.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · Setup Entrevista 2 (Tercio Derecho)',
-    isConceptFrame: true,
-    referenceImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/071__DSC2977.jpg',
-    referenceImageLabel: 'Ref. Catálogo #071 · Interior Laboratorio Calidad',
+    locationName: '07. Laboratorio de Calidad (con vista limpia / vegetación)',
+    options: [
+      conceptOpt('c-ent2', 'sb_02_entrevista2.jpg', 'Concepto visual (Tercio der.)'),
+      catOpt(71, 'Interior Laboratorio'),
+      catOpt(66, 'Laboratorio físico'),
+    ],
     visualAction:
-      'Entrevista a dos cámaras encuadrada en tercio DERECHO (mirando ligeramente a la izquierda) para dar ritmo visual respecto a Entrevista 1. Fondo limpio de laboratorio y/o ventanal con vegetación iluminada.',
-    cameraGear: 'A-Cam: Sony FX3 (50mm f/1.8) · B-Cam: Sony A7 IV (85mm f/2.0)',
-    lightingAudio: 'Amaran 600W difusa (clave suave) + tubo LED RGB en blanco cálido de acento. MKE 600 + DJI Mic 3.',
-    productionSource: 'Entrevista (Grabar)',
-    directorNote: 'Espacio con aire acondicionado y excelente acústica; ideal grabar a media mañana del Día 2.',
+      'Entrevista encuadrada en tercio derecho (mirando ligeramente hacia la izquierda) para equilibrar visualmente con la Entrevista 1. Fondo luminoso de laboratorio y vegetación exterior.',
+    lightingAudio: 'Luz natural difusa + iluminación cálida suave en rostro; espacio silencioso con excelente acústica.',
+    observations: 'Reservar el laboratorio ~90 minutos en horario de baja actividad para evitar interrupciones de equipos o tránsito.',
+    productionSource: 'Entrevista',
   },
   {
-    id: 'E13',
-    blockId: 'B4',
+    id: 'T13',
+    sceneId: 'ESC04',
     timecode: '1:04 – 1:09',
     durationSec: 5,
     title: 'Industria y naturaleza — Vivero ZN y Gestión Ambiental',
     scriptLine: '«...Nos regimos por las certificaciones internacionales más exigentes...»',
     locationName: '14. Vivero ZN · (Opcional: 18. Clarificador Cartoncillo)',
-    catalogShotIds: [125, 128, 184],
-    primaryImage: '/catalogo/zinc-nacional/shots/14_Vivero_Zinc_Nacional/125__DSC0822.jpg',
-    primaryImageLabel: 'Ref. Catálogo #125 · Cuidado de especies en Vivero ZN',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/18_Planta_Cartoncillo_y_Clarificador/184_C7000.jpg',
-    referenceImageLabel: 'Opcional validar: #184 · Clarificador agua (Cartoncillo)',
+    options: [
+      catOpt(125, 'Vivero Zinc Nacional'),
+      catOpt(128, 'Equipo jardinería'),
+      catOpt(184, 'Clarificador (Cartoncillo)'),
+    ],
     visualAction:
-      'Colaboradores cuidando y trasladando árboles nativos en el Vivero Zinc Nacional (#125/#128) con luz natural suave. Opcionalmente, si Sara y Lilia aprueban incluir Cartoncillo, toma del Clarificador de agua (#184).',
-    cameraGear: 'Sony FX3 · 35mm f/1.4 · Gimbal lento',
-    lightingAudio: 'Luz natural filtrada bajo malla sombra del vivero (8:00–9:30 am).',
-    productionSource: 'Validar con Cliente',
-    directorNote: 'Confirmar con Zinc Nacional si la Planta de Tratamiento de Agua (Cartoncillo) participa en este video.',
+      'Colaboradores cuidando y trasladando árboles nativos en el Vivero Zinc Nacional. Si se aprueba incluir Cartoncillo, se intercala toma abierta del Clarificador de agua con montañas al fondo.',
+    lightingAudio: 'Luz natural filtrada bajo la malla sombra del vivero (ideal entre 8:00 y 9:30 am).',
+    observations: 'Por confirmar con el cliente si Planta Cartoncillo / Clarificador de Agua entra en este institucional.',
+    productionSource: 'Por definir',
   },
   {
-    id: 'E14',
-    blockId: 'B4',
+    id: 'T14',
+    sceneId: 'ESC04',
     timecode: '1:09 – 1:14',
     durationSec: 5,
     title: 'Rigor técnico y normativa — Espectrómetro, análisis y protocolos',
     scriptLine: '«...respetando cada normativa y sumando esfuerzos con las autoridades...»',
     locationName: '07. Laboratorios de Calidad · 13. Caseta de Seguridad',
-    catalogShotIds: [70, 73, 113],
-    primaryImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/070__DSC2946.jpg',
-    primaryImageLabel: 'Ref. Catálogo #070 · Espectrómetro PerkinElmer',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/073_ZN_PROJ_HomenajeadosVideo2_Horizontal.jpg',
-    referenceImageLabel: 'Ref. #073 · Prueba química de precisión',
+    options: [
+      catOpt(70, 'Espectrómetro PerkinElmer'),
+      catOpt(73, 'Prueba química en equipo'),
+      catOpt(113, 'Monitoreo en caseta'),
+    ],
     visualAction:
-      'Secuencia de rigor y transparencia: especialista operando espectrómetro PerkinElmer (#070), prueba química de precisión en equipo (#073) y verificación de protocolo/monitoreo ordenado en caseta (#113).',
-    cameraGear: 'Sony FX3 + A7 IV · 50mm y 85mm (detalles cerrados)',
-    lightingAudio: 'Luz controlada de laboratorio; agregar superposición gráfica súper limpia (opcional) de sellos ISO si cliente los provee.',
-    productionSource: 'Grabar en Planta',
+      'Secuencia de rigor y transparencia: especialista operando espectrómetro PerkinElmer, análisis químico de precisión en equipo y control ordenado en caseta de monitoreo.',
+    lightingAudio: 'Iluminación interior limpia de laboratorio y caseta.',
+    observations: 'Si Zinc Nacional provee los sellos de certificaciones vigentes (ISO, Industria Limpia, etc.), pueden integrarse como gráficos discretos.',
+    productionSource: 'Grabar nueva',
   },
   {
-    id: 'E15',
-    blockId: 'B4',
+    id: 'T15',
+    sceneId: 'ESC04',
     timecode: '1:14 – 1:18',
     durationSec: 4,
-    title: 'Remate emocional Entrevista 2 — Corte a B-Cam cerrada',
+    title: 'Remate emocional Entrevista 2 — Plano medio cerrado',
     scriptLine: '«...No solo por cumplir con un estándar, sino porque aquí nos gusta hacer las cosas BIEN.»',
     locationName: '07. Laboratorio de Calidad',
-    catalogShotIds: [71],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_02_entrevista2.jpg',
-    primaryImageLabel: 'Corte a B-Cam 85mm en frase clave "hacer las cosas BIEN"',
-    isConceptFrame: true,
+    options: [
+      conceptOpt('c-ent2b', 'sb_02_entrevista2.jpg', 'Concepto visual (Plano cerrado)'),
+      catOpt(71, 'Ref. Laboratorio'),
+    ],
     visualAction:
-      'Corte intencional a cámara B (85mm plano medio cerrado) justo en "porque aquí nos gusta hacer las cosas BIEN", capturando convicción, cercanía y sonrisa auténtica.',
-    cameraGear: 'Sony A7 IV · 85mm f/2.0 (B-Cam sincronizada)',
-    lightingAudio: 'Mismo setup controlado de E12; pausa de 0.6s antes del regreso de Voz en Off.',
-    productionSource: 'Entrevista (Grabar)',
+      'Corte intencional a plano más cerrado justo en la frase «porque aquí nos gusta hacer las cosas BIEN», resaltando convicción, cercanía y una sonrisa genuina.',
+    lightingAudio: 'Misma atmósfera controlada de T12; respiro breve antes de retomar la Voz en Off.',
+    observations: 'Pedir a la entrevistada 2–3 repeticiones naturales de la frase final para elegir la entonación más orgánica.',
+    productionSource: 'Entrevista',
   },
 
-  // ================= BLOQUE 5 =================
+  // ================= ESCENA 05 =================
   {
-    id: 'E16',
-    blockId: 'B5',
+    id: 'T16',
+    sceneId: 'ESC05',
     timecode: '1:18 – 1:24',
     durationSec: 6,
     title: 'El legado se construye con personas — Rostros de toda la planta',
     scriptLine: '«Ese es verdaderamente el legado que forjamos a diario. Porque una historia como la nuestra no se sostiene sola; se construye con personas...»',
     locationName: '11. Oficinas · 10. Servicio Médico · 04. Lingotes',
-    catalogShotIds: [103, 97, 38],
-    primaryImage: '/catalogo/zinc-nacional/shots/11_Oficinas_y_Sala_Capacitacion/103_C6855.jpg',
-    primaryImageLabel: 'Ref. Catálogo #103 · Equipo administrativo / técnico',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/10_Servicio_Medico_Salud/097__DSC2115.jpg',
-    referenceImageLabel: 'Ref. #097 · Servicio Médico y bienestar',
+    options: [
+      catOpt(103, 'Equipo oficinas'),
+      catOpt(97, 'Servicio Médico'),
+      catOpt(38, 'Cuadrilla de planta'),
+      catOpt(89, 'Taller mantenimiento'),
+    ],
     visualAction:
-      'Ráfaga humana y cálida (3 tomas de ~2s): equipo colaborando en oficinas (#103), doctor en Servicio Médico cuidando la salud del personal (#097) y cuadrilla de planta en equipo (#038/#015).',
-    cameraGear: 'Sony FX3 · 50mm f/1.4 · Retratos en movimiento suave (60fps)',
-    lightingAudio: 'Amaran 120W de relleno suave en interiores para tonos de piel cálidos.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Ráfaga humana y cálida (3 tomas breves): equipo colaborando en oficinas, médico en consultorio cuidando al personal y cuadrilla de planta sonriendo en equipo.',
+    lightingAudio: 'Luz interior cálida y uniforme para favorecer tonos de piel naturales.',
+    observations: 'Procurar diversidad de edades y áreas (veteranos y nuevas generaciones) para reforzar el mensaje de legado.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E17',
-    blockId: 'B5',
+    id: 'T17',
+    sceneId: 'ESC05',
     timecode: '1:24 – 1:30',
     durationSec: 6,
     title: 'Más de siete décadas — Transición Archivo Histórico → Presente',
     scriptLine: '«...Desde hace más de siete décadas...»',
     locationName: 'Archivo Histórico ZN (1951–1980) → 01. Planta Actual',
-    catalogShotIds: [15, 162],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_03_legado_75anos.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · Transición 1951 → 2026 (75 Años)',
-    isConceptFrame: true,
-    referenceImage: '/catalogo/zinc-nacional/shots/01_Hornos_Rotatorios_Waelz/015_ZN_PROJ_HomenajeadosVideo1_Horizontal.jpg',
-    referenceImageLabel: 'Ref. #015 · Generación actual frente a planta',
+    options: [
+      conceptOpt('c-legado', 'sb_03_legado_75anos.jpg', 'Concepto visual (1951 → 2026)'),
+      catOpt(15, 'Generación actual'),
+      catOpt(162, 'Planta actual atardecer'),
+    ],
     visualAction:
-      'Recurso editorial con gran carga emotiva: 2–3 fotografías históricas de Zinc Nacional animadas con ligero efecto paralaje 2.5D / grano de cine, fundiendo mediante destello cálido hacia una toma moderna en 4K de colaboradores veteranos y jóvenes juntos.',
-    cameraGear: 'Postproducción After Effects (paralaje 2.5D) + FX3 en planta actual',
-    lightingAudio: 'Sube el tema musical emotivo; diseño sonoro sutil de transición.',
-    productionSource: 'Validar con Cliente',
-    directorNote: 'Pedir a Sara y Lilia 3–5 fotografías históricas de archivo en alta resolución de la fundación / primeras décadas.',
+      'Dos o tres fotografías históricas de Zinc Nacional animadas suavemente con profundidad, fundiendo mediante destello cálido hacia una toma moderna de colaboradores actuales en planta.',
+    lightingAudio: 'Crecimiento emotivo en la música con transición sonora sutil.',
+    observations: 'Solicitar al cliente de 3 a 5 fotografías históricas en buena resolución (si no hubiera archivo, se resuelve con generaciones de colaboradores actuales).',
+    productionSource: 'Por definir',
   },
   {
-    id: 'E18',
-    blockId: 'B5',
+    id: 'T18',
+    sceneId: 'ESC05',
     timecode: '1:30 – 1:36',
     durationSec: 6,
     title: 'Comunidad y entorno — Campos Deportivos, Escuelas y Parque',
     scriptLine: '«...trabajamos siempre pensando en el bien de nuestras comunidades y desarrollando nuestro entorno...»',
     locationName: '15. Campos Deportivos ZN · 19. Escuelas y Parque Comunitario',
-    catalogShotIds: [141, 135, 195, 202],
-    primaryImage: '/catalogo/zinc-nacional/shots/15_Campos_Deportivos_y_Eventos/141__DSC3882.jpg',
-    primaryImageLabel: 'Ref. Catálogo #141 · Niños en Campos ZN con silos al fondo',
-    isConceptFrame: false,
+    options: [
+      catOpt(141, 'Niños en Campos ZN'),
+      catOpt(135, 'Convivencia deportiva'),
+      catOpt(195, 'Escuela (ref. 9:16)'),
+      catOpt(202, 'Parque (ref. 9:16)'),
+    ],
     visualAction:
-      'Plano amplio emotivo de niños y familias en los Campos Deportivos ZN con los silos al fondo (#141), enlazando con tomas horizontales nuevas en escuela "Apoyando la Educación" y entrega de plantas / mantenimiento de parque comunitario.',
-    cameraGear: 'Sony FX3 · 35mm f/1.4 + DJI Air 3S · Grabar en 16:9 horizontal',
-    lightingAudio: 'Luz de mañana o tarde (evitar mediodía). Nota: las tomas actuales de escuelas/parque en catálogo (#187–#203) están en 9:16 vertical, conviene levantar 2–3 planos limpios en 16:9.',
-    productionSource: 'Grabar en Planta',
-    directorNote: 'Importante: catálogo actual de Escuelas y Parque está en 9:16 vertical; programar captura horizontal 16:9 el Día 2.',
+      'Plano amplio emotivo de niños y familias en los Campos Deportivos ZN con los silos al fondo, enlazando con tomas horizontales nuevas en escuela "Apoyando la Educación" y parque comunitario.',
+    lightingAudio: 'Luz de mañana o tarde suave en exteriores comunitarios.',
+    observations: 'Las tomas actuales de escuelas y parque en el catálogo (#187–#203) están en formato vertical 9:16; programar captura en horizontal 16:9 y permisos escolares.',
+    productionSource: 'Grabar nueva',
   },
   {
-    id: 'E19',
-    blockId: 'B5',
+    id: 'T19',
+    sceneId: 'ESC05',
     timecode: '1:36 – 1:42',
     durationSec: 6,
     title: 'Paso cada vez más limpio y seguro',
     scriptLine: '«...asegurando que nuestro paso por el mundo sea cada vez más limpio y seguro...»',
     locationName: '12. Vialidades Arboladas · 13. Seguridad · 16. Aérea',
-    catalogShotIds: [109, 118, 161],
-    primaryImage: '/catalogo/zinc-nacional/shots/12_Accesos_Exteriores_y_Camiones/109_C1705.jpg',
-    primaryImageLabel: 'Ref. Catálogo #109 · Corredor verde y arbolado en planta',
-    isConceptFrame: false,
-    referenceImage: '/catalogo/zinc-nacional/shots/13_Caseta_Seguridad_y_Filtros/118__DSC1139.jpg',
-    referenceImageLabel: 'Ref. #118 · Equipo de seguridad industrial',
+    options: [
+      catOpt(109, 'Corredor verde planta'),
+      catOpt(118, 'Equipo de seguridad'),
+      catOpt(161, 'Panorámica verde y cielo'),
+    ],
     visualAction:
-      'Tomas luminosas que refuerzan limpieza y seguridad: corredor verde arbolado interior (#109), saludo/protocolo de seguridad con equipo EPP (#118) y paneo aéreo amplio viendo la planta rodeada de árboles y cielo despejado (#161).',
-    cameraGear: 'Sony FX3 (35mm) + DJI Air 3S',
-    lightingAudio: 'Luz natural limpia; corrección de color cálida y nítida (Alister V-Look).',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Secuencia luminosa que transmite orden y cuidado: corredor verde arbolado interior, equipo de seguridad industrial y vista aérea limpia de la planta rodeada de árboles.',
+    lightingAudio: 'Luz natural limpia y fresca de mañana o tarde.',
+    observations: 'Mantener vialidades despejadas de vehículos ajenos durante las tomas de recorrido.',
+    productionSource: 'Archivo',
   },
   {
-    id: 'E20',
-    blockId: 'B5',
+    id: 'T20',
+    sceneId: 'ESC05',
     timecode: '1:42 – 1:48',
     durationSec: 6,
-    title: 'Trasciende puertas — Secuencia Lifestyle "En tu vida diaria"',
+    title: 'Trasciende puertas — Secuencia "En tu vida diaria"',
     scriptLine: '«...Hoy, al celebrar 75 años, ese compromiso trasciende nuestras puertas para acompañarte en tu vida diaria; porque hoy más que nunca...»',
-    locationName: 'Exteriores / Vida Cotidiana (Stock licenciado o micro-rodaje)',
-    catalogShotIds: [],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_04_vida_diaria.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · 4 usos cotidianos del zinc',
-    isConceptFrame: true,
+    locationName: 'Exteriores cotidianos (Banco de video licenciado 4K)',
+    options: [
+      conceptOpt('c-vida', 'sb_04_vida_diaria.jpg', 'Concepto visual (4 usos diarios)'),
+    ],
     visualAction:
-      'Montaje rítmico de 4 micro-escenas luminosas (~1.5s c/u) conectando el zinc con la vida diaria: (1) llanta rodando sobre carretera al amanecer (caucho/hule), (2) manos cuidando cultivos verdes (agricultura/sulfato), (3) mesa de hogar con cerámica y muros luminosos (cerámica/pinturas), (4) familia sonriendo al aire libre (cuidado de la piel/salud).',
-    cameraGear: 'Clips licenciados 4K (Artgrid/Storyblocks) colorizados al mismo LUT o micro-rodaje local',
-    lightingAudio: 'Clímax musical optimista y cercano; transiciones suaves por movimiento.',
-    productionSource: 'Lifestyle / Stock',
-    directorNote: 'Esta secuencia da un salto cinematográfico brutal y explica sin ser técnico por qué el zinc está en todas partes.',
+      'Montaje ágil de 4 escenas luminosas (~1.5s c/u) conectando el zinc con la vida real: llanta rodando en carretera al amanecer (caucho), cultivos verdes (agricultura), mesa de hogar con cerámica y pintura, y familia sonriendo al aire libre (salud/piel).',
+    lightingAudio: 'Clímax musical optimista y cálido; cortes rítmicos por movimiento.',
+    observations: 'Se propone cubrir con clips 4K licenciados e igualados al mismo color del video para evitar costos de 4 locaciones externas adicionales.',
+    productionSource: 'Stock',
   },
 
-  // ================= BLOQUE 6 =================
+  // ================= ESCENA 06 =================
   {
-    id: 'E21',
-    blockId: 'B6',
+    id: 'T21',
+    sceneId: 'ESC06',
     timecode: '1:48 – 1:51',
     durationSec: 3,
     title: 'CIERRE 1/3 — Colaborador Planta a cámara: «...nuestro zinc...»',
     scriptLine: '«...nuestro zinc...»',
     locationName: '04. Área de Lingotes / Bloques de Zinc',
-    catalogShotIds: [37],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_05_cierre_3colaboradores.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · Trío de cierre directo a cámara',
-    isConceptFrame: true,
-    referenceImage: '/catalogo/zinc-nacional/shots/04_Patio_Lingotes_Zinc/037_C1720.jpg',
-    referenceImageLabel: 'Ref. #037 · Locación real de lingotes de zinc',
+    options: [
+      conceptOpt('c-cierre', 'sb_05_cierre_3colaboradores.jpg', 'Concepto visual (Trío de cierre)'),
+      catOpt(37, 'Área de lingotes'),
+      catOpt(11, 'Frente a horno Waelz'),
+    ],
     visualAction:
-      'Colaborador veterano de operación (casco blanco, uniforme limpio) mirando directo al lente con sonrisa orgullosa frente a las estibas brillantes de lingotes de zinc.',
-    cameraGear: 'Sony FX3 · 50mm f/1.4 · Cámara en tripié a altura de ojos',
-    lightingAudio: 'Rebote suave + luz natural de tarde. Audio directo limpio con MKE 600 + DJI Mic 3.',
-    productionSource: 'Entrevista (Grabar)',
+      'Colaborador veterano de planta mirando directo a cámara con sonrisa cálida frente a las estibas metálicas de lingotes de zinc.',
+    lightingAudio: 'Luz natural suave de tarde con rebote cálido y voz directa limpia.',
+    observations: 'Grabar 3–4 variaciones de ritmo para empatar exactamente la cadencia con las tomas T22 y T23.',
+    productionSource: 'Entrevista',
   },
   {
-    id: 'E22',
-    blockId: 'B6',
+    id: 'T22',
+    sceneId: 'ESC06',
     timecode: '1:51 – 1:53',
     durationSec: 2,
     title: 'CIERRE 2/3 — Colaboradora Lab a cámara: «...está en todas partes...»',
     scriptLine: '«...está en todas partes...»',
     locationName: '07. Laboratorio de Calidad',
-    catalogShotIds: [71],
-    primaryImage: '/catalogo/zinc-nacional/shots/07_Laboratorios_Calidad/071__DSC2977.jpg',
-    primaryImageLabel: 'Ref. Catálogo #071 · Locación real Laboratorio',
-    isConceptFrame: false,
+    options: [
+      catOpt(71, 'Laboratorio de Calidad'),
+      conceptOpt('c-cierre2', 'sb_05_cierre_3colaboradores.jpg', 'Concepto visual (Trío de cierre)'),
+    ],
     visualAction:
-      'Corte ágil al mismo tamaño de plano (match-cut a altura de ojos): especialista mujer en laboratorio luminoso mirando a cámara con sonrisa cálida.',
-    cameraGear: 'Sony FX3 · 50mm f/1.4 · Match-cut idéntico a E21',
-    lightingAudio: 'Amaran 120W suave de relleno; mismo nivel vocal y cadencia que E21.',
-    productionSource: 'Entrevista (Grabar)',
+      'Corte ágil manteniendo exactamente la misma altura de ojos y encuadre: colaboradora en laboratorio luminoso mirando directo a cámara con sonrisa cercana.',
+    lightingAudio: 'Luz blanca limpia con relleno suave; mismo volumen vocal y naturalidad que T21.',
+    observations: 'Aprovechar el mismo horario reservado del Laboratorio en el Día 3.',
+    productionSource: 'Entrevista',
   },
   {
-    id: 'E23',
-    blockId: 'B6',
+    id: 'T23',
+    sceneId: 'ESC06',
     timecode: '1:53 – 1:56',
     durationSec: 3,
     title: 'CIERRE 3/3 — Colaborador(es) Exterior: «...trabajando para ti.»',
     scriptLine: '«...trabajando para ti.»',
     locationName: '14. Vivero ZN / 15. Campos Deportivos (con montaña atrás)',
-    catalogShotIds: [128, 135],
-    primaryImage: '/catalogo/zinc-nacional/shots/14_Vivero_Zinc_Nacional/128__DSC0922.jpg',
-    primaryImageLabel: 'Ref. Catálogo #128 · Colaboradores en entorno verde ZN',
-    isConceptFrame: false,
+    options: [
+      catOpt(128, 'Vivero Zinc Nacional'),
+      catOpt(135, 'Campos Deportivos'),
+      conceptOpt('c-cierre3', 'sb_05_cierre_3colaboradores.jpg', 'Concepto visual (Trío de cierre)'),
+    ],
     visualAction:
-      'Tercer corte al mismo eje visual: colaborador (o pareja de colaboradores) en exterior verde con la planta y montañas suaves atrás, rematando con calidez genuina: «...trabajando para ti.»',
-    cameraGear: 'Sony FX3 · 50mm f/1.4 · Match-cut a altura de ojos',
-    lightingAudio: 'Luz de hora dorada o difusa de vivero; grabar 3 tomas de cada colaborador variando ritmo para empatar en edición.',
-    productionSource: 'Entrevista (Grabar)',
+      'Tercer corte al mismo eje visual: colaborador (o pequeño grupo) en entorno verde luminoso con montañas al fondo, cerrando la frase con calidez genuina.',
+    lightingAudio: 'Luz natural difusa en vivero o luz dorada suave en exterior; voz directa limpia.',
+    observations: 'Definir con Zinc Nacional si prefieren 1 sola persona o 2–3 colaboradores sonriendo juntos en el remate final.',
+    productionSource: 'Entrevista',
   },
   {
-    id: 'E24',
-    blockId: 'B6',
+    id: 'T24',
+    sceneId: 'ESC06',
     timecode: '1:56 – 2:00',
     durationSec: 4,
     title: 'PACKSHOT FINAL — Logo Zinc Nacional · 75 Años',
     scriptLine: '[Gráfico en pantalla: ZINC NACIONAL · 75 AÑOS · Trabajando para ti]',
     locationName: '16. Tomas Aéreas de la Planta (Atardecer)',
-    catalogShotIds: [170],
-    primaryImage: '/storyboard/zinc-nacional-75/sb_06_packshot_75anos.jpg',
-    primaryImageLabel: 'VIÑETA STORYBOARD · Packshot aéreo 75 Años',
-    isConceptFrame: true,
-    referenceImage: '/catalogo/zinc-nacional/shots/16_Tomas_Aereas_Planta_Drone/170_ZN_PROJ_HomenajeadosVideo2_Horizontal.jpg',
-    referenceImageLabel: 'Ref. #170 · Atardecer real sobre Zinc Nacional',
+    options: [
+      conceptOpt('c-packshot', 'sb_06_packshot_75anos.jpg', 'Concepto visual (Packshot 75 Años)'),
+      catOpt(170, 'Atardecer real sobre planta'),
+      catOpt(162, 'Panorámica cálida'),
+    ],
     visualAction:
-      'Elevación lenta y majestuosa en dron sobre la planta iluminada al atardecer frente a las montañas de Monterrey; viñeta suave en cielo superior donde se revela el logotipo oficial de Zinc Nacional + emblema conmemorativo 75 Años.',
-    cameraGear: 'DJI Air 3S (pull-back & tilt-up suave) + animación limpia de logotipo en After Effects',
-    lightingAudio: 'Cierre musical resolutivo y cálido con cola natural de 1.5s.',
-    productionSource: 'Ref. Catálogo + Grabar',
+      'Elevación aérea lenta y majestuosa sobre la planta iluminada al atardecer frente a las montañas de Monterrey; el cielo superior abre espacio limpio para revelar el logotipo conmemorativo 75 Años.',
+    lightingAudio: 'Cierre musical cálido y resolutivo con cola natural.',
+    observations: 'Solicitar vectores oficiales del emblema conmemorativo "75 Años Zinc Nacional" antes de postproducción.',
+    productionSource: 'Archivo',
   },
 ];
 
 export const SHOOT_DAYS: ShootDayPlan[] = [
   {
     day: 'Día 1',
-    title: 'Planta Industrial, Logística y Entrevista 1',
-    subtitle: 'Enfoque en escala industrial, procesos clave, producto y testimonio operativo.',
+    title: 'Apertura, Operación Principal y Entrevista 1',
+    subtitle: 'Enfoque en imagen exterior de planta, cuarto de control, hornos Waelz y testimonio operativo.',
     slots: [
       {
-        time: '07:00 – 08:15',
-        zone: 'Exteriores Planta · Dron + Explanada',
-        scenes: ['E01', 'E02', 'E09'],
-        focus: 'Vuelo DJI Air 3S en primera luz dorada (apertura y silos) + caminata de colaboradores en explanada arbolada.',
-        gearNotes: 'DJI Air 3S (3 baterías) · Sony FX3 + 35mm f/1.4 en gimbal.',
+        time: '07:00 – 08:30',
+        zone: 'Exteriores Planta · Vuelo Dron + Explanada Arbolada',
+        shots: ['T01', 'T02', 'T09'],
+        focus: 'Aprovechar primera luz dorada para tomas aéreas de planta y silos, y caminata de colaboradores ingresando por explanada.',
+        coordinationNote: 'Requiere permiso de vuelo en planta y 3 colaboradores con uniforme limpio y EPP completo.',
       },
       {
-        time: '08:30 – 10:30',
-        zone: 'Cuarto de Control SCADA + Setup Entrevista 1',
-        scenes: ['E04', 'E05'],
-        focus: 'B-Roll en cabina SCADA mirando planta Waelz + Entrevista 1 completa a 2 cámaras (Operario/Ingeniero).',
-        gearNotes: 'FX3 (50mm) + A7 IV (85mm) · Amaran 600W + 120W · MKE 600 + DJI Mic 3 · DJI Power 1000 V2.',
+        time: '09:00 – 11:30',
+        zone: 'Cuarto de Control SCADA + Entrevista 1',
+        shots: ['T04', 'T05'],
+        focus: 'Tomas de monitoreo en cabina SCADA con vista a planta + grabación completa de Entrevista 1 (Operario / Ingeniero).',
+        coordinationNote: 'Bloquear disponibilidad del entrevistado 90 min y elegir zona con bajo ruido ambiental.',
       },
       {
-        time: '10:45 – 13:00',
-        zone: 'Hornos Waelz · Grúa Viajera · Oxzinal',
-        scenes: ['E03', 'E06', 'E08'],
-        focus: 'Metal fundido en horno activo (60fps), grúa almeja, envasadora MAXIMO 360 y macro de producto.',
-        gearNotes: 'EPP completo + respirador en Oxzinal. Lentes f/1.4–f/2.8.',
-      },
-      {
-        time: '14:30 – 16:30',
-        zone: 'Almacén Producto Terminado · Lingotes · Espuela',
-        scenes: ['E07', 'E08', 'E21'],
-        focus: 'Montacargas CAT en pasillo simétrico, macro lingotes, locomotora Rail King y Cierre 1/3 a cámara frente a lingotes.',
-        gearNotes: 'Tripié fijo 50mm a altura de ojos para match-cut de cierre (E21).',
+        time: '12:00 – 15:30',
+        zone: 'Hornos Rotatorios Waelz (Exterior e Interior Activo)',
+        shots: ['T03', 'T17'],
+        focus: 'Tomas de escala exterior del horno rotatorio, vaciado de metal fundido en horno activo y retrato de generaciones en planta.',
+        coordinationNote: 'Acompañamiento de seguridad industrial y EPP térmico obligatorio en zona de horno.',
       },
     ],
   },
   {
     day: 'Día 2',
-    title: 'Calidad, Sustentabilidad, Comunidad y Entrevista 2',
-    subtitle: 'Enfoque humano, ambiental, certificaciones, exteriores comunitarios y atardecer final.',
+    title: 'Procesos Internos, Producto y Logística',
+    subtitle: 'Grúa viajera, óxido de zinc, almacén, lingotes y maniobra ferroviaria.',
     slots: [
       {
-        time: '08:00 – 09:30',
-        zone: 'Vivero Zinc Nacional · Vialidades Verdes',
-        scenes: ['E10', 'E13', 'E19', 'E23'],
-        focus: 'Aprovechar luz difusa de mañana en Vivero ZN (plantas, manos, equipo) + Cierre 3/3 a cámara en entorno verde.',
-        gearNotes: 'Sony FX3 (35mm + 50mm) · MKE 600 para línea final "trabajando para ti".',
+        time: '08:00 – 10:30',
+        zone: 'Nave de Grúa Viajera y Planta Oxzinal (Envasadora)',
+        shots: ['T06', 'T08'],
+        focus: 'Operación de grúa almeja, línea de envasado MAXIMO 360 y tomas limpias de supervisión técnica.',
+        coordinationNote: 'Respiradores y lentes obligatorios; coordinar limpieza visual de zona de sacos.',
       },
       {
-        time: '09:45 – 12:00',
-        zone: 'Laboratorio de Calidad + Setup Entrevista 2',
-        scenes: ['E11', 'E12', 'E14', 'E15', 'E22'],
-        focus: 'Entrevista 2 a 2 cámaras (Ingeniera Ambiental/Calidad) + B-Roll PerkinElmer/balanzas + Cierre 2/3 en lab.',
-        gearNotes: 'FX3 (50mm) + A7 IV (85mm) · Amaran 600W + 120W · MKE 600 + DJI Mic 3.',
+        time: '11:00 – 13:30',
+        zone: 'Almacén de Producto Terminado y Área de Lingotes',
+        shots: ['T07', 'T08', 'T10'],
+        focus: 'Recorrido de montacargas en pasillos de racks, despacho de tarimas y detalles de bloques metálicos de zinc.',
+        coordinationNote: 'Coordinar con almacén 30 min de pasillo ordenado para plano simétrico.',
       },
       {
-        time: '12:15 – 13:30',
-        zone: 'Oficinas · Servicio Médico · Caseta de Seguridad',
-        scenes: ['E14', 'E16', 'E19'],
-        focus: 'Retratos cálidos en movimiento de colaboradores (oficinas, médico, vigilancia) para bloque "se construye con personas".',
-        gearNotes: 'Amaran 120W de relleno portátil + 50mm f/1.4.',
+        time: '14:30 – 17:00',
+        zone: 'Espuela Ferroviaria + Cierre 1/3 frente a Lingotes',
+        shots: ['T07', 'T21'],
+        focus: 'Maniobra de locomotora Rail King en vías arboladas y grabación de frase final 1/3 a cámara con colaborador de planta.',
+        coordinationNote: 'Confirmar ventana de movimiento de locomotora y disponibilidad de 20 min del colaborador de cierre.',
+      },
+    ],
+  },
+  {
+    day: 'Día 3',
+    title: 'Calidad, Sustentabilidad y Entrevista 2',
+    subtitle: 'Vivero Zinc Nacional, Laboratorio de Calidad, pruebas técnicas y cierres 2/3 y 3/3.',
+    slots: [
+      {
+        time: '08:00 – 09:45',
+        zone: 'Vivero Zinc Nacional y Corredores Verdes',
+        shots: ['T10', 'T13', 'T19', 'T23'],
+        focus: 'Cuidado de especies bajo luz difusa de mañana en el vivero + grabación de frase final 3/3 en entorno verde.',
+        coordinationNote: 'Horario clave para aprovechar luz suave; coordinar equipo de jardinería y colaborador de cierre.',
       },
       {
-        time: '15:00 – 17:45',
-        zone: 'Campos Deportivos · Escuela/Parque (16:9) · Dron Atardecer',
-        scenes: ['E18', 'E24'],
-        focus: 'Levantar tomas horizontales 16:9 en escuela/parque comunitario y campos ZN (opcional Clarificador Cartoncillo) + Dron atardecer Packshot 75 Años.',
-        gearNotes: 'DJI Air 3S + FX3 gimbal. Confirmar permiso escolar y horario de luz dorada.',
+        time: '10:15 – 12:45',
+        zone: 'Laboratorio de Calidad + Entrevista 2',
+        shots: ['T11', 'T12', 'T15', 'T22'],
+        focus: 'Entrevista 2 completa (Ingeniera Ambiental / Calidad), puente de entrada y frase final 2/3 a cámara.',
+        coordinationNote: 'Reservar laboratorio ~2 horas con mínimo tránsito para garantizar audio limpio.',
+      },
+      {
+        time: '14:00 – 16:00',
+        zone: 'Laboratorio de Calidad (Pruebas, Muestras y Espectrómetro)',
+        shots: ['T08', 'T14'],
+        focus: 'Detalles limpios de óxido y sulfato en frascos, balanza de precisión, espectrómetro PerkinElmer y análisis en equipo.',
+        coordinationNote: 'Tener preparadas muestras limpias y equipo en operación real.',
+      },
+    ],
+  },
+  {
+    day: 'Día 4',
+    title: 'Gente, Comunidad, Exteriores (16:9) y Atardecer Final',
+    subtitle: 'Cultura interna, servicio médico, campos deportivos, escuelas/parque y packshot aéreo.',
+    slots: [
+      {
+        time: '08:30 – 11:00',
+        zone: 'Oficinas Administrativas · Servicio Médico · Caseta de Seguridad',
+        shots: ['T14', 'T16', 'T19'],
+        focus: 'Retratos cálidos de colaboradores en oficinas, atención en servicio médico y protocolos ordenados en caseta.',
+        coordinationNote: 'Avisar a personal participante un día antes para vestuario limpio y autorización.',
+      },
+      {
+        time: '11:30 – 14:30',
+        zone: 'Escuelas ("Apoyando la Educación") y Parque Comunitario',
+        shots: ['T18'],
+        focus: 'Levantar tomas horizontales 16:9 limpias de apoyo educativo y convivencia en parque comunitario.',
+        coordinationNote: 'Gestionar permisos escolares y autorización de imagen en caso de menores a cuadro.',
+      },
+      {
+        time: '15:30 – 18:00',
+        zone: 'Campos Deportivos ZN + Dron Atardecer (Packshot 75 Años)',
+        shots: ['T10', 'T18', 'T24'],
+        focus: 'Convivencia en campos deportivos con silos de fondo y vuelo aéreo final al atardecer frente a las montañas.',
+        coordinationNote: 'Confirmar actividad en campos y ventana de atardecer despejado para el cierre aéreo.',
+      },
+    ],
+  },
+  {
+    day: 'Día 5',
+    isBufferDay: true,
+    title: 'Día de Respaldo, Clima y Locaciones Opcionales',
+    subtitle: 'Jornada colchón para absorber imprevistos operativos, clima o áreas adicionales aprobadas.',
+    slots: [
+      {
+        time: '08:00 – 11:30',
+        zone: 'Planta Cartoncillo / Clarificador de Agua (Opcional)',
+        shots: ['T13'],
+        focus: 'Si Zinc Nacional autoriza incluir el clarificador de agua o áreas de Cartoncillo, se concentra en esta mañana.',
+        coordinationNote: 'Requiere acceso independiente coordinado con Planta Cartoncillo.',
+      },
+      {
+        time: '12:00 – 17:30',
+        zone: 'Pendientes de Planta · Reprogramación de Dron / Retomas',
+        shots: ['T01', 'T03', 'T07', 'T24'],
+        focus: 'Cubrir cualquier área que haya estado en mantenimiento, repetir vuelos por cielo nublado o reforzar tomas clave.',
+        coordinationNote: 'Se confirma la tarde anterior según avance real de los Días 1 a 4.',
       },
     ],
   },
@@ -715,8 +805,8 @@ export const CLIENT_VALIDATIONS: ValidationItem[] = [
     priority: 'Alta',
     topic: 'Selección de los 2 entrevistados principales + 3 perfiles de cierre',
     detail:
-      'Definir con Sara y Lilia: (1) Operario/Ingeniero de planta con buena dicción y cercanía, (2) Ingeniera Ambiental o de Calidad, y (3) tres colaboradores de distintas áreas para completar la frase final a cámara.',
-    affectsScenes: 'E05, E12, E15, E21–E23',
+      'Definir con el cliente: (1) Operario/Ingeniero de planta con buena dicción y cercanía, (2) Ingeniera Ambiental o de Calidad, y (3) tres colaboradores de distintas áreas para completar la frase final a cámara.',
+    affectsShots: 'T05, T12, T15, T21–T23',
   },
   {
     id: 'V2',
@@ -724,38 +814,38 @@ export const CLIENT_VALIDATIONS: ValidationItem[] = [
     topic: 'Fotografías históricas de archivo (1950s–1980s)',
     detail:
       'Confirmar si Zinc Nacional cuenta con 3 a 5 fotos históricas en buena resolución para la transición de "más de siete décadas" (si no hubiera archivo, resolvemos esa transición con generaciones de colaboradores actuales).',
-    affectsScenes: 'E17',
+    affectsShots: 'T17',
   },
   {
     id: 'V3',
     priority: 'Alta',
     topic: '¿Incluir Planta Cartoncillo / Clarificador de Agua?',
     detail:
-      'En el catálogo quedó separado Cartoncillo. Validar si el Clarificador de Agua (#184) se incluye en el bloque ambiental o si el video de 75 años se mantiene 100% dentro de Planta Zinc Nacional.',
-    affectsScenes: 'E13',
+      'Validar si el Clarificador de Agua (#184) se incluye en el bloque ambiental (Día 5) o si el video de 75 años se mantiene 100% dentro de Planta Zinc Nacional.',
+    affectsShots: 'T13',
   },
   {
     id: 'V4',
     priority: 'Media',
     topic: 'Secuencia "Vida diaria" (Llantas, Agricultura, Hogar, Piel)',
     detail:
-      'Aprobar uso de banco de video 4K licenciado (colorizado al mismo look de planta) para la ráfaga de 6 segundos de aplicaciones cotidianas del zinc, evitando costos de 4 locaciones lifestyle externas.',
-    affectsScenes: 'E20',
+      'Aprobar uso de banco de video 4K licenciado (igualado al mismo color del video) para los 6 segundos de aplicaciones cotidianas del zinc, evitando costos de 4 locaciones externas adicionales.',
+    affectsShots: 'T20',
   },
   {
     id: 'V5',
     priority: 'Media',
-    topic: 'Permisos de vuelo Dron (DJI Air 3S) y Escuela en 16:9',
+    topic: 'Permisos de vuelo Dron y Escuela / Parque en horizontal 16:9',
     detail:
-      'Las tomas actuales de Escuelas y Parque en el catálogo están en 9:16 vertical; conviene gestionar acceso breve para grabar 2–3 planos horizontales 16:9 limpios y permiso de vuelo en hora dorada.',
-    affectsScenes: 'E01, E18, E24',
+      'Las tomas actuales de Escuelas y Parque en el catálogo están en 9:16 vertical; conviene gestionar acceso breve el Día 4 para grabar planos horizontales 16:9 limpios y permiso de vuelo en hora dorada.',
+    affectsShots: 'T01, T18, T24',
   },
   {
     id: 'V6',
     priority: 'Media',
-    topic: 'Voz en Off (Fiverr) y versión oficial del Logo 75 Años',
+    topic: 'Voz en Off y vectores oficiales del Logo 75 Años',
     detail:
-      'Confirmar si la VO conversacional será masculina o femenina (para contrastar con Entrevista 1 y 2) y solicitar vectores editables del logotipo conmemorativo "75 Años Zinc Nacional".',
-    affectsScenes: 'B1, B3, B5, E24',
+      'Confirmar si la VO conversacional será masculina o femenina (para contrastar con las entrevistas) y compartir el logotipo conmemorativo "75 Años Zinc Nacional" en formato editable.',
+    affectsShots: 'ESC01, ESC03, ESC05, T24',
   },
 ];

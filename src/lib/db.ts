@@ -152,11 +152,29 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (catalog_slug, shot_key)
   )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_shot_state (
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    selected_option_idx INTEGER NOT NULL DEFAULT 0,
+    approval_status TEXT NOT NULL DEFAULT 'pending',
+    updated_by TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (storyboard_slug, shot_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_comments (
+    id TEXT PRIMARY KEY,
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
   `CREATE INDEX IF NOT EXISTS idx_comments_version ON comments(version_id)`,
   `CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sb_comments_slug ON storyboard_comments(storyboard_slug, shot_id)`,
 ];
 
 async function initAdapter(): Promise<SqlAdapter> {
@@ -1165,4 +1183,148 @@ export async function upsertCatalogShotMeta(
       [catalogSlug, shotKey, serialized, now]
     );
   }
+}
+
+export type StoryboardApprovalStatus = 'pending' | 'approved' | 'changes';
+
+export interface StoryboardShotStateRecord {
+  selectedOptionIdx: number;
+  approvalStatus: StoryboardApprovalStatus;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface StoryboardCommentRecord {
+  id: string;
+  shotId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export async function getStoryboardState(storyboardSlug: string): Promise<{
+  shots: Record<string, StoryboardShotStateRecord>;
+  comments: Record<string, StoryboardCommentRecord[]>;
+}> {
+  const db = await getDb();
+  const stateRows = await db.all(
+    'SELECT shot_id, selected_option_idx, approval_status, updated_by, updated_at FROM storyboard_shot_state WHERE storyboard_slug = ?',
+    [storyboardSlug]
+  );
+  const shots: Record<string, StoryboardShotStateRecord> = {};
+  for (const r of stateRows) {
+    const statusRaw = String(r.approval_status || 'pending');
+    const approvalStatus: StoryboardApprovalStatus =
+      statusRaw === 'approved' || statusRaw === 'changes' ? statusRaw : 'pending';
+    shots[String(r.shot_id)] = {
+      selectedOptionIdx: Number(r.selected_option_idx || 0),
+      approvalStatus,
+      updatedBy: r.updated_by ? String(r.updated_by) : null,
+      updatedAt: String(r.updated_at || ''),
+    };
+  }
+
+  const commentRows = await db.all(
+    'SELECT id, shot_id, author_name, body, created_at FROM storyboard_comments WHERE storyboard_slug = ? ORDER BY created_at ASC',
+    [storyboardSlug]
+  );
+  const comments: Record<string, StoryboardCommentRecord[]> = {};
+  for (const r of commentRows) {
+    const sid = String(r.shot_id);
+    if (!comments[sid]) comments[sid] = [];
+    comments[sid].push({
+      id: String(r.id),
+      shotId: sid,
+      authorName: String(r.author_name),
+      body: String(r.body),
+      createdAt: String(r.created_at),
+    });
+  }
+
+  return { shots, comments };
+}
+
+export async function upsertStoryboardShotState(
+  storyboardSlug: string,
+  shotId: string,
+  patch: {
+    selectedOptionIdx?: number;
+    approvalStatus?: StoryboardApprovalStatus;
+    updatedBy?: string | null;
+  }
+): Promise<StoryboardShotStateRecord> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const existing = await db.get(
+    'SELECT selected_option_idx, approval_status, updated_by FROM storyboard_shot_state WHERE storyboard_slug = ? AND shot_id = ?',
+    [storyboardSlug, shotId]
+  );
+
+  const selectedOptionIdx =
+    patch.selectedOptionIdx !== undefined
+      ? Math.max(0, Math.floor(patch.selectedOptionIdx))
+      : existing
+        ? Number(existing.selected_option_idx || 0)
+        : 0;
+
+  const existingStatus = existing ? String(existing.approval_status || 'pending') : 'pending';
+  const approvalStatus: StoryboardApprovalStatus =
+    patch.approvalStatus ??
+    (existingStatus === 'approved' || existingStatus === 'changes' ? existingStatus : 'pending');
+
+  const updatedBy =
+    patch.updatedBy !== undefined
+      ? patch.updatedBy
+      : existing?.updated_by
+        ? String(existing.updated_by)
+        : null;
+
+  if (existing) {
+    await db.run(
+      'UPDATE storyboard_shot_state SET selected_option_idx = ?, approval_status = ?, updated_by = ?, updated_at = ? WHERE storyboard_slug = ? AND shot_id = ?',
+      [selectedOptionIdx, approvalStatus, updatedBy, now, storyboardSlug, shotId]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO storyboard_shot_state (storyboard_slug, shot_id, selected_option_idx, approval_status, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [storyboardSlug, shotId, selectedOptionIdx, approvalStatus, updatedBy, now]
+    );
+  }
+
+  return { selectedOptionIdx, approvalStatus, updatedBy, updatedAt: now };
+}
+
+export async function addStoryboardComment(
+  storyboardSlug: string,
+  shotId: string,
+  authorName: string,
+  body: string
+): Promise<StoryboardCommentRecord> {
+  const db = await getDb();
+  const id = generateId('sbc');
+  const now = new Date().toISOString();
+  const cleanAuthor = authorName.trim().slice(0, 80) || 'Cliente';
+  const cleanBody = body.trim().slice(0, 2000);
+  await db.run(
+    'INSERT INTO storyboard_comments (id, storyboard_slug, shot_id, author_name, body, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, storyboardSlug, shotId, cleanAuthor, cleanBody, now]
+  );
+  return {
+    id,
+    shotId,
+    authorName: cleanAuthor,
+    body: cleanBody,
+    createdAt: now,
+  };
+}
+
+export async function deleteStoryboardComment(
+  storyboardSlug: string,
+  commentId: string
+): Promise<void> {
+  const db = await getDb();
+  await db.run(
+    'DELETE FROM storyboard_comments WHERE storyboard_slug = ? AND id = ?',
+    [storyboardSlug, commentId]
+  );
 }
