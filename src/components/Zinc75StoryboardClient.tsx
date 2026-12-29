@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -14,6 +15,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Film,
   Image as ImageIcon,
   Layers,
@@ -47,7 +49,22 @@ import {
 } from '@/lib/storyboards/zinc-nacional-75-data';
 
 type ViewMode = 'storyboard' | 'escaleta' | 'rodaje';
+type PrintTarget = 'storyboard' | 'escaleta' | 'rodaje' | 'guia';
 type ApprovalStatus = 'pending' | 'approved' | 'changes';
+
+function renderRichText(text: string, strongClass = 'font-semibold text-white') {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={i} className={strongClass}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
 
 interface ShotState {
   selectedOptionIdx: number;
@@ -104,6 +121,8 @@ export default function Zinc75StoryboardClient() {
   const [activePillar, setActivePillar] = useState<MessagePillar | 'ALL'>('ALL');
   const [showPillarsOnCards, setShowPillarsOnCards] = useState<boolean>(true);
   const [prepGuideOpen, setPrepGuideOpen] = useState<boolean>(false);
+  const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
+  const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   // Cloud-synced state (option index, approvals, discrete comments)
@@ -430,16 +449,40 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
+        setPdfMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen]);
+
+  useEffect(() => {
+    if (!pdfMenuOpen) return;
+    const close = () => setPdfMenuOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [pdfMenuOpen]);
+
+  useEffect(() => {
+    const onAfterPrint = () => setPrintTarget(null);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
+  const triggerPdf = useCallback((target: PrintTarget) => {
+    setPdfMenuOpen(false);
+    setPrintTarget(target);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.print();
+      });
+    });
+  }, []);
 
   const pillarCounts = useMemo(() => {
     const counts: Record<string, number> = { ALL: STORYBOARD_SHOTS.length };
@@ -453,18 +496,21 @@ export default function Zinc75StoryboardClient() {
 
   const copyPrepGuideText = () => {
     const lines: string[] = [
-      'GUÍA DE PREPARACIÓN PARA RODAJE — 75 AÑOS ZINC NACIONAL (MANGOAMARGO)',
-      'Documento privado de uso exclusivo interno.',
+      '*GUÍA DE PREPARACIÓN Y CONSIDERACIONES DE RODAJE — 75 AÑOS ZINC NACIONAL*',
+      '_Documento privado de uso exclusivo de MANGOAMARGO y Zinc Nacional._',
       '',
     ];
     PREP_GUIDE_SECTIONS.forEach((sec) => {
-      lines.push(sec.title.toUpperCase());
-      sec.items.forEach((it) => lines.push(`• ${it}`));
+      lines.push(`*${sec.title}*`);
+      sec.items.forEach((it) => {
+        const waFormatted = it.replace(/\*\*([^*]+)\*\*/g, '*$1*');
+        lines.push(`• ${waFormatted}`);
+      });
       lines.push('');
     });
     navigator.clipboard
       .writeText(lines.join('\n'))
-      .then(() => showToast('Guía de rodaje copiada al portapapeles'))
+      .then(() => showToast('Guía de rodaje copiada para WhatsApp / correo'))
       .catch(() => showToast('No se pudo copiar automáticamente'));
   };
 
@@ -545,6 +591,7 @@ export default function Zinc75StoryboardClient() {
   };
 
   const currentLb = lightboxIdx !== null ? lightboxItems[lightboxIdx] : null;
+  const activePrintDoc: PrintTarget = printTarget ?? viewMode;
   const globalState = shotStates['__GLOBAL__'];
   const globalComments = commentsByShot['__GLOBAL__'] || [];
   const activeDrawerShot =
@@ -553,7 +600,9 @@ export default function Zinc75StoryboardClient() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#08090E] text-white print:bg-white print:text-zinc-900">
+    <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
+      {/* ==================== INTERACTIVE SCREEN APP ==================== */}
+      <div className="print:hidden">
       {/* Floating feedback toast */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[#FFC557]/35 bg-[#121521]/95 px-4 py-2.5 text-xs font-medium text-[#FFE09A] shadow-2xl backdrop-blur print:hidden">
@@ -640,19 +689,85 @@ export default function Zinc75StoryboardClient() {
               type="button"
               onClick={exportCsv}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+              title="Descargar escaleta en tabla compatible con Excel, Google Sheets y Google Docs"
             >
-              <Download className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span>CSV</span>
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">Tabla (Excel / Sheets)</span>
+              <span className="sm:hidden">Tabla</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>Imprimir / PDF</span>
-            </button>
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setPdfMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Descargar PDF</span>
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+
+              {pdfMenuOpen && (
+                <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-xl border border-white/15 bg-[#121521] p-1.5 shadow-2xl">
+                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    PDFs independientes · Formato horizontal
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => triggerPdf('storyboard')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Layers className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC557]" />
+                    <div>
+                      <div className="font-semibold">Storyboard visual (PDF)</div>
+                      <div className="text-[11px] text-zinc-400">
+                        Solo las 6 escenas y 24 tomas con foto elegida
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerPdf('escaleta')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Table2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <div>
+                      <div className="font-semibold">Escaleta en tabla (PDF)</div>
+                      <div className="text-[11px] text-zinc-400">
+                        Tabla horizontal completa con miniaturas y guion
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerPdf('rodaje')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 transition hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <div>
+                      <div className="font-semibold">Plan de rodaje 4+1 días (PDF)</div>
+                      <div className="text-[11px] text-zinc-400">
+                        Agenda por áreas + checklist de validaciones
+                      </div>
+                    </div>
+                  </button>
+                  <div className="my-1 border-t border-white/10" />
+                  <button
+                    type="button"
+                    onClick={() => triggerPdf('guia')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[#FFE09A] transition hover:bg-[#FFC557]/15"
+                  >
+                    <ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC557]" />
+                    <div>
+                      <div className="font-semibold">Guía de rodaje para planta (PDF)</div>
+                      <div className="text-[11px] text-zinc-400">
+                        Documento independiente para gerentes y personal
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1281,7 +1396,31 @@ export default function Zinc75StoryboardClient() {
 
         {/* VIEW 2: ESCALETA (TABLA) */}
         {viewMode === 'escaleta' && (
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#10121B]">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5">
+              <div className="text-xs text-zinc-300">
+                <strong className="text-white">Escaleta completa en tabla</strong> · lista para abrir en Excel, Google Sheets o exportar en PDF horizontal.
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>Descargar tabla (Excel / Sheets)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerPdf('escaleta')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] transition hover:brightness-105"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>PDF Escaleta (Horizontal)</span>
+                </button>
+              </div>
+            </div>
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#10121B]">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] border-collapse text-left text-xs">
                 <thead>
@@ -1383,6 +1522,7 @@ export default function Zinc75StoryboardClient() {
               </table>
             </div>
           </div>
+          </div>
         )}
 
         {/* VIEW 3: PLAN DE RODAJE (4 DÍAS + 1 RESPALDO) + VALIDACIONES */}
@@ -1470,53 +1610,53 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
-          {/* Prep Guide Callout + Printable Section inside Plan de Rodaje */}
-          <div className="rounded-2xl border border-white/12 bg-[#10121B] p-5 print:break-inside-avoid print:border-zinc-300 print:bg-white">
+          {/* Prep Guide Callout inside Plan de Rodaje */}
+          <div className="rounded-2xl border border-white/12 bg-[#10121B] p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <ClipboardCheck className="h-5 w-5 text-[#FFC557] print:text-amber-700" />
+              <div className="flex items-center gap-2.5">
+                <ClipboardCheck className="h-5 w-5 text-[#FFC557]" />
                 <div>
-                  <h2 className="text-lg font-bold text-white print:text-zinc-900">
-                    Guía de Preparación y Consideraciones de Rodaje
+                  <h2 className="text-lg font-bold text-white">
+                    Guía de preparación y consideraciones de rodaje
                   </h2>
-                  <p className="text-xs text-zinc-400 print:text-zinc-600">
+                  <p className="text-sm text-zinc-400">
                     Recomendaciones clave de imagen, uniformes, EPP, instalaciones y horarios de luz para lograr un resultado impecable.
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 print:hidden">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={copyPrepGuideText}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
                 >
                   <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
-                  <span>Copiar guía para compartir</span>
+                  <span>Copiar para WhatsApp / correo</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPrepGuideOpen(true)}
+                  onClick={() => triggerPdf('guia')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC557] px-3 py-1.5 text-xs font-semibold text-[#111428] transition hover:brightness-105"
                 >
-                  <span>Ver guía completa</span>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar PDF de guía</span>
                 </button>
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
               {PREP_GUIDE_SECTIONS.map((sec) => (
                 <div
                   key={sec.id}
-                  className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 print:border-zinc-200 print:bg-zinc-50"
+                  className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4"
                 >
-                  <h3 className="text-xs font-bold text-[#FFE09A] print:text-zinc-900">
-                    {sec.title}
-                  </h3>
-                  <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-zinc-300 print:text-zinc-700">
+                  <h3 className="text-sm font-bold text-[#FFE09A]">{sec.title}</h3>
+                  <p className="mt-0.5 text-xs text-zinc-400">{sec.subtitle}</p>
+                  <ul className="mt-3 space-y-2 text-sm leading-relaxed text-zinc-300">
                     {sec.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#FFC557] print:bg-zinc-600" />
-                        <span>{item}</span>
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FFC557]" />
+                        <span>{renderRichText(item)}</span>
                       </li>
                     ))}
                   </ul>
@@ -1584,51 +1724,51 @@ export default function Zinc75StoryboardClient() {
         </div>
       </footer>
 
-      {/* Production Prep Guide Modal (Accessible from top bar on any view) */}
+      {/* Production Prep Guide Modal (Enlarged, legible, bold key points + standalone PDF) */}
       {prepGuideOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05050A]/80 p-4 backdrop-blur-md print:hidden"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05050A]/80 p-4 backdrop-blur-md"
           onClick={() => setPrepGuideOpen(false)}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5 sm:p-6">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
-                  <ClipboardCheck className="h-3.5 w-3.5" />
-                  <span>Protocolo Pre-Producción</span>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[#FFC557]">
+                  <ClipboardCheck className="h-4 w-4" />
+                  <span>Protocolo de preproducción</span>
                 </div>
-                <h2 className="mt-1 text-lg font-bold text-white">
-                  Guía de Preparación y Consideraciones de Rodaje
+                <h2 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+                  Guía de preparación y consideraciones de rodaje
                 </h2>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  Lista práctica para compartir con gerentes de área, seguridad industrial y personal participante antes de los días de grabación.
+                <p className="mt-1 text-sm text-zinc-400">
+                  Lista práctica para reenviar a gerentes de área, seguridad industrial y personal participante antes de los días de grabación.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPrepGuideOpen(false)}
-                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                className="rounded-lg border border-white/10 p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
               {PREP_GUIDE_SECTIONS.map((sec) => (
                 <div
                   key={sec.id}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
+                  className="rounded-xl border border-white/10 bg-white/[0.03] p-5"
                 >
-                  <h3 className="text-sm font-bold text-[#FFE09A]">{sec.title}</h3>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">{sec.subtitle}</p>
-                  <ul className="mt-3 space-y-2 text-xs leading-relaxed text-zinc-200">
+                  <h3 className="text-base font-bold text-[#FFE09A] sm:text-lg">{sec.title}</h3>
+                  <p className="mt-0.5 text-xs text-zinc-400 sm:text-sm">{sec.subtitle}</p>
+                  <ul className="mt-3.5 space-y-2.5 text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
                     {sec.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>{item}</span>
+                      <li key={i} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>{renderRichText(item)}</span>
                       </li>
                     ))}
                   </ul>
@@ -1636,25 +1776,29 @@ export default function Zinc75StoryboardClient() {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0A0C12] px-5 py-3.5">
-              <span className="text-[11px] text-zinc-400">
-                También se incluye automáticamente al generar el PDF.
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0A0C12] px-5 py-4 sm:px-6">
+              <span className="text-xs text-zinc-400">
+                Descárgala en PDF independiente (horizontal) para enviarla directo a planta.
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={copyPrepGuideText}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/10"
                 >
                   <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
-                  <span>Copiar texto para WhatsApp / Correo</span>
+                  <span>Copiar para WhatsApp / correo</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPrepGuideOpen(false)}
-                  className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428]"
+                  onClick={() => {
+                    setPrepGuideOpen(false);
+                    triggerPdf('guia');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105"
                 >
-                  Entendido
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar PDF (Horizontal)</span>
                 </button>
               </div>
             </div>
@@ -1940,6 +2084,329 @@ export default function Zinc75StoryboardClient() {
           </form>
         </div>
       )}
+      </div>
+      {/* ==================== END INTERACTIVE SCREEN APP ==================== */}
+
+      {/* ==================== DEDICATED LANDSCAPE PDF LAYER (4 INDEPENDENT PDFs) ==================== */}
+      <div className="hidden print:block bg-white text-zinc-900">
+        {/* Shared Compact Editorial Print Header */}
+        <div className="mb-3 rounded-xl bg-[#111428] px-4 py-3 text-white">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3.5 w-auto" />
+              <span className="h-4 w-px bg-white/25" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4.5 w-auto" />
+            </div>
+            <div className="text-right">
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
+                {activePrintDoc === 'storyboard' && 'Storyboard visual · Formato horizontal'}
+                {activePrintDoc === 'escaleta' && 'Escaleta de producción en tabla · Formato horizontal'}
+                {activePrintDoc === 'rodaje' && 'Plan de rodaje (4+1 días) y validaciones · Formato horizontal'}
+                {activePrintDoc === 'guia' && 'Guía de preparación y consideraciones de rodaje'}
+              </div>
+              <div className="text-sm font-bold text-white">
+                {STORYBOARD_META.heroMainTitle}{' '}
+                <span className="font-normal text-zinc-300">· {STORYBOARD_META.proposalName} ✓</span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-2 border-t border-white/15 pt-1.5 text-[9px] text-zinc-300">
+            🔒 {STORYBOARD_META.privacyNotice}
+          </div>
+        </div>
+
+        {/* PRINT PDF 1: STORYBOARD VISUAL ONLY (3-column landscape grid, crisp & balanced) */}
+        {activePrintDoc === 'storyboard' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-[10px] text-zinc-700">
+              <div className="max-w-[68%]">
+                <strong className="text-zinc-900">Sinopsis:</strong> {STORYBOARD_META.synopsisBody}
+              </div>
+              <div className="flex flex-wrap gap-3 font-semibold text-zinc-900">
+                <span>⏱ {STORYBOARD_META.estimatedDuration}</span>
+                <span>🎬 6 Escenas · 24 Tomas</span>
+                <span>🎙 {STORYBOARD_META.balanceLabel}</span>
+                <span>📅 4–5 Días Rodaje</span>
+              </div>
+            </div>
+
+            {STORYBOARD_SCENES.map((scene) => {
+              const shots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+              return (
+                <section key={scene.id} className="space-y-2.5">
+                  <div className="print-keep-together rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-[#111428] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
+                          {scene.number}
+                        </span>
+                        <span className="text-[11px] font-bold text-zinc-900">
+                          {scene.speakerSubtitle}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-semibold text-zinc-700">
+                        {scene.timeRange} ({scene.durationLabel})
+                      </span>
+                    </div>
+                    <p className="mt-1 border-l-2 border-[#FF6F57] pl-2.5 text-[11px] font-medium leading-snug text-zinc-900">
+                      {scene.exactScript}
+                    </p>
+                  </div>
+
+                  {/* 3 cards per row in Landscape = crisp, readable, zero wasted space */}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {shots.map((shot) => {
+                      const { option } = getActiveOption(shot);
+                      return (
+                        <article
+                          key={shot.id}
+                          className="print-keep-together flex flex-col overflow-hidden rounded-lg border border-zinc-300 bg-white"
+                        >
+                          <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={option?.src || ''}
+                              alt={shot.id}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
+                              {shot.id} · {shot.timecode}
+                            </span>
+                            {option?.isConcept && (
+                              <span className="absolute right-1.5 top-1.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[8px] font-bold uppercase text-[#111428]">
+                                Concepto visual
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-1 flex-col p-2.5 text-[9.5px] leading-snug">
+                            <div className="flex items-center justify-between gap-1 text-[8.5px]">
+                              <span className="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-semibold text-zinc-800">
+                                {shot.productionSource}
+                              </span>
+                              <span className="truncate font-mono text-zinc-500">
+                                {option?.label}
+                              </span>
+                            </div>
+                            <h3 className="mt-1 text-[10.5px] font-bold text-zinc-900">
+                              {shot.title}
+                            </h3>
+                            <p className="mt-1 rounded bg-amber-50 px-1.5 py-1 italic text-zinc-800">
+                              {shot.scriptLine}
+                            </p>
+                            <p className="mt-1 text-zinc-700">{shot.visualAction}</p>
+                            <div className="mt-auto space-y-0.5 border-t border-zinc-200 pt-1.5 text-[9px] text-zinc-600">
+                              <div>
+                                <strong className="text-zinc-900">Locación:</strong>{' '}
+                                {shot.locationName}
+                              </div>
+                              <div>
+                                <strong className="text-zinc-900">Luz:</strong>{' '}
+                                {shot.lightingAudio}
+                              </div>
+                              {shot.observations && (
+                                <div className="text-zinc-700">
+                                  <strong className="text-zinc-900">Obs.:</strong>{' '}
+                                  {shot.observations}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {/* PRINT PDF 2: ESCALETA EN TABLA HORIZONTAL */}
+        {activePrintDoc === 'escaleta' && (
+          <table className="w-full border-collapse text-left text-[9.5px] leading-snug">
+            <thead>
+              <tr className="bg-[#111428] text-[9px] uppercase tracking-wider text-white">
+                <th className="border border-zinc-300 px-2 py-1.5">Toma / TC</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Frame elegido</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Título y guion</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Acción y encuadre</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Locación</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Luz y observaciones</th>
+                <th className="border border-zinc-300 px-2 py-1.5">Tipo y pilares</th>
+              </tr>
+            </thead>
+            <tbody>
+              {STORYBOARD_SHOTS.map((s) => {
+                const { option } = getActiveOption(s);
+                return (
+                  <tr key={s.id} className="align-top odd:bg-white even:bg-zinc-50/70">
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5 font-mono">
+                      <div className="font-bold text-zinc-900">{s.id}</div>
+                      <div className="text-[8.5px] text-zinc-600">{s.timecode}</div>
+                      <div className="text-[8px] text-zinc-500">
+                        {s.durationSec}s · {s.sceneId}
+                      </div>
+                    </td>
+                    <td className="w-28 border border-zinc-300 px-1.5 py-1.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={option?.src || ''}
+                        alt={s.id}
+                        className="aspect-video w-24 rounded object-cover"
+                      />
+                      <div className="mt-0.5 text-[8px] text-zinc-600">{option?.label}</div>
+                    </td>
+                    <td className="w-[21%] border border-zinc-300 px-2 py-1.5">
+                      <div className="font-bold text-zinc-900">{s.title}</div>
+                      <div className="mt-0.5 italic text-zinc-700">{s.scriptLine}</div>
+                    </td>
+                    <td className="w-[22%] border border-zinc-300 px-2 py-1.5 text-zinc-800">
+                      {s.visualAction}
+                    </td>
+                    <td className="w-[14%] border border-zinc-300 px-2 py-1.5 text-zinc-800">
+                      {s.locationName}
+                    </td>
+                    <td className="w-[19%] border border-zinc-300 px-2 py-1.5 text-zinc-700">
+                      <div>{s.lightingAudio}</div>
+                      {s.observations && (
+                        <div className="mt-1 text-zinc-900">
+                          <strong>Obs.:</strong> {s.observations}
+                        </div>
+                      )}
+                    </td>
+                    <td className="w-[12%] border border-zinc-300 px-2 py-1.5">
+                      <div className="inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[8.5px] font-bold text-zinc-900">
+                        {s.productionSource}
+                      </div>
+                      <div className="mt-1 text-[8px] text-zinc-600">
+                        {s.messagePillars.join(' · ')}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+
+        {/* PRINT PDF 3: PLAN DE RODAJE 4+1 DÍAS + VALIDACIONES */}
+        {activePrintDoc === 'rodaje' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              {SHOOT_DAYS.map((day) => (
+                <div
+                  key={day.day}
+                  className={`print-keep-together rounded-xl border border-zinc-300 p-3.5 ${
+                    day.isBufferDay ? 'col-span-2 bg-amber-50/60' : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[#111428] px-2 py-0.5 text-[10px] font-bold text-[#FFC557]">
+                      {day.day}
+                    </span>
+                    <h3 className="text-xs font-bold text-zinc-900">{day.title}</h3>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-zinc-600">{day.subtitle}</p>
+                  <div
+                    className={`mt-2.5 grid gap-2 ${day.isBufferDay ? 'grid-cols-2' : 'grid-cols-1'}`}
+                  >
+                    {day.slots.map((slot) => (
+                      <div
+                        key={slot.time}
+                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-[9.5px] leading-snug"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-amber-800">{slot.time}</span>
+                          <span className="font-mono text-[9px] font-semibold text-zinc-700">
+                            {slot.shots.join(' · ')}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-bold text-zinc-900">{slot.zone}</div>
+                        <p className="mt-0.5 text-zinc-700">{slot.focus}</p>
+                        <p className="mt-1 text-zinc-600">
+                          <strong className="text-zinc-900">Coordinación:</strong>{' '}
+                          {slot.coordinationNote}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="print-keep-together rounded-xl border border-zinc-300 bg-zinc-50 p-3.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-900">
+                Checklist de validación pre-rodaje (con el cliente)
+              </h3>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                {CLIENT_VALIDATIONS.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-lg border border-zinc-200 bg-white p-2.5 text-[9.5px] leading-snug"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-zinc-900">{v.topic}</strong>
+                      <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-[8.5px] font-semibold text-zinc-800">
+                        Prioridad {v.priority}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-zinc-700">{v.detail}</p>
+                    <div className="mt-1 font-mono text-[8.5px] text-zinc-500">
+                      Tomas: {v.affectsShots}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PRINT PDF 4: GUÍA DE PREPARACIÓN DE RODAJE INDEPENDIENTE (HORIZONTAL PARA PLANTA) */}
+        {activePrintDoc === 'guia' && (
+          <div className="space-y-3.5">
+            <div className="rounded-lg border border-zinc-300 bg-amber-50 px-4 py-2.5 text-[11px] text-zinc-800">
+              <strong className="text-zinc-900">Objetivo de esta guía:</strong> alinear a gerentes
+              de área, seguridad industrial y personal participante antes de los días de filmación
+              para garantizar una imagen impecable, uniforme y ágil durante todo el rodaje.
+            </div>
+
+            <div className="grid grid-cols-2 gap-3.5">
+              {PREP_GUIDE_SECTIONS.map((sec) => (
+                <div
+                  key={sec.id}
+                  className={`print-keep-together rounded-xl border border-zinc-300 bg-white p-4 ${
+                    sec.id === 'uniforme_epp' ? 'col-span-2 bg-zinc-50/70' : ''
+                  }`}
+                >
+                  <h3 className="text-[13px] font-bold text-zinc-900">{sec.title}</h3>
+                  <p className="mt-0.5 text-[10.5px] text-zinc-600">{sec.subtitle}</p>
+                  <ul
+                    className={`mt-2.5 text-[11px] leading-relaxed text-zinc-800 ${
+                      sec.id === 'uniforme_epp'
+                        ? 'grid grid-cols-2 gap-x-5 gap-y-2'
+                        : 'space-y-1.5'
+                    }`}
+                  >
+                    {sec.items.map((item, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
+                        <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-zinc-200 pt-2 text-center text-[9px] text-zinc-500">
+          © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y
+          Zinc Nacional.
+        </div>
+      </div>
     </div>
   );
 }
