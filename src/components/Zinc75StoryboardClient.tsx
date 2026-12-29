@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Film,
+  Flag,
   FolderOpen,
   GalleryHorizontalEnd,
   GripVertical,
@@ -44,6 +45,7 @@ import {
   Table2,
   Tag,
   Trash2,
+  Undo2,
   User,
   Wand2,
   X,
@@ -441,6 +443,8 @@ export default function Zinc75StoryboardClient() {
   const [activeScene, setActiveScene] = useState<string>('ALL');
   const [activePillar, setActivePillar] = useState<MessagePillar | 'ALL'>('ALL');
   const [pillarsOpen, setPillarsOpen] = useState<boolean>(false);
+  const [roleMenuOpen, setRoleMenuOpen] = useState<boolean>(false);
+  const [sceneMenuOpen, setSceneMenuOpen] = useState<boolean>(false);
   const [onlyFeedbackShots, setOnlyFeedbackShots] = useState<boolean>(false);
   const [showPillarsOnCards, setShowPillarsOnCards] = useState<boolean>(true);
   const [prepGuideOpen, setPrepGuideOpen] = useState<boolean>(false);
@@ -484,6 +488,16 @@ export default function Zinc75StoryboardClient() {
   const [draggingCatalogId, setDraggingCatalogId] = useState<number | null>(null);
   const [dragOverSlotIdx, setDragOverSlotIdx] = useState<number | null>(null);
   const [exportingXlsx, setExportingXlsx] = useState<boolean>(false);
+  // Multi-step Undo stack for Take Editor
+  const [undoStack, setUndoStack] = useState<
+    Array<{
+      label: string;
+      shotId: string;
+      prevExtras?: ShotExtrasState;
+      prevOverride?: ShotTextOverrideState;
+      prevEditorNote?: EditorNote;
+    }>
+  >([]);
 
   // Scroll-aware active Scene for animated sticky top bar
   const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
@@ -770,6 +784,108 @@ export default function Zinc75StoryboardClient() {
     [getActiveOption, getEffectiveOptions, shotExtras]
   );
 
+  const pushUndoSnapshot = useCallback(
+    (shotId: string, label: string) => {
+      setUndoStack((prev) => [
+        ...prev.slice(-19),
+        {
+          label,
+          shotId,
+          prevExtras: shotExtras[shotId]
+            ? {
+                ...shotExtras[shotId],
+                addedCatalogIds: [...shotExtras[shotId].addedCatalogIds],
+                excludedOptionIds: [...shotExtras[shotId].excludedOptionIds],
+                sequenceOptionIds: shotExtras[shotId].sequenceOptionIds
+                  ? [...shotExtras[shotId].sequenceOptionIds]
+                  : shotExtras[shotId].sequenceOptionIds,
+              }
+            : undefined,
+          prevOverride: shotOverrides[shotId] ? { ...shotOverrides[shotId] } : undefined,
+          prevEditorNote: editorNotesByShot[shotId] ? { ...editorNotesByShot[shotId] } : undefined,
+        },
+      ]);
+    },
+    [editorNotesByShot, shotExtras, shotOverrides]
+  );
+
+  const handleUndoStep = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+
+    const nextExtrasMap = { ...shotExtras };
+    if (last.prevExtras) nextExtrasMap[last.shotId] = last.prevExtras;
+    else delete nextExtrasMap[last.shotId];
+
+    const nextOverridesMap = { ...shotOverrides };
+    if (last.prevOverride) nextOverridesMap[last.shotId] = last.prevOverride;
+    else delete nextOverridesMap[last.shotId];
+
+    const nextEditorMap = { ...editorNotesByShot };
+    if (last.prevEditorNote) nextEditorMap[last.shotId] = last.prevEditorNote;
+    else delete nextEditorMap[last.shotId];
+
+    setShotExtras(nextExtrasMap);
+    setShotOverrides(nextOverridesMap);
+    setEditorNotesByShot(nextEditorMap);
+    persistLocalCache(shotStates, commentsByShot, nextEditorMap, undefined, nextExtrasMap, nextOverridesMap);
+
+    // Refresh form drafts if currently viewing this shot in Take Editor
+    if (catalogPickerShotId === last.shotId) {
+      const baseShot = STORYBOARD_SHOTS.find((s) => s.id === last.shotId);
+      if (baseShot) {
+        setDraftTitle(last.prevOverride?.title || baseShot.title);
+        setDraftScript(last.prevOverride?.scriptLine || baseShot.scriptLine);
+        setDraftVisualAction(last.prevOverride?.visualAction || baseShot.visualAction);
+        setDraftLocationName(last.prevOverride?.locationName || baseShot.locationName);
+        setDraftCatalogSectionId(last.prevOverride?.catalogSectionId || baseShot.catalogSectionId || '');
+        setEditorNoteDraft(last.prevEditorNote?.note ?? baseShot.defaultEditorNote);
+      }
+    }
+
+    showToast(`Deshecho: ${last.label}`);
+
+    // Sync restored state to Supabase
+    const actor = reviewerName || 'Usuario';
+    void fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shotId: last.shotId,
+        addedCatalogIds: last.prevExtras?.addedCatalogIds || [],
+        excludedOptionIds: last.prevExtras?.excludedOptionIds || [],
+        sequenceOptionIds: last.prevExtras?.sequenceOptionIds ?? null,
+        extraActionSummary: `Deshizo: ${last.label}`,
+        updatedBy: actor,
+      }),
+    }).catch(() => {});
+
+    if (last.prevOverride || last.prevEditorNote) {
+      void fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shotId: last.shotId,
+          textOverrides: last.prevOverride || {},
+          editorNote: last.prevEditorNote?.note ?? '',
+          updatedBy: actor,
+        }),
+      }).catch(() => {});
+    }
+  }, [
+    catalogPickerShotId,
+    commentsByShot,
+    editorNotesByShot,
+    persistLocalCache,
+    reviewerName,
+    shotExtras,
+    shotOverrides,
+    shotStates,
+    showToast,
+    undoStack,
+  ]);
+
   const saveShotSequence = useCallback(
     (
       shot: StoryboardShot,
@@ -778,6 +894,7 @@ export default function Zinc75StoryboardClient() {
       toastMsg: string,
       fallbackSelectedIdx?: number
     ) => {
+      pushUndoSnapshot(shot.id, summary);
       requireReviewerName(async (author) => {
         const now = new Date().toISOString();
         const curExtra = shotExtras[shot.id] || {
@@ -849,7 +966,7 @@ export default function Zinc75StoryboardClient() {
         }
       });
     },
-    [commentsByShot, persistLocalCache, requireReviewerName, shotExtras, shotStates, showToast]
+    [commentsByShot, persistLocalCache, pushUndoSnapshot, requireReviewerName, shotExtras, shotStates, showToast]
   );
 
   const handleSelectOption = useCallback(
@@ -1270,6 +1387,7 @@ export default function Zinc75StoryboardClient() {
       findNextCleanOptionIndex,
       getEffectiveOptions,
       persistLocalCache,
+      pushUndoSnapshot,
       requireReviewerName,
       shotExtras,
       shotStates,
@@ -1413,6 +1531,7 @@ export default function Zinc75StoryboardClient() {
         catalogSectionId: draftCatalogSectionId.trim() || targetShot.catalogSectionId || '',
       };
       const cleanEditorNote = editorNoteDraft.trim();
+      pushUndoSnapshot(targetShot.id, `Edición de ficha en ${targetShot.id}`);
 
       requireReviewerName(async (author) => {
         setSavingShotTexts(true);
@@ -1475,6 +1594,7 @@ export default function Zinc75StoryboardClient() {
       editorNoteDraft,
       editorNotesByShot,
       persistLocalCache,
+      pushUndoSnapshot,
       requireReviewerName,
       shotOverrides,
       shotStates,
@@ -1641,6 +1761,7 @@ export default function Zinc75StoryboardClient() {
     (shot: StoryboardShot, catalogId: number, targetSlotIdx?: number) => {
       const found = CATALOG_SHOT_INDEX.get(catalogId);
       if (!found) return;
+      pushUndoSnapshot(shot.id, `Cambio de plano #${catalogId} en ${shot.id}`);
 
       requireReviewerName(async (author) => {
         const now = new Date().toISOString();
@@ -1765,6 +1886,7 @@ export default function Zinc75StoryboardClient() {
       getActiveSequence,
       getEffectiveOptions,
       persistLocalCache,
+      pushUndoSnapshot,
       requireReviewerName,
       shotExtras,
       shotStates,
@@ -1911,25 +2033,33 @@ export default function Zinc75StoryboardClient() {
   }, [lightboxIdx, lightboxItems.length]);
 
   useEffect(() => {
-    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId) return;
+    if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
         setPdfMenuOpen(false);
         setCatalogPickerShotId(null);
+        setPillarsOpen(false);
+        setRoleMenuOpen(false);
+        setSceneMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, pillarsOpen, roleMenuOpen, sceneMenuOpen]);
 
   useEffect(() => {
-    if (!pdfMenuOpen) return;
-    const close = () => setPdfMenuOpen(false);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [pdfMenuOpen]);
+    if (!pdfMenuOpen && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen) return;
+    const closeAllMenus = () => {
+      setPdfMenuOpen(false);
+      setPillarsOpen(false);
+      setRoleMenuOpen(false);
+      setSceneMenuOpen(false);
+    };
+    window.addEventListener('click', closeAllMenus);
+    return () => window.removeEventListener('click', closeAllMenus);
+  }, [pdfMenuOpen, pillarsOpen, roleMenuOpen, sceneMenuOpen]);
 
   useEffect(() => {
     const onAfterPrint = () => setPrintTarget(null);
@@ -2086,52 +2216,123 @@ export default function Zinc75StoryboardClient() {
               className="h-4 w-auto sm:h-5"
             />
 
-            {/* Fluidly morphing Scene Indicator Pill when scrolled down */}
-            <div
-              className={`flex items-center gap-1.5 overflow-hidden transition-all duration-500 ease-out ${
-                activeScrollScene
-                  ? 'max-w-[420px] opacity-100 translate-y-0'
-                  : 'max-w-0 opacity-0 -translate-y-1 pointer-events-none'
-              }`}
-            >
-              {activeScrollScene && activeScrollTheme && (
-                <>
-                  <span className="h-4 w-px shrink-0 bg-white/20" />
-                  <span
-                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] shadow-sm transition-colors duration-500 ${activeScrollTheme.badgeBg}`}
-                  >
-                    {activeScrollScene.number}
-                  </span>
-                  <span className="hidden truncate text-xs font-semibold text-white lg:inline">
-                    {activeScrollScene.chapterName}
-                  </span>
-                  <div className="hidden items-center gap-1 pl-1 xl:flex">
-                    {STORYBOARD_SCENES.map((sc, i) => {
-                      const isCur = sc.id === activeScrollScene.id;
-                      const scTh = SCENE_THEMES[sc.theme];
-                      return (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => scrollToScene(sc.id)}
-                          title={`${sc.number}: ${sc.chapterName} (${sc.shotsRange})`}
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-all duration-300 cursor-pointer ${
-                            isCur
-                              ? `${scTh.badgeBg} scale-105 shadow`
-                              : 'bg-white/[0.06] text-zinc-400 hover:bg-white/15 hover:text-white'
-                          }`}
-                        >
-                          E{i + 1}
-                        </button>
-                      );
-                    })}
+            {/* Always-available Scene Selector + Fluidly Morphing Active Scene Badge */}
+            <div className="relative flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <span className="h-4 w-px shrink-0 bg-white/20" />
+              <button
+                type="button"
+                onClick={() => {
+                  setSceneMenuOpen((v) => !v);
+                  setPdfMenuOpen(false);
+                  setPillarsOpen(false);
+                  setRoleMenuOpen(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.1em] transition-all duration-300 active:scale-[0.97] cursor-pointer ${
+                  activeScrollScene && activeScrollTheme
+                    ? `${activeScrollTheme.badgeBg} shadow-sm`
+                    : activeScene !== 'ALL'
+                      ? 'bg-[#FFC557] text-[#111428] shadow-sm'
+                      : 'border border-white/14 bg-white/[0.05] text-zinc-200 hover:border-white/30 hover:text-white'
+                }`}
+                title="Ir directo a cualquier escena o filtrar por escena"
+              >
+                <span>
+                  {activeScrollScene
+                    ? activeScrollScene.number
+                    : activeScene !== 'ALL'
+                      ? STORYBOARD_SCENES.find((sc) => sc.id === activeScene)?.number || 'Escena'
+                      : 'Escenas'}
+                </span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-200 ${
+                    sceneMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {activeScrollScene && (
+                <div className="hidden items-center gap-1 pl-0.5 xl:flex">
+                  {STORYBOARD_SCENES.map((sc, i) => {
+                    const isCur = sc.id === activeScrollScene.id;
+                    const scTh = SCENE_THEMES[sc.theme];
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => scrollToScene(sc.id)}
+                        title={`${sc.number}: ${sc.chapterName} (${sc.shotsRange})`}
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-all duration-300 active:scale-95 cursor-pointer ${
+                          isCur
+                            ? `${scTh.badgeBg} scale-105 shadow`
+                            : 'bg-white/[0.06] text-zinc-400 hover:bg-white/15 hover:text-white'
+                        }`}
+                      >
+                        E{i + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {sceneMenuOpen && (
+                <div className="animate-mango-pop absolute top-full left-0 z-50 mt-2 w-72 overflow-hidden rounded-xl border border-white/15 bg-[#111522]/98 p-1.5 shadow-2xl backdrop-blur-xl">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Ir a una escena
                   </div>
-                </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveScene('ALL');
+                      setSceneMenuOpen(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
+                      activeScene === 'ALL'
+                        ? 'bg-white/12 font-semibold text-white'
+                        : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span>Todas las escenas (6)</span>
+                    <span className="font-mono text-[10px] text-zinc-400">T01–T26</span>
+                  </button>
+                  <div className="my-1 border-t border-white/10" />
+                  {STORYBOARD_SCENES.map((sc) => {
+                    const scTh = SCENE_THEMES[sc.theme];
+                    const isCur = activeScrollScene?.id === sc.id || activeScene === sc.id;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => {
+                          setSceneMenuOpen(false);
+                          scrollToScene(sc.id);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
+                          isCur
+                            ? 'bg-white/10 font-semibold text-white'
+                            : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold ${scTh.badgeBg}`}
+                          >
+                            {sc.number.replace('Escena ', 'E')}
+                          </span>
+                          <span className="truncate">{sc.chapterName}</span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                          {sc.shotsRange}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
 
             {!activeScrollScene && (
-              <div className="hidden items-center gap-1.5 md:inline-flex">
+              <div className="hidden items-center gap-1.5 lg:inline-flex">
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
                   <Lock className="h-3 w-3 text-[#FFC557]" />
                   <span>App de Uso Privado</span>
@@ -2415,25 +2616,25 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
-          {/* Mode tabs & Filters */}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          {/* Clean, Minimal Single-Row Mode & Floating Filter Toolbar */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
             <div className="inline-flex rounded-xl border border-white/12 bg-white/[0.04] p-1">
               <button
                 type="button"
                 onClick={() => setViewMode('storyboard')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
                   viewMode === 'storyboard'
                     ? 'bg-white text-[#08090E] shadow'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
-                <span>Storyboard Visual</span>
+                <span>Storyboard</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('escaleta')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
                   viewMode === 'escaleta'
                     ? 'bg-white text-[#08090E] shadow'
                     : 'text-zinc-300 hover:text-white'
@@ -2445,118 +2646,158 @@ export default function Zinc75StoryboardClient() {
               <button
                 type="button"
                 onClick={() => setViewMode('rodaje')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
                   viewMode === 'rodaje'
                     ? 'bg-white text-[#08090E] shadow'
                     : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 <CalendarDays className="h-3.5 w-3.5" />
-                <span>Plan de Rodaje (4+1 Días)</span>
+                <span>Plan de Rodaje</span>
               </button>
             </div>
 
             {viewMode !== 'rodaje' && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    'ALL',
-                    'Entrevista',
-                    'Aérea / Dron',
-                    'Operación / Planta',
-                    'Comunidad / Entorno',
-                    'Recurso / Stock',
-                  ] as const
-                ).map((role) => (
-                  <button
-                    key={role}
-                    type="button"
-                    onClick={() => setActiveSource(role)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                      activeSource === role
-                        ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFE09A]'
-                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                    }`}
-                  >
-                    {role === 'ALL' ? 'Todas' : role} ({sourceCounts[role] || 0})
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Quick Scene jump pills */}
-          {viewMode !== 'rodaje' && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 print:hidden">
-              <button
-                type="button"
-                onClick={() => setActiveScene('ALL')}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                  activeScene === 'ALL'
-                    ? 'bg-white/15 text-white'
-                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
-                }`}
-              >
-                Todas las escenas
-              </button>
-              {STORYBOARD_SCENES.map((sc) => {
-                const th = SCENE_THEMES[sc.theme];
-                return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => setActiveScene(sc.id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                      activeScene === sc.id
-                        ? th.chipActive
-                        : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
-                    }`}
-                  >
-                    {sc.number} · {sc.chapterName} ({sc.shotsRange})
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Collapsible Message Pillars + Quick Feedback Filter Row */}
-          {viewMode !== 'rodaje' && (
-            <div className="mt-3 flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPillarsOpen((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                    pillarsOpen || activePillar !== 'ALL'
-                      ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
-                  }`}
-                >
-                  <Tag className="h-3.5 w-3.5 text-[#FFC557]" />
-                  <span>
-                    {activePillar !== 'ALL'
-                      ? `Pilar: ${activePillar}`
-                      : 'Filtrar por mensaje clave'}
-                  </span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition ${pillarsOpen ? 'rotate-180' : ''}`}
-                  />
-                </button>
+                {/* Floating Tipo de Toma Popover */}
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleMenuOpen((v) => !v);
+                      setPillarsOpen(false);
+                      setSceneMenuOpen(false);
+                      setPdfMenuOpen(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+                      activeSource !== 'ALL' || roleMenuOpen
+                        ? 'border-[#FFC557]/55 bg-[#FFC557]/15 text-[#FFE09A]'
+                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    <Film className="h-3.5 w-3.5 text-[#FF6F57]" />
+                    <span>{activeSource === 'ALL' ? 'Tipo de toma' : activeSource}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        roleMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {roleMenuOpen && (
+                    <div className="animate-mango-pop absolute right-0 z-40 mt-2 w-56 overflow-hidden rounded-xl border border-white/15 bg-[#111522]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:left-0 sm:right-auto">
+                      {(
+                        [
+                          'ALL',
+                          'Entrevista',
+                          'Aérea / Dron',
+                          'Operación / Planta',
+                          'Comunidad / Entorno',
+                          'Recurso / Stock',
+                        ] as const
+                      ).map((role) => (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => {
+                            setActiveSource(role);
+                            setRoleMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                            activeSource === role
+                              ? 'bg-[#FFC557] font-semibold text-[#111428]'
+                              : 'text-zinc-200 hover:bg-white/[0.08] hover:text-white'
+                          }`}
+                        >
+                          <span>{role === 'ALL' ? 'Todas las tomas' : role}</span>
+                          <span className="font-mono text-[10px] opacity-75">
+                            {sourceCounts[role] || 0}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Floating Mensaje Clave Bubble (closes automatically on ANY click outside!) */}
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPillarsOpen((v) => !v);
+                      setRoleMenuOpen(false);
+                      setSceneMenuOpen(false);
+                      setPdfMenuOpen(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+                      pillarsOpen || activePillar !== 'ALL'
+                        ? 'border-sky-400/55 bg-sky-500/15 text-sky-100'
+                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    <Tag className="h-3.5 w-3.5 text-sky-300" />
+                    <span>{activePillar !== 'ALL' ? activePillar : 'Mensaje clave'}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        pillarsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {pillarsOpen && (
+                    <div className="animate-mango-pop absolute right-0 z-40 mt-2 w-80 rounded-2xl border border-white/15 bg-[#111522]/98 p-3 shadow-2xl backdrop-blur-xl sm:w-96">
+                      <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        Filtrar por pilar del brief
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActivePillar('ALL');
+                            setPillarsOpen(false);
+                          }}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                            activePillar === 'ALL'
+                              ? 'border-white/40 bg-white/15 text-white'
+                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:text-white'
+                          }`}
+                        >
+                          Todos ({pillarCounts.ALL})
+                        </button>
+                        {MESSAGE_PILLARS.map((pillar) => (
+                          <button
+                            key={pillar}
+                            type="button"
+                            onClick={() => {
+                              setActivePillar(activePillar === pillar ? 'ALL' : pillar);
+                              setPillarsOpen(false);
+                            }}
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                              activePillar === pillar
+                                ? 'border-sky-400/60 bg-sky-500/25 text-sky-100 font-semibold'
+                                : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
+                            }`}
+                          >
+                            {pillar} ({pillarCounts[pillar] || 0})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
                   onClick={() => setOnlyFeedbackShots((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
                     onlyFeedbackShots
                       ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:text-white'
+                      : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/25 hover:text-white'
                   }`}
-                  title="Ideal para juntas de revisión: muestra solo las tomas con comentarios o ajustes solicitados"
+                  title="Mostrar solo tomas con notas o ajustes solicitados"
                 >
-                  <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
-                  <span>
-                    Con comentarios / ajustes ({feedbackShotCount})
-                  </span>
+                  <MessageSquare className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>Con notas ({feedbackShotCount})</span>
                 </button>
 
                 {viewMode === 'storyboard' && (
@@ -2564,12 +2805,11 @@ export default function Zinc75StoryboardClient() {
                     <button
                       type="button"
                       onClick={() => setStoryboardLayout('timeline')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
                         storyboardLayout === 'timeline'
                           ? 'bg-[#FFC557] text-[#111428] shadow'
                           : 'text-zinc-300 hover:text-white'
                       }`}
-                      title="Carrusel horizontal navegable arrastrando con el mouse o con las flechas"
                     >
                       <GalleryHorizontalEnd className="h-3.5 w-3.5" />
                       <span>Carrusel</span>
@@ -2577,12 +2817,11 @@ export default function Zinc75StoryboardClient() {
                     <button
                       type="button"
                       onClick={() => setStoryboardLayout('grid')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
                         storyboardLayout === 'grid'
                           ? 'bg-white text-[#08090E] shadow'
                           : 'text-zinc-300 hover:text-white'
                       }`}
-                      title="Vista en cuadrícula de 3 columnas"
                     >
                       <LayoutGrid className="h-3.5 w-3.5" />
                       <span>Cuadrícula</span>
@@ -2590,7 +2829,10 @@ export default function Zinc75StoryboardClient() {
                   </div>
                 )}
 
-                {(activePillar !== 'ALL' || onlyFeedbackShots || activeSource !== 'ALL' || activeScene !== 'ALL') && (
+                {(activePillar !== 'ALL' ||
+                  onlyFeedbackShots ||
+                  activeSource !== 'ALL' ||
+                  activeScene !== 'ALL') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2599,49 +2841,14 @@ export default function Zinc75StoryboardClient() {
                       setActiveSource('ALL');
                       setActiveScene('ALL');
                     }}
-                    className="text-xs text-zinc-400 underline-offset-2 hover:text-white hover:underline"
+                    className="text-xs font-semibold text-[#FF6F57] hover:underline cursor-pointer"
                   >
-                    Limpiar filtros
+                    Limpiar
                   </button>
                 )}
               </div>
-
-              {pillarsOpen && (
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Filtrar escenas por pilar del brief (escenas que cubren cada mensaje):
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setActivePillar('ALL')}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                        activePillar === 'ALL'
-                          ? 'border-white/40 bg-white/15 text-white'
-                          : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                      }`}
-                    >
-                      Todas ({pillarCounts.ALL})
-                    </button>
-                    {MESSAGE_PILLARS.map((pillar) => (
-                      <button
-                        key={pillar}
-                        type="button"
-                        onClick={() => setActivePillar(activePillar === pillar ? 'ALL' : pillar)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                          activePillar === pillar
-                            ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                            : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                        }`}
-                      >
-                        {pillar} ({pillarCounts[pillar] || 0})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </section>
 
@@ -3246,34 +3453,96 @@ export default function Zinc75StoryboardClient() {
                                 {shot.visualAction}
                               </p>
 
-                              {/* Clean Metadata: Clickable Locación + Static Gráficos / Editor */}
+                              {/* Clean Metadata: Multi-Location Clickable Links (?focus= highlight!) + Static Gráficos / Editor */}
                               <div className="mt-auto space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
-                                {shot.catalogSectionId ? (
-                                  <a
-                                    href={`${STORYBOARD_META.catalogHref}#${shot.catalogSectionId}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="group/loc flex items-start gap-1.5 rounded-lg px-1.5 py-1 -mx-1.5 transition hover:bg-white/[0.05]"
-                                    title="Clic para abrir esta sección exacta en el Catálogo de Locaciones"
-                                  >
-                                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                                    <span className="flex-1">
-                                      <strong className="text-white">Locación:</strong>{' '}
-                                      <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A] group-hover/loc:decoration-[#FFC557]">
+                                {(() => {
+                                  // Group active catalog planos by their real catalog location so multi-location sequences get direct links to EACH location with ?focus=IDs!
+                                  const locMap = new Map<
+                                    string,
+                                    { locId: string; label: string; ids: number[] }
+                                  >();
+                                  for (const p of activePlanos) {
+                                    if (!p.catalogId) continue;
+                                    const info = CATALOG_SHOT_INDEX.get(p.catalogId);
+                                    if (!info) continue;
+                                    const existing = locMap.get(info.locId);
+                                    if (existing) {
+                                      if (!existing.ids.includes(p.catalogId)) {
+                                        existing.ids.push(p.catalogId);
+                                      }
+                                    } else {
+                                      locMap.set(info.locId, {
+                                        locId: info.locId,
+                                        label: `${String(info.locIndex).padStart(2, '0')}. ${info.locTitle}`,
+                                        ids: [p.catalogId],
+                                      });
+                                    }
+                                  }
+                                  const locEntries = Array.from(locMap.values());
+
+                                  if (locEntries.length > 1) {
+                                    return (
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                          <span>Locaciones ({locEntries.length}):</span>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {locEntries.map((le) => (
+                                            <a
+                                              key={le.locId}
+                                              href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
+                                              title={`Abrir ${le.label} resaltando #${le.ids.join(', #')}`}
+                                            >
+                                              <span className="truncate max-w-[200px]">{le.label}</span>
+                                              <span className="font-mono text-[10px] text-[#FFC557]">
+                                                #{le.ids.join(',')}
+                                              </span>
+                                              <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-70" />
+                                            </a>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+
+                                  const singleTarget = locEntries[0];
+                                  const targetSectionId = singleTarget?.locId || shot.catalogSectionId;
+                                  const focusQuery =
+                                    singleTarget && singleTarget.ids.length > 0
+                                      ? `?focus=${singleTarget.ids.join(',')}`
+                                      : '';
+
+                                  return targetSectionId ? (
+                                    <a
+                                      href={`${STORYBOARD_META.catalogHref}${focusQuery}#${targetSectionId}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="group/loc flex items-start gap-1.5 rounded-lg px-1.5 py-1 -mx-1.5 transition hover:bg-white/[0.05]"
+                                      title="Clic para abrir el catálogo y resaltar esta toma"
+                                    >
+                                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                      <span className="flex-1">
+                                        <strong className="text-white">Locación:</strong>{' '}
+                                        <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A] group-hover/loc:decoration-[#FFC557]">
+                                          {shot.locationName}
+                                        </span>
+                                      </span>
+                                      <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 transition group-hover/loc:text-[#FFC557]" />
+                                    </a>
+                                  ) : (
+                                    <div className="flex items-start gap-1.5">
+                                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                      <span>
+                                        <strong className="text-white">Locación:</strong>{' '}
                                         {shot.locationName}
                                       </span>
-                                    </span>
-                                    <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 transition group-hover/loc:text-[#FFC557]" />
-                                  </a>
-                                ) : (
-                                  <div className="flex items-start gap-1.5">
-                                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                                    <span>
-                                      <strong className="text-white">Locación:</strong>{' '}
-                                      {shot.locationName}
-                                    </span>
-                                  </div>
-                                )}
+                                    </div>
+                                  );
+                                })()}
 
                                 <div className="rounded-xl border border-violet-400/20 bg-violet-500/[0.07] px-3 py-2.5">
                                   <div className="flex items-center justify-between gap-2">
@@ -4496,20 +4765,77 @@ export default function Zinc75StoryboardClient() {
 
               return (
                 <aside className="animate-mango-slide-left flex max-h-[45vh] w-full shrink-0 flex-col border-b border-white/12 bg-[#0F1320] md:max-h-none md:w-[390px] md:border-r md:border-b-0 lg:w-[445px]">
-                  {/* Toma Switcher + Approval Quick Header */}
+                  {/* Take Editor Compact Single-Row Header: Escena + Toma | Icons (✓, ⚑, ↶ Undo, ‹ ›) */}
                   <div className="border-b border-white/10 bg-[#14192A] px-4 py-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-400">
+                          Take Editor
+                        </span>
+                        <span className="text-white/20">·</span>
                         <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${sceneTheme.badgeBg}`}
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${sceneTheme.badgeBg}`}
                         >
-                          {parentScene?.number || activePickerShot.sceneId}
+                          {parentScene?.number.replace('Escena ', 'E') || activePickerShot.sceneId}
                         </span>
                         <span className="rounded-md bg-[#FFC557] px-2 py-0.5 font-mono text-xs font-bold text-[#111428]">
-                          {activePickerShot.id} · {activePickerShot.timecode}
+                          {activePickerShot.id}
                         </span>
                       </div>
+
+                      {/* Clean Icon-Only Action Strip: Approve (✓), Flag Notice (⚑), Undo (↶), Prev/Next */}
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
+                          title={curApproval === 'approved' ? 'Toma aprobada (clic para quitar)' : 'Marcar como aprobada'}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 cursor-pointer ${
+                            curApproval === 'approved'
+                              ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-emerald-400/50 hover:text-emerald-200'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
+                          title={
+                            curApproval === 'changes'
+                              ? 'Aviso de ajuste activo (clic para quitar)'
+                              : 'Marcar aviso: requiere ajuste'
+                          }
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 cursor-pointer ${
+                            curApproval === 'changes'
+                              ? 'border-[#FFC557]/70 bg-[#FFC557]/25 text-[#FFC557]'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-[#FFC557]/50 hover:text-[#FFE09A]'
+                          }`}
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleUndoStep}
+                          disabled={undoStack.length === 0}
+                          title={
+                            undoStack.length > 0
+                              ? `Deshacer: ${undoStack[undoStack.length - 1].label} (${undoStack.length})`
+                              : 'Deshacer último cambio'
+                          }
+                          className={`relative inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 ${
+                            undoStack.length > 0
+                              ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 cursor-pointer'
+                              : 'border-white/10 bg-white/[0.02] text-zinc-600 cursor-not-allowed'
+                          }`}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          {undoStack.length > 0 && (
+                            <span className="absolute -top-1 -right-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-sky-400 px-0.5 font-mono text-[8.5px] font-bold text-[#0B1220]">
+                              {undoStack.length}
+                            </span>
+                          )}
+                        </button>
+                        <span className="mx-0.5 h-4 w-px bg-white/12" />
                         <button
                           type="button"
                           onClick={() => {
@@ -4520,7 +4846,7 @@ export default function Zinc75StoryboardClient() {
                             openCatalogPickerForShot(prevShot, studioTab);
                           }}
                           title="Toma anterior"
-                          className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-zinc-300 transition hover:bg-white/12 hover:text-white active:scale-95 cursor-pointer"
                         >
                           <ChevronLeft className="h-4 w-4" />
                         </button>
@@ -4532,51 +4858,23 @@ export default function Zinc75StoryboardClient() {
                             openCatalogPickerForShot(nextShot, studioTab);
                           }}
                           title="Siguiente toma"
-                          className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-zinc-300 transition hover:bg-white/12 hover:text-white active:scale-95 cursor-pointer"
                         >
                           <ChevronRight className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <h3 className="truncate text-sm font-bold text-white" title={effPickerShot.title}>
-                        {effPickerShot.title}
-                      </h3>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
-                            curApproval === 'approved'
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-emerald-200'
-                          }`}
-                        >
-                          <Check className="h-3 w-3" />
-                          <span>Aprobada</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
-                            curApproval === 'changes'
-                              ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-[#FFE09A]'
-                          }`}
-                        >
-                          <Pencil className="h-3 w-3" />
-                          <span>Ajuste</span>
-                        </button>
-                      </div>
-                    </div>
+                    <h3 className="mt-2 truncate text-sm font-bold text-white" title={effPickerShot.title}>
+                      {effPickerShot.title}
+                    </h3>
 
-                    {/* 3 Unified Editor Tabs */}
-                    <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-black/35 p-1">
+                    {/* 3 Unified Editor Tabs: Planos | Ficha | Notas */}
+                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-black/35 p-1">
                       <button
                         type="button"
                         onClick={() => setStudioTab('planos')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
                           studioTab === 'planos'
                             ? 'bg-[#FFC557] text-[#111428] shadow'
                             : 'text-zinc-300 hover:text-white'
@@ -4588,19 +4886,19 @@ export default function Zinc75StoryboardClient() {
                       <button
                         type="button"
                         onClick={() => setStudioTab('textos')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
                           studioTab === 'textos'
                             ? 'bg-violet-500 text-white shadow'
                             : 'text-zinc-300 hover:text-white'
                         }`}
                       >
                         <Pencil className="h-3.5 w-3.5" />
-                        <span>Textos</span>
+                        <span>Ficha</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setStudioTab('comentarios')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
                           studioTab === 'comentarios'
                             ? 'bg-sky-500 text-white shadow'
                             : 'text-zinc-300 hover:text-white'
@@ -4740,14 +5038,43 @@ export default function Zinc75StoryboardClient() {
 
                                 <div className="absolute inset-x-2.5 bottom-2 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
                                   <span className="truncate">{plano.label}</span>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleExcludeHere(activePickerShot, plano);
+                                      }}
+                                      title="No usar aquí (descarta solo en esta toma)"
+                                      className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-200 hover:border-amber-400 hover:bg-amber-500 hover:text-[#111428] cursor-pointer"
+                                    >
+                                      <X className="h-2.5 w-2.5" />
+                                      <span>No aquí</span>
+                                    </button>
+                                    {plano.catalogShotKey && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleToggleCatalogVeto(activePickerShot, plano);
+                                        }}
+                                        title="Quitar del catálogo (oculta globalmente, recuperable en Studio)"
+                                        className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-200 hover:border-rose-400 hover:bg-rose-600 hover:text-white cursor-pointer"
+                                      >
+                                        <Ban className="h-2.5 w-2.5" />
+                                        <span>Vetar</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
 
+                                {/* High-contrast TOP banner drop indicator (always visible ABOVE browser drag preview!) */}
                                 {isOver && (
-                                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#FFC557]/30 backdrop-blur-[1px]">
-                                    <span className="rounded-full bg-[#111428]/95 px-3 py-1 text-xs font-bold text-[#FFC557] shadow-lg">
+                                  <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-start bg-[#111428]/55 pt-2.5 ring-2 ring-inset ring-[#FFC557]">
+                                    <span className="rounded-full bg-[#FFC557] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#111428] shadow-2xl">
                                       {draggingCatalogId !== null
-                                        ? `Reemplazar Plano ${slotIdx + 1}`
-                                        : `Mover aquí → Plano ${slotIdx + 1}`}
+                                        ? `↓ Reemplazar Plano ${slotIdx + 1}`
+                                        : `↓ Mover aquí → Plano ${slotIdx + 1}`}
                                     </span>
                                   </div>
                                 )}
@@ -5401,9 +5728,29 @@ export default function Zinc75StoryboardClient() {
 
                                       <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between gap-1 text-[10px] text-zinc-200">
                                         <span className="truncate font-medium">{s.clipName}</span>
-                                        <span className="shrink-0 rounded bg-white/15 px-1 py-0.2 text-[9px] uppercase">
-                                          {s.defaultShotType}
-                                        </span>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              const fakeOpt: EffectiveShotOption = {
+                                                id: `cat-${s.id}`,
+                                                label: `#${s.id} · ${loc.defaultTitle}`,
+                                                src: s.src,
+                                                catalogId: s.id,
+                                                catalogShotKey: `${loc.id}:${s.id}`,
+                                              };
+                                              handleToggleCatalogVeto(activePickerShot, fakeOpt);
+                                            }}
+                                            title="Quitar esta foto del catálogo (recuperable en Studio)"
+                                            className="rounded bg-black/75 p-1 text-zinc-300 opacity-0 transition group-hover:opacity-100 hover:bg-rose-600 hover:text-white cursor-pointer"
+                                          >
+                                            <Ban className="h-3 w-3" />
+                                          </button>
+                                          <span className="rounded bg-white/15 px-1 py-0.2 text-[9px] uppercase">
+                                            {s.defaultShotType}
+                                          </span>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>

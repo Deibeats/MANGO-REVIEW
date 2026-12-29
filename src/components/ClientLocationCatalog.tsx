@@ -188,9 +188,41 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
   const touchStartX = useRef<number | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
+  const [focusedShotIds, setFocusedShotIds] = useState<number[]>([]);
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 2400);
+  }, []);
+
+  // Support deep-link highlight from Storyboard: /catalogo/zinc-nacional?focus=107,111#sectionId
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const raw = sp.get('focus');
+      if (!raw) return;
+      const ids = raw
+        .split(',')
+        .map((n) => Number(n.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (ids.length === 0) return;
+      setFocusedShotIds(ids);
+
+      const scrollTimer = window.setTimeout(() => {
+        const el = document.getElementById(`catalog-shot-${ids[0]}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 320);
+
+      const clearTimer = window.setTimeout(() => {
+        setFocusedShotIds([]);
+      }, 5200);
+
+      return () => {
+        window.clearTimeout(scrollTimer);
+        window.clearTimeout(clearTimer);
+      };
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -1525,16 +1557,25 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                             const currentType = getShotType(shot);
                             const menuOpen = openTagMenuKey === shotKey;
                             const isVertical = shot.orientation === 'vertical';
+                            const isFocusedFromStoryboard = focusedShotIds.includes(shot.id);
 
                             return (
                               <div
                                 key={shotKey}
-                                className={`group relative rounded-xl border bg-[#121218] transition duration-200 ${
-                                  shot.hidden
-                                    ? 'border-rose-500/40 opacity-55'
-                                    : 'border-white/[0.08] hover:border-[#FF6F57]/65'
+                                id={`catalog-shot-${shot.id}`}
+                                className={`group relative rounded-xl border bg-[#121218] transition duration-300 ${
+                                  isFocusedFromStoryboard
+                                    ? 'animate-catalog-focus border-[#FFC557] ring-2 ring-[#FFC557] z-20'
+                                    : shot.hidden
+                                      ? 'border-rose-500/40 opacity-55'
+                                      : 'border-white/[0.08] hover:border-[#FF6F57]/65'
                                 } ${menuOpen ? 'z-30' : ''}`}
                               >
+                                {isFocusedFromStoryboard && (
+                                  <span className="pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#111428] shadow-lg">
+                                    Seleccionada en Storyboard
+                                  </span>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setLightboxIdx(gIdx)}

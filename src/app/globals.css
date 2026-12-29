@@ -119,6 +119,37 @@ body {
   animation: mangoSlideInRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes mangoPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-mango-pop {
+  animation: mangoPopIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes catalogFocusGlow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 197, 87, 0.85), 0 0 28px rgba(255, 111, 87, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 197, 87, 0.28), 0 0 38px rgba(255, 197, 87, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(255, 197, 87, 0.75), 0 0 18px rgba(255, 111, 87, 0.35);
+  }
+}
+
+.animate-catalog-focus {
+  animation: catalogFocusGlow 1.15s ease-in-out 3;
+}
+
 @media print {
   @page {
     size: landscape;
