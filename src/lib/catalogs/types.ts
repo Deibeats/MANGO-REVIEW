@@ -43,6 +43,16 @@ export interface CatalogShot {
   subArea?: string | null;
 }
 
+export interface ShotMetaOverride {
+  targetSectionId?: string;
+  environment?: EnvironmentType;
+  lighting?: LightingType;
+  tags?: string[];
+  subfolder?: string;
+  driveUrl?: string;
+  hidden?: boolean;
+}
+
 export interface CatalogLocation {
   index: number;
   id: string;

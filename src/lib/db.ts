@@ -145,6 +145,13 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (catalog_slug, shot_key)
   )`,
+  `CREATE TABLE IF NOT EXISTS catalog_shot_meta (
+    catalog_slug TEXT NOT NULL,
+    shot_key TEXT NOT NULL,
+    meta_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (catalog_slug, shot_key)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -1087,6 +1094,75 @@ export async function upsertCatalogShotTag(
     await db.run(
       'INSERT INTO catalog_shot_tags (catalog_slug, shot_key, shot_type, updated_at) VALUES (?, ?, ?, ?)',
       [catalogSlug, shotKey, trimmed, now]
+    );
+  }
+}
+
+export interface CatalogShotMetaRecord {
+  targetSectionId?: string;
+  environment?: string;
+  lighting?: string;
+  tags?: string[];
+  subfolder?: string;
+  driveUrl?: string;
+  hidden?: boolean;
+}
+
+export async function getCatalogShotMeta(
+  catalogSlug: string
+): Promise<Record<string, CatalogShotMetaRecord>> {
+  const db = await getDb();
+  const rows = await db.all(
+    'SELECT shot_key, meta_json FROM catalog_shot_meta WHERE catalog_slug = ?',
+    [catalogSlug]
+  );
+  const map: Record<string, CatalogShotMetaRecord> = {};
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(String(r.meta_json)) as CatalogShotMetaRecord;
+      if (parsed && typeof parsed === 'object') {
+        map[String(r.shot_key)] = parsed;
+      }
+    } catch {
+      // Ignore malformed row
+    }
+  }
+  return map;
+}
+
+export async function upsertCatalogShotMeta(
+  catalogSlug: string,
+  shotKey: string,
+  meta: CatalogShotMetaRecord | null
+): Promise<void> {
+  const db = await getDb();
+  const isEmpty =
+    !meta ||
+    Object.values(meta).every(
+      (v) => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0)
+    );
+  if (isEmpty) {
+    await db.run(
+      'DELETE FROM catalog_shot_meta WHERE catalog_slug = ? AND shot_key = ?',
+      [catalogSlug, shotKey]
+    );
+    return;
+  }
+  const now = new Date().toISOString();
+  const serialized = JSON.stringify(meta);
+  const existing = await db.get(
+    'SELECT shot_key FROM catalog_shot_meta WHERE catalog_slug = ? AND shot_key = ?',
+    [catalogSlug, shotKey]
+  );
+  if (existing) {
+    await db.run(
+      'UPDATE catalog_shot_meta SET meta_json = ?, updated_at = ? WHERE catalog_slug = ? AND shot_key = ?',
+      [serialized, now, catalogSlug, shotKey]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO catalog_shot_meta (catalog_slug, shot_key, meta_json, updated_at) VALUES (?, ?, ?, ?)',
+      [catalogSlug, shotKey, serialized, now]
     );
   }
 }

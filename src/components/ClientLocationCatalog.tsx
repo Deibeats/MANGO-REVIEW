@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRightLeft,
   Building2,
   Camera,
   Check,
@@ -14,6 +15,9 @@ import {
   Copy,
   Download,
   Expand,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Factory,
   FolderOpen,
   HardDrive,
@@ -24,6 +28,7 @@ import {
   Monitor,
   Pencil,
   RotateCcw,
+  Save,
   Search,
   SlidersHorizontal,
   Smartphone,
@@ -43,6 +48,7 @@ import {
   type EnvironmentType,
   type LightingType,
   type OrientationType,
+  type ShotMetaOverride,
   type ShotType,
 } from '@/lib/catalogs/types';
 
@@ -63,11 +69,20 @@ export interface ClientCatalogConfig {
   locations: CatalogLocation[];
   productionTags: string[];
   tagsFilterLabel?: string;
+  defaultSubGroupsTierId?: string;
+}
+
+interface EffectiveShot extends CatalogShot {
+  shotKey: string;
+  originalLocId: string;
+  effectiveLocId: string;
+  driveUrl?: string;
+  hidden?: boolean;
 }
 
 interface FlatShotItem {
   loc: CatalogLocation;
-  shot: CatalogShot;
+  shot: EffectiveShot;
   shotKey: string;
   shotType: ShotType;
   idxInLoc: number;
@@ -129,11 +144,18 @@ const TIER_TONES: Record<
 export default function ClientLocationCatalog({ config }: { config: ClientCatalogConfig }) {
   const localTitlesKey = `${config.slug}-catalog-overrides-v1`;
   const localTagsKey = `${config.slug}-catalog-shot-tags-v1`;
+  const localMetaKey = `${config.slug}-catalog-shot-meta-v1`;
 
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [shotTagOverrides, setShotTagOverrides] = useState<Record<string, ShotType>>({});
+  const [shotMetaOverrides, setShotMetaOverrides] = useState<Record<string, ShotMetaOverride>>({});
   const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
 
+  // Non-invasive Organize Mode (OFF by default for clean client browsing)
+  const [organizeMode, setOrganizeMode] = useState(false);
+  const [showHiddenShots, setShowHiddenShots] = useState(false);
+
+  // Combinable filters
   const [query, setQuery] = useState('');
   const [activeTier, setActiveTier] = useState<string>('all');
   const [activeGroupFilter, setActiveGroupFilter] = useState<string>('all');
@@ -148,11 +170,16 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
   const [openTagMenuKey, setOpenTagMenuKey] = useState<string | null>(null);
 
+  // Section title editing
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const editInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Lightbox + Lightbox inline meta editor
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [lbEditOpen, setLbEditOpen] = useState(false);
+  const [lbSubfolderDraft, setLbSubfolderDraft] = useState('');
+  const [lbDriveDraft, setLbDriveDraft] = useState('');
   const touchStartX = useRef<number | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
@@ -177,6 +204,10 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
       if (rawTags) {
         setShotTagOverrides(JSON.parse(rawTags) as Record<string, ShotType>);
       }
+      const rawMeta = window.localStorage.getItem(localMetaKey);
+      if (rawMeta) {
+        setShotMetaOverrides(JSON.parse(rawMeta) as Record<string, ShotMetaOverride>);
+      }
     } catch {}
 
     fetch(`/api/catalogs/${encodeURIComponent(config.slug)}/overrides`, { cache: 'no-store' })
@@ -186,6 +217,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
           synced?: boolean;
           overrides?: Record<string, { title: string }>;
           shotTags?: Record<string, string>;
+          shotMeta?: Record<string, ShotMetaOverride>;
         }) => {
           if (data.synced) {
             setSyncState('cloud');
@@ -209,13 +241,19 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 window.localStorage.setItem(localTagsKey, JSON.stringify(cloudTags));
               } catch {}
             }
+            if (data.shotMeta && Object.keys(data.shotMeta).length > 0) {
+              setShotMetaOverrides(data.shotMeta);
+              try {
+                window.localStorage.setItem(localMetaKey, JSON.stringify(data.shotMeta));
+              } catch {}
+            }
           } else {
             setSyncState('local');
           }
         }
       )
       .catch(() => setSyncState('local'));
-  }, [config.slug, localTitlesKey, localTagsKey]);
+  }, [config.slug, localTitlesKey, localTagsKey, localMetaKey]);
 
   useEffect(() => {
     if (!openTagMenuKey) return;
@@ -229,15 +267,106 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     [overrides]
   );
 
-  const getShotKey = (locId: string, shotId: number) => `${locId}:${shotId}`;
-
   const getShotType = useCallback(
-    (locId: string, shot: CatalogShot): ShotType => {
-      const k = getShotKey(locId, shot.id);
-      return shotTagOverrides[k] || shot.defaultShotType || 'General';
+    (shot: EffectiveShot): ShotType => {
+      return shotTagOverrides[shot.shotKey] || shot.defaultShotType || 'General';
     },
     [shotTagOverrides]
   );
+
+  // Persist per-shot meta override (move section, tags, env, lighting, subfolder, driveUrl, hidden)
+  const updateShotMeta = useCallback(
+    async (
+      shotKey: string,
+      patch: Partial<ShotMetaOverride>,
+      feedbackMsg?: string
+    ) => {
+      let nextMerged: ShotMetaOverride = {};
+      setShotMetaOverrides((prev) => {
+        const current = prev[shotKey] || {};
+        nextMerged = { ...current, ...patch };
+        // Clean empty keys
+        if (!nextMerged.targetSectionId) delete nextMerged.targetSectionId;
+        if (!nextMerged.environment) delete nextMerged.environment;
+        if (!nextMerged.lighting) delete nextMerged.lighting;
+        if (!nextMerged.subfolder) delete nextMerged.subfolder;
+        if (!nextMerged.driveUrl) delete nextMerged.driveUrl;
+        if (!nextMerged.hidden) delete nextMerged.hidden;
+
+        const nextAll = { ...prev };
+        if (Object.keys(nextMerged).length === 0) {
+          delete nextAll[shotKey];
+        } else {
+          nextAll[shotKey] = nextMerged;
+        }
+        try {
+          window.localStorage.setItem(localMetaKey, JSON.stringify(nextAll));
+        } catch {}
+        return nextAll;
+      });
+
+      try {
+        const res = await fetch(`/api/catalogs/${encodeURIComponent(config.slug)}/overrides`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shotKey,
+            shotMeta: Object.keys(nextMerged).length === 0 ? null : nextMerged,
+          }),
+        });
+        const data = (await res.json()) as { synced?: boolean };
+        setSyncState(data.synced ? 'cloud' : 'local');
+        if (feedbackMsg) showToast(feedbackMsg);
+      } catch {
+        setSyncState('local');
+        if (feedbackMsg) showToast(feedbackMsg);
+      }
+    },
+    [config.slug, localMetaKey, showToast]
+  );
+
+  // Build effective locations after applying moved shots, edited tags/paths/driveUrl, and hidden flags
+  const { effectiveLocations, hiddenCount } = useMemo(() => {
+    const validLocIds = new Set(config.locations.map((l) => l.id));
+    const bucket = new Map<string, EffectiveShot[]>();
+    config.locations.forEach((l) => bucket.set(l.id, []));
+    let hidden = 0;
+
+    for (const loc of config.locations) {
+      for (const shot of loc.shots) {
+        const shotKey = `${loc.id}:${shot.id}`;
+        const meta = shotMetaOverrides[shotKey];
+        const targetId =
+          meta?.targetSectionId && validLocIds.has(meta.targetSectionId)
+            ? meta.targetSectionId
+            : loc.id;
+        const isHidden = Boolean(meta?.hidden);
+        if (isHidden) hidden++;
+
+        const effShot: EffectiveShot = {
+          ...shot,
+          shotKey,
+          originalLocId: loc.id,
+          effectiveLocId: targetId,
+          environment: (meta?.environment as EnvironmentType) || shot.environment,
+          lighting: (meta?.lighting as LightingType) || shot.lighting,
+          tags: meta?.tags !== undefined ? meta.tags : shot.tags,
+          subfolder: meta?.subfolder !== undefined ? meta.subfolder : shot.subfolder,
+          driveUrl: meta?.driveUrl || undefined,
+          hidden: isHidden,
+        };
+        bucket.get(targetId)?.push(effShot);
+      }
+    }
+
+    return {
+      effectiveLocations: config.locations.map((loc) => ({
+        loc,
+        shots: bucket.get(loc.id) || [],
+      })),
+      hiddenCount: hidden,
+    };
+  }, [config.locations, shotMetaOverrides]);
 
   const toggleProdTag = (tag: string) => {
     setActiveTags((prev) =>
@@ -270,31 +399,34 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
   const orientationCounts = useMemo(() => {
     let h = 0;
     let v = 0;
-    for (const loc of config.locations) {
-      for (const s of loc.shots) {
+    for (const { shots } of effectiveLocations) {
+      for (const s of shots) {
+        if (s.hidden && !(organizeMode && showHiddenShots)) continue;
         if (s.orientation === 'vertical') v++;
         else h++;
       }
     }
     return { h, v };
-  }, [config.locations]);
+  }, [effectiveLocations, organizeMode, showHiddenShots]);
 
   const editedCount = Object.keys(overrides).length;
-  const totalShotsAll = useMemo(
-    () => config.locations.reduce((acc, l) => acc + l.shots.length, 0),
-    [config.locations]
-  );
+  const totalShotsVisible = orientationCounts.h + orientationCounts.v;
 
   const visibleGroupsForTier = useMemo(() => {
-    if (activeTier === 'all') return [];
+    if (activeTier === 'all') {
+      if (config.defaultSubGroupsTierId) {
+        return config.groups.filter((g) => g.tierId === config.defaultSubGroupsTierId);
+      }
+      return [];
+    }
     const tierGroups = config.groups.filter((g) => g.tierId === activeTier);
     return tierGroups.length > 1 ? tierGroups : [];
-  }, [activeTier, config.groups]);
+  }, [activeTier, config.groups, config.defaultSubGroupsTierId]);
 
   const filteredLocations = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return config.locations
-      .map((loc) => {
+    return effectiveLocations
+      .map(({ loc, shots }) => {
         if (activeTier !== 'all' && loc.tierId !== activeTier) return null;
         if (activeGroupFilter !== 'all' && loc.groupId !== activeGroupFilter) return null;
 
@@ -313,8 +445,9 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             .toLowerCase()
             .includes(q);
 
-        const matchingShots = loc.shots.filter((shot) => {
-          const sType = getShotType(loc.id, shot);
+        const matchingShots = shots.filter((shot) => {
+          if (shot.hidden && !(organizeMode && showHiddenShots)) return false;
+          const sType = getShotType(shot);
           if (activeOrientation !== 'all' && shot.orientation !== activeOrientation) return false;
           if (activeEnv !== 'all' && shot.environment !== activeEnv) return false;
           if (activeShotTypeFilter !== 'all' && sType !== activeShotTypeFilter) return false;
@@ -329,6 +462,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             sType,
             shot.environment,
             shot.lighting,
+            shot.subfolder || '',
             shot.subArea || '',
             ...shot.tags,
           ]
@@ -340,9 +474,9 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
         if (matchingShots.length === 0) return null;
         return { loc, shots: matchingShots };
       })
-      .filter((x): x is { loc: CatalogLocation; shots: CatalogShot[] } => x !== null);
+      .filter((x): x is { loc: CatalogLocation; shots: EffectiveShot[] } => x !== null);
   }, [
-    config.locations,
+    effectiveLocations,
     query,
     activeTier,
     activeGroupFilter,
@@ -351,6 +485,8 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     activeShotTypeFilter,
     activeLighting,
     activeTags,
+    organizeMode,
+    showHiddenShots,
     getTitle,
     getShotType,
   ]);
@@ -360,12 +496,11 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     let counter = 0;
     for (const entry of filteredLocations) {
       entry.shots.forEach((shot, idxInLoc) => {
-        const shotKey = getShotKey(entry.loc.id, shot.id);
         list.push({
           loc: entry.loc,
           shot,
-          shotKey,
-          shotType: getShotType(entry.loc.id, shot),
+          shotKey: shot.shotKey,
+          shotType: getShotType(shot),
           idxInLoc,
           totalInLoc: entry.shots.length,
           globalIdx: counter++,
@@ -380,6 +515,16 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     flatShots.forEach((item) => map.set(item.shotKey, item.globalIdx));
     return map;
   }, [flatShots]);
+
+  const currentLbItem = lightboxIdx !== null ? flatShots[lightboxIdx] ?? null : null;
+
+  // Keep Lightbox editable path/drive drafts in sync with currently viewed photo
+  useEffect(() => {
+    if (currentLbItem) {
+      setLbSubfolderDraft(currentLbItem.shot.subfolder || '');
+      setLbDriveDraft(currentLbItem.shot.driveUrl || '');
+    }
+  }, [currentLbItem?.shotKey, currentLbItem?.shot.subfolder, currentLbItem?.shot.driveUrl]);
 
   useEffect(() => {
     if (editingId && editInputRef.current) {
@@ -422,8 +567,8 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     }
   };
 
-  const handleChangeShotType = async (locId: string, shot: CatalogShot, newType: ShotType) => {
-    const key = getShotKey(locId, shot.id);
+  const handleChangeShotType = async (shot: EffectiveShot, newType: ShotType) => {
+    const key = shot.shotKey;
     const next = { ...shotTagOverrides, [key]: newType };
     setShotTagOverrides(next);
     setOpenTagMenuKey(null);
@@ -444,6 +589,39 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
       setSyncState('local');
       showToast(`Plano guardado: ${newType}`);
     }
+  };
+
+  const handleMoveShot = async (shot: EffectiveShot, targetSectionId: string) => {
+    const targetLoc = config.locations.find((l) => l.id === targetSectionId);
+    const isOriginal = targetSectionId === shot.originalLocId;
+    await updateShotMeta(
+      shot.shotKey,
+      { targetSectionId: isOriginal ? undefined : targetSectionId },
+      targetLoc ? `Movida a ${String(targetLoc.index).padStart(2, '0')}. ${getTitle(targetLoc)}` : 'Ubicación actualizada'
+    );
+  };
+
+  const handleToggleShotTag = async (shot: EffectiveShot, tag: string) => {
+    const exists = shot.tags.includes(tag);
+    const nextTags = exists ? shot.tags.filter((t) => t !== tag) : [...shot.tags, tag];
+    await updateShotMeta(
+      shot.shotKey,
+      { tags: nextTags },
+      exists ? `Etiqueta quitada: ${tag}` : `Etiqueta añadida: ${tag}`
+    );
+  };
+
+  const handleSaveLbPaths = async (shot: EffectiveShot) => {
+    const cleanSub = lbSubfolderDraft.trim();
+    const cleanDrive = lbDriveDraft.trim();
+    await updateShotMeta(
+      shot.shotKey,
+      {
+        subfolder: cleanSub || undefined,
+        driveUrl: cleanDrive || undefined,
+      },
+      'Ubicación y enlace guardados'
+    );
   };
 
   const handleResetAll = async () => {
@@ -487,30 +665,33 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
         '#',
         'Unidad_Nivel',
         'Seccion',
+        'Archivo',
+        'Plano',
         'Ambiente',
-        'Tomas_HD',
-        'Tipos_de_Plano',
-        'Etiquetas_Accion',
-        'Planos_Sugeridos',
-        'Luz_Notas',
+        'Iluminacion',
+        'Etiquetas',
+        'Ubicacion_PC',
+        'Enlace_Drive',
       ],
     ];
     const tierNameById = Object.fromEntries(config.tiers.map((t) => [t.id, t.label]));
-    config.locations.forEach((loc) => {
-      const envs = Array.from(new Set(loc.shots.map((s) => s.environment))).join(' / ');
-      const types = Array.from(new Set(loc.shots.map((s) => getShotType(loc.id, s)))).join(' / ');
-      const tags = Array.from(new Set(loc.shots.flatMap((s) => s.tags))).join(', ');
-      rows.push([
-        String(loc.index).padStart(2, '0'),
-        tierNameById[loc.tierId] || '',
-        getTitle(loc),
-        envs,
-        loc.shots.length,
-        types,
-        tags,
-        loc.shotsNote,
-        loc.lightEpp,
-      ]);
+    effectiveLocations.forEach(({ loc, shots }) => {
+      shots
+        .filter((s) => !s.hidden)
+        .forEach((s) => {
+          rows.push([
+            `#${s.id}`,
+            tierNameById[loc.tierId] || '',
+            `${String(loc.index).padStart(2, '0')} · ${getTitle(loc)}`,
+            s.clipName,
+            getShotType(s),
+            s.environment,
+            s.lighting,
+            s.tags.join(', '),
+            s.subfolder || '',
+            s.driveUrl || '',
+          ]);
+        });
     });
     const csv =
       '\uFEFF' +
@@ -522,7 +703,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     a.download = config.csvFilename;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('CSV exportado con unidades y etiquetas');
+    showToast('CSV exportado con rutas, etiquetas y Drive');
   };
 
   const stepLightbox = useCallback(
@@ -540,6 +721,13 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        if (e.key === 'Escape') {
+          target.blur();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         setLightboxIdx(null);
@@ -557,8 +745,6 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [lightboxIdx, stepLightbox]);
-
-  const currentLbItem = lightboxIdx !== null ? flatShots[lightboxIdx] ?? null : null;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0A0A0D] text-[#F5F5F7] font-sans selection:bg-[#FF6F57] selection:text-white">
@@ -591,7 +777,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               <img
                 src={config.clientLogoSrc}
                 alt={config.clientLogoAlt}
-                className="h-4 w-auto shrink-0 sm:h-6"
+                className="h-3.5 w-auto shrink-0 sm:h-5"
               />
             </div>
           </div>
@@ -601,7 +787,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400 lg:inline-flex"
               title={
                 syncState === 'cloud'
-                  ? 'Nombres y planos sincronizados en la nube'
+                  ? 'Cambios sincronizados en la nube'
                   : 'Cambios guardados en este navegador'
               }
             >
@@ -618,6 +804,35 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               )}
             </span>
 
+            {/* Single clean Organize toggle — keeps client view uncluttered by default */}
+            <button
+              type="button"
+              onClick={() => {
+                setOrganizeMode((v) => !v);
+                if (!organizeMode) {
+                  setLbEditOpen(true);
+                }
+              }}
+              className={`inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition cursor-pointer ${
+                organizeMode
+                  ? 'border-[#FFC557] bg-[#FFC557] text-[#0A0A0D] shadow-lg'
+                  : 'border-white/12 bg-white/[0.05] text-zinc-200 hover:border-[#FFC557]/60 hover:text-white'
+              }`}
+              title="Activar modo organizar: mover tomas, editar etiquetas, rutas y enlaces de Drive"
+            >
+              {organizeMode ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Listo</span>
+                </>
+              ) : (
+                <>
+                  <ArrowRightLeft className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span className="hidden sm:inline">Organizar</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={handleCopyLink}
@@ -632,7 +847,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               type="button"
               onClick={handleExportCsv}
               className="inline-flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-full bg-[#FF6F57] sm:px-3.5 text-xs font-semibold text-white transition hover:bg-[#ff826d] cursor-pointer"
-              title="Exportar CSV"
+              title="Exportar CSV con rutas y Drive"
             >
               <Download className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">CSV</span>
@@ -665,10 +880,10 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF6F57]">
-                  Índice por unidad
+                  Índice rápido
                 </div>
                 <div className="mt-0.5 text-sm font-bold text-white">
-                  {config.locations.length} Secciones · {totalShotsAll} Tomas HD
+                  {config.locations.length} Secciones · {totalShotsVisible} Tomas HD
                 </div>
               </div>
               <button
@@ -683,8 +898,8 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             <nav className="space-y-6 pb-8">
               {config.tiers.map((tier) => {
                 const tStyle = TIER_TONES[tier.tone || 'coral'] || TIER_TONES.coral;
-                const locs = config.locations.filter((l) => l.tierId === tier.id);
-                if (locs.length === 0) return null;
+                const tierLocs = effectiveLocations.filter((e) => e.loc.tierId === tier.id);
+                if (tierLocs.length === 0) return null;
                 return (
                   <div key={tier.id} className="space-y-2">
                     <div className="flex items-center gap-2 border-b border-white/10 pb-2">
@@ -694,27 +909,28 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                       </span>
                     </div>
                     <div className="space-y-0.5 pl-1">
-                      {locs.map((loc) => (
-                        <a
-                          key={loc.id}
-                          href={`#${loc.id}`}
-                          onClick={() => {
-                            clearAllFilters();
-                            setDrawerOpen(false);
-                          }}
-                          className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.07] hover:text-white"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="font-mono text-[11px] font-bold text-[#FF6F57]">
-                              {String(loc.index).padStart(2, '0')}
-                            </span>
-                            <span className="truncate">{getTitle(loc)}</span>
-                          </div>
-                          <span className="shrink-0 text-[10px] text-zinc-500">
-                            {loc.shots.length}
-                          </span>
-                        </a>
-                      ))}
+                      {tierLocs.map(({ loc, shots }) => {
+                        const visibleCnt = shots.filter((s) => !s.hidden).length;
+                        return (
+                          <a
+                            key={loc.id}
+                            href={`#${loc.id}`}
+                            onClick={() => {
+                              clearAllFilters();
+                              setDrawerOpen(false);
+                            }}
+                            className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs text-zinc-300 transition hover:bg-white/[0.07] hover:text-white"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="font-mono text-[11px] font-bold text-[#FF6F57]">
+                                {String(loc.index).padStart(2, '0')}
+                              </span>
+                              <span className="truncate">{getTitle(loc)}</span>
+                            </div>
+                            <span className="shrink-0 text-[10px] text-zinc-500">{visibleCnt}</span>
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -831,16 +1047,19 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                     <button
                       key={g.id}
                       type="button"
-                      onClick={() =>
-                        setActiveGroupFilter(activeGroupFilter === g.id ? 'all' : g.id)
-                      }
+                      onClick={() => {
+                        if (activeTier === 'all' && config.defaultSubGroupsTierId) {
+                          setActiveTier(config.defaultSubGroupsTierId);
+                        }
+                        setActiveGroupFilter(activeGroupFilter === g.id ? 'all' : g.id);
+                      }}
                       className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
                         activeGroupFilter === g.id
                           ? 'border-[#FF6F57] bg-[#FF6F57]/20 text-white'
                           : 'border-white/10 text-zinc-400 hover:border-white/25 hover:text-white'
                       }`}
                     >
-                      {g.label}
+                      {g.label.split(/[\s,]+/)[0]}
                     </button>
                   ))}
                 </>
@@ -853,7 +1072,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar unidad, acción, archivo..."
+                placeholder="Buscar sección, archivo, carpeta..."
                 className="w-full rounded-full border border-white/12 bg-black/50 py-1.5 pr-4 pl-9 text-xs text-white placeholder:text-zinc-500 focus:border-[#FF6F57] focus:outline-none"
               />
             </div>
@@ -965,7 +1184,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 }`}
               >
                 <SlidersHorizontal className="h-3 w-3" />
-                <span>{config.tagsFilterLabel || 'Filtros de acción / escaleta'}</span>
+                <span>{config.tagsFilterLabel || 'Filtros de escaleta'}</span>
                 {activeAdvancedCount > 0 && (
                   <span className="rounded-full bg-[#FFC557] px-1.5 text-[10px] font-bold text-[#0A0A0D]">
                     {activeAdvancedCount}
@@ -988,12 +1207,40 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             </div>
           </div>
 
+          {/* Slim Organize Mode Hint Bar (only shown when user clicks "Organizar") */}
+          {organizeMode && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FFC557]/35 bg-[#FFC557]/10 px-3.5 py-2 text-xs text-[#FFE5A3]">
+              <div className="flex items-center gap-2">
+                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                <span>
+                  <strong>Modo Organizar:</strong> usa <strong>Mover a</strong> en cada foto para cambiarla de sección, o ábrela en grande para editar etiquetas, ruta de PC y link de Drive.
+                </span>
+              </div>
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowHiddenShots((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    showHiddenShots
+                      ? 'border-[#FFC557] bg-[#FFC557] text-[#0A0A0D]'
+                      : 'border-[#FFC557]/40 bg-black/30 text-[#FFC557] hover:bg-black/50'
+                  }`}
+                >
+                  {showHiddenShots ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                  <span>
+                    {showHiddenShots ? 'Mostrando ocultas' : 'Ver ocultas'} ({hiddenCount})
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Row 3 (Expandable): Action / Storyboard Tags + Lighting */}
           {showAdvancedFilters && (
             <div className="space-y-2.5 border-t border-white/[0.08] pt-2.5 pb-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="pr-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  Acción / Elementos (combinables):
+                  Etiquetas (combinables):
                 </span>
                 {config.productionTags.map((tag) => {
                   const on = activeTags.includes(tag);
@@ -1101,7 +1348,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                         key={loc.id}
                         id={loc.id}
                         data-loc-section={loc.id}
-                        className="scroll-mt-40"
+                        className="scroll-mt-44"
                       >
                         <div className="mb-5 flex flex-col justify-between gap-4 border-b border-white/[0.1] pb-4 md:flex-row md:items-end">
                           <div className="flex min-w-0 flex-1 items-baseline gap-4">
@@ -1208,13 +1455,13 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                           <div className="mb-5 grid gap-4 rounded-xl border border-white/10 bg-[#14141B] p-4 text-xs leading-relaxed text-zinc-300 sm:grid-cols-2">
                             <div>
                               <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-[#FF6F57]">
-                                Acciones y planos clave
+                                Planos sugeridos
                               </span>
                               <p className="mt-1">{loc.shotsNote}</p>
                             </div>
                             <div>
                               <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
-                                Luz / Operación / Referencia
+                                Luz / Equipo / Referencia
                               </span>
                               <p className="mt-1">{loc.lightEpp}</p>
                             </div>
@@ -1229,18 +1476,20 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                           }
                         >
                           {shots.map((shot) => {
-                            const shotKey = getShotKey(loc.id, shot.id);
+                            const shotKey = shot.shotKey;
                             const gIdx = shotIndexByKey.get(shotKey) ?? 0;
-                            const currentType = getShotType(loc.id, shot);
+                            const currentType = getShotType(shot);
                             const menuOpen = openTagMenuKey === shotKey;
                             const isVertical = shot.orientation === 'vertical';
 
                             return (
                               <div
                                 key={shotKey}
-                                className={`group relative rounded-xl border border-white/[0.08] bg-[#121218] transition duration-200 hover:border-[#FF6F57]/65 ${
-                                  menuOpen ? 'z-30' : ''
-                                }`}
+                                className={`group relative rounded-xl border bg-[#121218] transition duration-200 ${
+                                  shot.hidden
+                                    ? 'border-rose-500/40 opacity-55'
+                                    : 'border-white/[0.08] hover:border-[#FF6F57]/65'
+                                } ${menuOpen ? 'z-30' : ''}`}
                               >
                                 <button
                                   type="button"
@@ -1271,27 +1520,44 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                 </button>
 
                                 {/* Bottom-Left Clickable Filename -> 1-Click Copy for Editors */}
-                                <div className="absolute right-14 bottom-2.5 left-3 z-10 flex flex-col items-start gap-1 pointer-events-none">
+                                <div className="pointer-events-none absolute right-14 bottom-2.5 left-3 z-10 flex flex-col items-start gap-1">
                                   {shot.subArea && (
-                                    <span className="inline-block rounded bg-[#8CC63F]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#C7F084] backdrop-blur-sm">
+                                    <span className="inline-block rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-200 backdrop-blur-sm">
                                       {shot.subArea}
                                     </span>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleCopyText(shot.clipName, 'Nombre copiado');
-                                    }}
-                                    title="Clic para copiar el nombre del archivo"
-                                    className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm transition hover:bg-[#FF6F57] hover:text-white cursor-pointer"
-                                  >
-                                    <span className="shrink-0 font-mono text-[#FFC557]">#{shot.id}</span>
-                                    <span className="truncate">· {shot.clipName}</span>
-                                    <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
-                                  </button>
+                                  <div className="flex max-w-full items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleCopyText(shot.clipName, 'Nombre copiado');
+                                      }}
+                                      title="Clic para copiar el nombre del archivo"
+                                      className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-md bg-black/50 px-1.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm transition hover:bg-[#FF6F57] hover:text-white cursor-pointer"
+                                    >
+                                      <span className="shrink-0 font-mono text-[#FFC557]">
+                                        #{shot.id}
+                                      </span>
+                                      <span className="truncate">· {shot.clipName}</span>
+                                      <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
+                                    </button>
+                                    {shot.driveUrl && (
+                                      <a
+                                        href={shot.driveUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        title="Abrir original en Google Drive"
+                                        className="pointer-events-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/80 text-white hover:bg-emerald-400"
+                                      >
+                                        <ExternalLink className="h-2.5 w-2.5" />
+                                      </a>
+                                    )}
+                                  </div>
                                 </div>
 
+                                {/* Top-Left Compact Badges: Clickable Shot Type + INT/EXT + 9:16 */}
                                 <div
                                   className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5"
                                   onClick={(e) => e.stopPropagation()}
@@ -1315,9 +1581,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                           <button
                                             key={st}
                                             type="button"
-                                            onClick={() =>
-                                              void handleChangeShotType(loc.id, shot, st)
-                                            }
+                                            onClick={() => void handleChangeShotType(shot, st)}
                                             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
                                               st === currentType
                                                 ? 'bg-[#FF6F57] font-semibold text-white'
@@ -1348,6 +1612,55 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                     </span>
                                   )}
                                 </div>
+
+                                {/* Organize Mode Controls (ONLY shown when user toggles "Organizar") */}
+                                {organizeMode && (
+                                  <div
+                                    className="flex items-center justify-between gap-1.5 border-t border-white/10 bg-[#171722] px-2.5 py-2 rounded-b-xl"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                      <ArrowRightLeft className="h-3 w-3 shrink-0 text-[#FFC557]" />
+                                      <select
+                                        aria-label="Mover a otra sección"
+                                        value={shot.effectiveLocId}
+                                        onChange={(e) => void handleMoveShot(shot, e.target.value)}
+                                        className="min-w-0 flex-1 truncate rounded-lg border border-white/15 bg-[#0E0E14] px-2 py-1 text-[11px] text-zinc-100 focus:border-[#FFC557] focus:outline-none cursor-pointer"
+                                      >
+                                        {config.locations.map((optLoc) => (
+                                          <option key={optLoc.id} value={optLoc.id}>
+                                            {String(optLoc.index).padStart(2, '0')} · {getTitle(optLoc)}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateShotMeta(
+                                          shot.shotKey,
+                                          { hidden: !shot.hidden },
+                                          shot.hidden ? 'Toma restaurada' : 'Toma ocultada (reversible)'
+                                        )
+                                      }
+                                      title={shot.hidden ? 'Restaurar toma' : 'Ocultar toma'}
+                                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition cursor-pointer ${
+                                        shot.hidden
+                                          ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                                          : 'border-white/12 bg-white/[0.05] text-zinc-300 hover:border-rose-400/50 hover:text-rose-200'
+                                      }`}
+                                    >
+                                      {shot.hidden ? (
+                                        <>
+                                          <Eye className="h-3 w-3" />
+                                          <span>Restaurar</span>
+                                        </>
+                                      ) : (
+                                        <EyeOff className="h-3 w-3" />
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
@@ -1374,20 +1687,20 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             <img
               src={config.clientLogoSrc}
               alt={config.clientLogoAlt}
-              className="h-5 w-auto opacity-80"
+              className="h-4.5 w-auto opacity-80"
             />
           </div>
           <div>Catálogo Visual · Producción Audiovisual</div>
         </footer>
       </main>
 
-      {/* HD Cinema Lightbox */}
+      {/* HD Cinema Lightbox — Translucent Dark Glass + Click Anywhere Outside Photo to Close (like Esc) */}
       {currentLbItem && lightboxIdx !== null && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Visualizador HD de capturas"
-          className="fixed inset-0 z-[100] flex flex-col justify-between bg-[#050508]/97 p-3 backdrop-blur-xl sm:p-5"
+          className="fixed inset-0 z-[100] flex flex-col justify-between bg-[#05050A]/78 p-3 backdrop-blur-md sm:p-5"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxIdx(null);
           }}
@@ -1402,8 +1715,12 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             if (Math.abs(diff) > 45) stepLightbox(diff < 0 ? 1 : -1);
           }}
         >
-          <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
+          {/* Top Controls Bar */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0D0D14]/88 px-3.5 py-2.5 backdrop-blur-xl"
+          >
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-[#FF6F57] px-2 py-0.5 font-mono text-xs font-bold text-white">
                   {String(currentLbItem.loc.index).padStart(2, '0')}
@@ -1412,12 +1729,12 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                   {getTitle(currentLbItem.loc)}
                 </span>
                 {currentLbItem.shot.subArea && (
-                  <span className="rounded-full bg-[#8CC63F]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#C7F084]">
+                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                     {currentLbItem.shot.subArea}
                   </span>
                 )}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
                 <button
                   type="button"
                   onClick={() => void handleCopyText(currentLbItem.shot.clipName, 'Nombre copiado')}
@@ -1438,11 +1755,22 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                       )
                     }
                     title={`Ubicación en disco: ${currentLbItem.shot.subfolder} (clic para copiar)`}
-                    className="inline-flex max-w-[340px] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-300 transition hover:border-[#FFC557]/60 hover:text-white cursor-pointer"
+                    className="inline-flex max-w-[320px] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-300 transition hover:border-[#FFC557]/60 hover:text-white cursor-pointer"
                   >
                     <FolderOpen className="h-3 w-3 shrink-0 text-[#FFC557]" />
                     <span className="truncate">{currentLbItem.shot.subfolder}</span>
                   </button>
+                )}
+                {currentLbItem.shot.driveUrl && (
+                  <a
+                    href={currentLbItem.shot.driveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-200 transition hover:bg-emerald-500/35"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Abrir en Drive</span>
+                  </a>
                 )}
                 <span>·</span>
                 <span className="font-semibold text-sky-300">
@@ -1466,9 +1794,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                 <button
                   key={st}
                   type="button"
-                  onClick={() =>
-                    void handleChangeShotType(currentLbItem.loc.id, currentLbItem.shot, st)
-                  }
+                  onClick={() => void handleChangeShotType(currentLbItem.shot, st)}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                     currentLbItem.shotType === st
                       ? SHOT_TYPE_STYLES[st]
@@ -1478,10 +1804,25 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                   {st}
                 </button>
               ))}
+
+              <button
+                type="button"
+                onClick={() => setLbEditOpen((v) => !v)}
+                className={`ml-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  lbEditOpen
+                    ? 'border-[#FFC557] bg-[#FFC557] text-[#0A0A0D]'
+                    : 'border-white/15 bg-white/[0.06] text-zinc-200 hover:border-[#FFC557]/60 hover:text-white'
+                }`}
+                title="Editar etiquetas, mover de sección, ruta en disco o enlace de Drive"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Editar</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setLightboxIdx(null)}
-                className="ml-2 inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] cursor-pointer"
               >
                 <X className="h-4 w-4" />
                 <span className="hidden sm:inline">Esc</span>
@@ -1489,11 +1830,20 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             </div>
           </div>
 
-          <div className="relative my-3 flex min-h-0 flex-1 items-center justify-center">
+          {/* Center Photo Stage — Clicking the translucent empty margins closes Lightbox! */}
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setLightboxIdx(null);
+            }}
+            className="relative my-3 flex min-h-0 flex-1 items-center justify-center gap-4"
+          >
             <button
               type="button"
-              onClick={() => stepLightbox(-1)}
-              className="absolute left-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/75 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:left-4 sm:h-12 sm:w-12 cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                stepLightbox(-1);
+              }}
+              className="absolute left-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:left-4 sm:h-12 sm:w-12 cursor-pointer"
               aria-label="Anterior"
             >
               <ChevronLeft className="h-6 w-6" />
@@ -1503,52 +1853,201 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             <img
               src={currentLbItem.shot.src}
               alt={`${getTitle(currentLbItem.loc)} — ${currentLbItem.shot.clipName}`}
-              className="max-h-[74vh] max-w-[92vw] rounded-lg object-contain shadow-2xl sm:max-h-[78vh] sm:max-w-[86vw]"
+              onClick={(e) => e.stopPropagation()}
+              className={`rounded-lg object-contain shadow-2xl ${
+                lbEditOpen
+                  ? 'max-h-[58vh] max-w-[86vw] sm:max-h-[62vh] sm:max-w-[78vw]'
+                  : 'max-h-[72vh] max-w-[92vw] sm:max-h-[76vh] sm:max-w-[86vw]'
+              }`}
             />
 
             <button
               type="button"
-              onClick={() => stepLightbox(1)}
-              className="absolute right-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/75 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:right-4 sm:h-12 sm:w-12 cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                stepLightbox(1);
+              }}
+              className="absolute right-1 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white transition hover:border-[#FF6F57] hover:bg-[#FF6F57] sm:right-4 sm:h-12 sm:w-12 cursor-pointer"
               aria-label="Siguiente"
             >
               <ChevronRight className="h-6 w-6" />
             </button>
           </div>
 
-          <div className="mx-auto w-full max-w-5xl space-y-2">
-            <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-1">
-              {currentLbItem.loc.shots.map((s) => {
-                const targetKey = getShotKey(currentLbItem.loc.id, s.id);
-                const targetIdx = shotIndexByKey.get(targetKey);
-                if (targetIdx === undefined) return null;
-                const isSelected = targetIdx === lightboxIdx;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setLightboxIdx(targetIdx)}
-                    className={`h-12 w-20 shrink-0 overflow-hidden rounded-md border-2 transition cursor-pointer ${
-                      isSelected
-                        ? 'border-[#FF6F57] opacity-100'
-                        : 'border-white/10 opacity-45 hover:opacity-100'
-                    }`}
+          {/* Collapsible Clean Metadata & Move Editor inside Lightbox */}
+          {lbEditOpen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mx-auto mb-2.5 w-full max-w-[1200px] rounded-2xl border border-white/15 bg-[#12121B]/95 p-3.5 text-xs shadow-2xl backdrop-blur-xl"
+            >
+              <div className="grid gap-3 md:grid-cols-3">
+                {/* 1. Move Section + Environment + Lighting */}
+                <div className="space-y-2">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Sección / Locación
+                  </label>
+                  <select
+                    value={currentLbItem.shot.effectiveLocId}
+                    onChange={(e) => void handleMoveShot(currentLbItem.shot, e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-xs text-white focus:border-[#FFC557] focus:outline-none cursor-pointer"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={s.src}
-                      alt={s.clipName}
-                      className="h-full w-full object-cover object-[50%_20%]"
+                    {config.locations.map((optLoc) => (
+                      <option key={optLoc.id} value={optLoc.id}>
+                        {String(optLoc.index).padStart(2, '0')} · {getTitle(optLoc)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {ENVIRONMENT_TYPES.map((env) => (
+                      <button
+                        key={env}
+                        type="button"
+                        onClick={() =>
+                          void updateShotMeta(
+                            currentLbItem.shot.shotKey,
+                            { environment: env },
+                            `Ambiente: ${env}`
+                          )
+                        }
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                          currentLbItem.shot.environment === env
+                            ? 'border-sky-400 bg-sky-400 text-[#0A0A0D]'
+                            : 'border-white/12 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {env}
+                      </button>
+                    ))}
+                    <span className="mx-0.5 h-3.5 w-px bg-white/15" />
+                    {LIGHTING_TYPES.map((lt) => (
+                      <button
+                        key={lt}
+                        type="button"
+                        onClick={() =>
+                          void updateShotMeta(
+                            currentLbItem.shot.shotKey,
+                            { lighting: lt },
+                            `Iluminación: ${lt}`
+                          )
+                        }
+                        className={`rounded-full border px-2 py-0.5 text-[10.5px] transition cursor-pointer ${
+                          currentLbItem.shot.lighting === lt
+                            ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFC557] font-semibold'
+                            : 'border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {lt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Editable Tags */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Etiquetas (clic para activar/quitar)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {config.productionTags.map((tag) => {
+                      const on = currentLbItem.shot.tags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => void handleToggleShotTag(currentLbItem.shot, tag)}
+                          className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                            on
+                              ? 'border-[#FF6F57] bg-[#FF6F57] text-white'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-white/30 hover:text-white'
+                          }`}
+                        >
+                          {on ? '✓ ' : '+ '}
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. Editable PC Path + Optional Google Drive URL */}
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                      Ubicación en PC / Disco
+                    </label>
+                    <input
+                      type="text"
+                      value={lbSubfolderDraft}
+                      onChange={(e) => setLbSubfolderDraft(e.target.value)}
+                      placeholder="Ej. 2026\Proyectos\Sesión de Stock\..."
+                      className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
                     />
-                  </button>
-                );
-              })}
+                  </div>
+                  <div className="flex items-end gap-1.5">
+                    <div className="flex-1 min-w-0">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                        Enlace de Google Drive (opcional)
+                      </label>
+                      <input
+                        type="url"
+                        value={lbDriveDraft}
+                        onChange={(e) => setLbDriveDraft(e.target.value)}
+                        placeholder="https://drive.google.com/file/d/..."
+                        className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveLbPaths(currentLbItem.shot)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#FF6F57] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#ff826d] cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Guardar
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="text-center text-[11px] text-zinc-500">
-              {lightboxIdx + 1} / {flatShots.length} total · Usa{' '}
-              <span className="font-mono text-zinc-300">←</span>{' '}
-              <span className="font-mono text-zinc-300">→</span> para cambiar ·{' '}
-              <span className="font-mono text-zinc-300">Esc</span> para cerrar
+          )}
+
+          {/* Bottom Strip */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-auto w-full max-w-5xl space-y-1.5"
+          >
+            <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-1">
+              {filteredLocations
+                .find((fl) => fl.loc.id === currentLbItem.loc.id)
+                ?.shots.map((s) => {
+                  const targetIdx = shotIndexByKey.get(s.shotKey);
+                  if (targetIdx === undefined) return null;
+                  const isSelected = targetIdx === lightboxIdx;
+                  return (
+                    <button
+                      key={s.shotKey}
+                      type="button"
+                      onClick={() => setLightboxIdx(targetIdx)}
+                      className={`h-11 w-18 shrink-0 overflow-hidden rounded-md border-2 transition cursor-pointer ${
+                        isSelected
+                          ? 'border-[#FF6F57] opacity-100'
+                          : 'border-white/10 opacity-45 hover:opacity-100'
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={s.src}
+                        alt={s.clipName}
+                        className="h-full w-full object-cover object-[50%_20%]"
+                      />
+                    </button>
+                  );
+                })}
+            </div>
+            <div className="text-center text-[11px] text-zinc-400">
+              {lightboxIdx + 1} / {flatShots.length} total · Clic fuera de la foto o{' '}
+              <span className="font-mono text-zinc-200">Esc</span> para cerrar ·{' '}
+              <span className="font-mono text-zinc-200">← →</span> para cambiar
             </div>
           </div>
         </div>
