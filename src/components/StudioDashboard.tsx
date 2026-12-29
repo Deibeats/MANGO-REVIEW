@@ -251,6 +251,25 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
     }
   };
 
+  const handleResetZincStoryboard = async () => {
+    if (
+      !confirm(
+        '¿Reiniciar aprobaciones, opciones de foto, comentarios e historial de pruebas del Storyboard 75 Años? (Tus notas para el editor se conservarán).'
+      )
+    ) {
+      return;
+    }
+    const res = await fetch('/api/storyboards/zinc-nacional-75/state?reset=reviews', {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      setZincSbStats({ approved: 0, changes: 0, comments: 0, globalStatus: 'pending' });
+      showToast('Pruebas reiniciadas: storyboard listo en ceros para enviar al cliente');
+    } else {
+      showToast('No se pudo reiniciar el storyboard');
+    }
+  };
+
   const handleLogout = async () => {
     await fetch('/api/auth/login', { method: 'DELETE' });
     setAuthenticated(false);
@@ -968,6 +987,14 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                     >
                       <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace cliente
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleResetZincStoryboard}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-zinc-300 hover:text-rose-200 font-medium px-3 py-2.5 text-xs transition cursor-pointer"
+                      title="Dejar en ceros aprobaciones, comentarios e historial de prueba antes de enviar al cliente"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Reiniciar pruebas
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1063,6 +1090,14 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2 text-xs transition cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetZincStoryboard}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-zinc-400 hover:text-rose-200 px-2.5 py-2 text-xs transition cursor-pointer"
+                        title="Reiniciar pruebas (limpia aprobaciones y comentarios; conserva notas de editor)"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>

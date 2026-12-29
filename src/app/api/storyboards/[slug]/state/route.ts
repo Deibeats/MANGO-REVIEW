@@ -3,9 +3,13 @@ import {
   addStoryboardComment,
   deleteStoryboardComment,
   getStoryboardState,
+  logStoryboardActivity,
+  resetStoryboardState,
+  upsertStoryboardEditorNote,
   upsertStoryboardShotState,
   type StoryboardApprovalStatus,
 } from '@/lib/db';
+import { isStudioAuthenticated } from '@/lib/auth';
 
 const ALLOWED_SLUGS = new Set(['zinc-nacional-75']);
 
@@ -22,7 +26,10 @@ export async function GET(
     return NextResponse.json(state);
   } catch (err) {
     console.error('[storyboard GET]', err);
-    return NextResponse.json({ shots: {}, comments: {}, offline: true }, { status: 200 });
+    return NextResponse.json(
+      { shots: {}, comments: {}, editorNotes: {}, activity: [], offline: true },
+      { status: 200 }
+    );
   }
 }
 
@@ -38,13 +45,30 @@ export async function PATCH(
     const body = (await req.json()) as {
       shotId?: string;
       selectedOptionIdx?: number;
+      optionLabel?: string;
       approvalStatus?: StoryboardApprovalStatus;
+      editorNote?: string;
       updatedBy?: string | null;
     };
     const shotId = String(body.shotId || '').trim();
     if (!shotId || shotId.length > 40) {
       return NextResponse.json({ error: 'shotId inválido' }, { status: 400 });
     }
+    const actor =
+      typeof body.updatedBy === 'string' && body.updatedBy.trim()
+        ? body.updatedBy.trim().slice(0, 80)
+        : 'Invitado';
+
+    // Handle Editor / Graphics note update
+    if (typeof body.editorNote === 'string') {
+      const editorNoteRecord = await upsertStoryboardEditorNote(slug, shotId, body.editorNote, actor);
+      const summary = editorNoteRecord
+        ? `Actualizó nota para editor en ${shotId}: "${editorNoteRecord.note.slice(0, 140)}"`
+        : `Limpió la nota para editor en ${shotId}`;
+      const logEntry = await logStoryboardActivity(slug, shotId, actor, 'editor_note', summary);
+      return NextResponse.json({ ok: true, shotId, editorNote: editorNoteRecord, logEntry });
+    }
+
     const validStatus =
       body.approvalStatus === 'pending' ||
       body.approvalStatus === 'approved' ||
@@ -56,9 +80,28 @@ export async function PATCH(
       selectedOptionIdx:
         typeof body.selectedOptionIdx === 'number' ? body.selectedOptionIdx : undefined,
       approvalStatus: validStatus,
-      updatedBy: typeof body.updatedBy === 'string' ? body.updatedBy.trim().slice(0, 80) : undefined,
+      updatedBy: actor,
     });
-    return NextResponse.json({ ok: true, shotId, record });
+
+    // Write human-readable audit log entry
+    let actionType = 'update';
+    let summary = `Actualizó ${shotId}`;
+    if (typeof body.selectedOptionIdx === 'number') {
+      actionType = 'option';
+      summary = `Cambió imagen de ${shotId} a "${body.optionLabel || `Opción ${body.selectedOptionIdx + 1}`}"`;
+    } else if (validStatus) {
+      actionType = 'approval';
+      const targetName = shotId === '__GLOBAL__' ? 'Storyboard completo' : shotId;
+      summary =
+        validStatus === 'approved'
+          ? `Aprobó ${targetName}`
+          : validStatus === 'changes'
+            ? `Marcó ${targetName} con ajuste`
+            : `Dejó ${targetName} como pendiente`;
+    }
+    const logEntry = await logStoryboardActivity(slug, shotId, actor, actionType, summary);
+
+    return NextResponse.json({ ok: true, shotId, record, logEntry });
   } catch (err) {
     console.error('[storyboard PATCH]', err);
     return NextResponse.json({ error: 'No se pudo guardar' }, { status: 500 });
@@ -81,12 +124,20 @@ export async function POST(
     };
     const shotId = String(body.shotId || '').trim();
     const text = String(body.body || '').trim();
-    const authorName = String(body.authorName || 'Cliente').trim();
+    const authorName = String(body.authorName || 'Invitado').trim();
     if (!shotId || !text) {
       return NextResponse.json({ error: 'Falta shotId o comentario' }, { status: 400 });
     }
     const comment = await addStoryboardComment(slug, shotId, authorName, text);
-    return NextResponse.json({ ok: true, comment });
+    const targetName = shotId === '__GLOBAL__' ? 'General' : shotId;
+    const logEntry = await logStoryboardActivity(
+      slug,
+      shotId,
+      comment.authorName,
+      'comment',
+      `Comentó en ${targetName}: "${comment.body.slice(0, 140)}"`
+    );
+    return NextResponse.json({ ok: true, comment, logEntry });
   } catch (err) {
     console.error('[storyboard POST]', err);
     return NextResponse.json({ error: 'No se pudo guardar comentario' }, { status: 500 });
@@ -102,14 +153,28 @@ export async function DELETE(
     return NextResponse.json({ error: 'Storyboard no encontrado' }, { status: 404 });
   }
   try {
+    // Full admin reset of test reviews/comments/activity from MANGOAMARGO Studio
+    const resetMode = req.nextUrl.searchParams.get('reset');
+    if (resetMode === 'all' || resetMode === 'reviews') {
+      const authed = await isStudioAuthenticated();
+      if (!authed) {
+        return NextResponse.json({ error: 'Solo el administrador de Studio puede reiniciar' }, { status: 401 });
+      }
+      await resetStoryboardState(slug, resetMode === 'all');
+      return NextResponse.json({ ok: true, reset: resetMode });
+    }
+
     const commentId = req.nextUrl.searchParams.get('commentId') || '';
+    const actor = req.nextUrl.searchParams.get('actor') || 'Usuario';
+    const shotId = req.nextUrl.searchParams.get('shotId') || 'Toma';
     if (!commentId) {
       return NextResponse.json({ error: 'Falta commentId' }, { status: 400 });
     }
     await deleteStoryboardComment(slug, commentId);
+    await logStoryboardActivity(slug, shotId, actor, 'delete_comment', `Eliminó un comentario en ${shotId}`);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error('[storyboard DELETE]', err);
-    return NextResponse.json({ error: 'No se pudo eliminar comentario' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo eliminar' }, { status: 500 });
   }
 }

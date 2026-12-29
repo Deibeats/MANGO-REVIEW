@@ -169,12 +169,30 @@ const SCHEMA_STATEMENTS = [
     body TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_editor_notes (
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    note TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (storyboard_slug, shot_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_activity_log (
+    id TEXT PRIMARY KEY,
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
   `CREATE INDEX IF NOT EXISTS idx_comments_version ON comments(version_id)`,
   `CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id)`,
   `CREATE INDEX IF NOT EXISTS idx_sb_comments_slug ON storyboard_comments(storyboard_slug, shot_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sb_activity_slug ON storyboard_activity_log(storyboard_slug, created_at)`,
 ];
 
 async function initAdapter(): Promise<SqlAdapter> {
@@ -1202,9 +1220,26 @@ export interface StoryboardCommentRecord {
   createdAt: string;
 }
 
+export interface StoryboardEditorNoteRecord {
+  note: string;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface StoryboardActivityRecord {
+  id: string;
+  shotId: string;
+  actorName: string;
+  actionType: string;
+  summary: string;
+  createdAt: string;
+}
+
 export async function getStoryboardState(storyboardSlug: string): Promise<{
   shots: Record<string, StoryboardShotStateRecord>;
   comments: Record<string, StoryboardCommentRecord[]>;
+  editorNotes: Record<string, StoryboardEditorNoteRecord>;
+  activity: StoryboardActivityRecord[];
 }> {
   const db = await getDb();
   const stateRows = await db.all(
@@ -1241,7 +1276,109 @@ export async function getStoryboardState(storyboardSlug: string): Promise<{
     });
   }
 
-  return { shots, comments };
+  const editorRows = await db.all(
+    'SELECT shot_id, note, updated_by, updated_at FROM storyboard_editor_notes WHERE storyboard_slug = ?',
+    [storyboardSlug]
+  );
+  const editorNotes: Record<string, StoryboardEditorNoteRecord> = {};
+  for (const r of editorRows) {
+    const txt = String(r.note || '').trim();
+    if (!txt) continue;
+    editorNotes[String(r.shot_id)] = {
+      note: txt,
+      updatedBy: r.updated_by ? String(r.updated_by) : null,
+      updatedAt: String(r.updated_at || ''),
+    };
+  }
+
+  const activityRows = await db.all(
+    'SELECT id, shot_id, actor_name, action_type, summary, created_at FROM storyboard_activity_log WHERE storyboard_slug = ? ORDER BY created_at DESC LIMIT 300',
+    [storyboardSlug]
+  );
+  const activity: StoryboardActivityRecord[] = activityRows.map((r) => ({
+    id: String(r.id),
+    shotId: String(r.shot_id),
+    actorName: String(r.actor_name),
+    actionType: String(r.action_type),
+    summary: String(r.summary),
+    createdAt: String(r.created_at),
+  }));
+
+  return { shots, comments, editorNotes, activity };
+}
+
+export async function logStoryboardActivity(
+  storyboardSlug: string,
+  shotId: string,
+  actorName: string,
+  actionType: string,
+  summary: string
+): Promise<StoryboardActivityRecord> {
+  const db = await getDb();
+  const id = generateId('sba');
+  const now = new Date().toISOString();
+  const cleanActor = actorName.trim().slice(0, 80) || 'Invitado';
+  const cleanSummary = summary.trim().slice(0, 400);
+  await db.run(
+    'INSERT INTO storyboard_activity_log (id, storyboard_slug, shot_id, actor_name, action_type, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, storyboardSlug, shotId, cleanActor, actionType, cleanSummary, now]
+  );
+  return {
+    id,
+    shotId,
+    actorName: cleanActor,
+    actionType,
+    summary: cleanSummary,
+    createdAt: now,
+  };
+}
+
+export async function upsertStoryboardEditorNote(
+  storyboardSlug: string,
+  shotId: string,
+  note: string,
+  updatedBy: string | null
+): Promise<StoryboardEditorNoteRecord | null> {
+  const db = await getDb();
+  const cleanNote = note.trim().slice(0, 2000);
+  if (!cleanNote) {
+    await db.run(
+      'DELETE FROM storyboard_editor_notes WHERE storyboard_slug = ? AND shot_id = ?',
+      [storyboardSlug, shotId]
+    );
+    return null;
+  }
+  const now = new Date().toISOString();
+  const cleanActor = updatedBy ? updatedBy.trim().slice(0, 80) : null;
+  const existing = await db.get(
+    'SELECT shot_id FROM storyboard_editor_notes WHERE storyboard_slug = ? AND shot_id = ?',
+    [storyboardSlug, shotId]
+  );
+  if (existing) {
+    await db.run(
+      'UPDATE storyboard_editor_notes SET note = ?, updated_by = ?, updated_at = ? WHERE storyboard_slug = ? AND shot_id = ?',
+      [cleanNote, cleanActor, now, storyboardSlug, shotId]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO storyboard_editor_notes (storyboard_slug, shot_id, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [storyboardSlug, shotId, cleanNote, cleanActor, now]
+    );
+  }
+  return { note: cleanNote, updatedBy: cleanActor, updatedAt: now };
+}
+
+export async function resetStoryboardState(
+  storyboardSlug: string,
+  includeEditorNotes = false
+): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM storyboard_shot_state WHERE storyboard_slug = ?', [storyboardSlug]);
+  await db.run('DELETE FROM storyboard_comments WHERE storyboard_slug = ?', [storyboardSlug]);
+  await db.run('DELETE FROM storyboard_activity_log WHERE storyboard_slug = ?', [storyboardSlug]);
+  if (includeEditorNotes) {
+    await db.run('DELETE FROM storyboard_editor_notes WHERE storyboard_slug = ?', [storyboardSlug]);
+  }
 }
 
 export async function upsertStoryboardShotState(

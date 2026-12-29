@@ -17,6 +17,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Film,
+  History,
   Image as ImageIcon,
   Layers,
   Lock,
@@ -33,6 +34,7 @@ import {
   Tag,
   Trash2,
   User,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -81,6 +83,28 @@ interface ShotComment {
   createdAt: string;
 }
 
+interface EditorNote {
+  note: string;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+interface ActivityEntry {
+  id: string;
+  shotId: string;
+  actorName: string;
+  actionType: string;
+  summary: string;
+  createdAt: string;
+}
+
+const EDITOR_QUICK_CHIPS = [
+  'Shape gráfico de Zinc Nacional en pantalla',
+  'Pleca / Lower third (Nombre y puesto)',
+  'Gráfico o dato clave superpuesto',
+  'Logo / Sello conmemorativo 75 Años',
+];
+
 const SOURCE_BADGE_STYLES: Record<ProductionSource, string> = {
   Entrevista: 'border-[#FF6F57]/40 bg-[#FF6F57]/15 text-[#FFB4A6]',
   'Grabar nueva': 'border-sky-400/35 bg-sky-500/15 text-sky-200',
@@ -127,21 +151,28 @@ export default function Zinc75StoryboardClient() {
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  // Cloud-synced state (option index, approvals, discrete comments)
+  // Cloud-synced state (option index, approvals, discrete comments, editor notes, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
   const [commentsByShot, setCommentsByShot] = useState<Record<string, ShotComment[]>>({});
+  const [editorNotesByShot, setEditorNotesByShot] = useState<Record<string, EditorNote>>({});
+  const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
   const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
 
-  // Reviewer identity (asked once lightly, stored locally)
+  // Reviewer identity: Sara / David / Invitado (asked once, stored locally)
   const [reviewerName, setReviewerName] = useState<string>('');
   const [nameModalOpen, setNameModalOpen] = useState(false);
+  const [guestMode, setGuestMode] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [pendingAction, setPendingAction] = useState<((name: string) => void) | null>(null);
 
-  // Discrete Comment Drawer (hidden until clicked!)
+  // Discrete Side Drawer (Comments + Editor Graphics Notes) & Audit History Modal
   const [activeCommentShotId, setActiveCommentShotId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<'comments' | 'editor'>('comments');
   const [commentDraft, setCommentDraft] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [editorNoteDraft, setEditorNoteDraft] = useState('');
+  const [savingEditorNote, setSavingEditorNote] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Lightweight feedback toast
   const [toast, setToast] = useState<string | null>(null);
@@ -166,9 +197,13 @@ export default function Zinc75StoryboardClient() {
         const parsed = JSON.parse(cached) as {
           shots?: Record<string, ShotState>;
           comments?: Record<string, ShotComment[]>;
+          editorNotes?: Record<string, EditorNote>;
+          activity?: ActivityEntry[];
         };
         if (parsed.shots) setShotStates(parsed.shots);
         if (parsed.comments) setCommentsByShot(parsed.comments);
+        if (parsed.editorNotes) setEditorNotesByShot(parsed.editorNotes);
+        if (parsed.activity) setActivityLog(parsed.activity);
       }
     } catch {}
 
@@ -180,16 +215,25 @@ export default function Zinc75StoryboardClient() {
         (data: {
           shots?: Record<string, ShotState>;
           comments?: Record<string, ShotComment[]>;
+          editorNotes?: Record<string, EditorNote>;
+          activity?: ActivityEntry[];
           offline?: boolean;
         }) => {
           if (!data.offline) {
             setShotStates(data.shots || {});
             setCommentsByShot(data.comments || {});
+            setEditorNotesByShot(data.editorNotes || {});
+            setActivityLog(data.activity || []);
             setSyncState('cloud');
             try {
               window.localStorage.setItem(
                 LOCAL_STATE_KEY,
-                JSON.stringify({ shots: data.shots || {}, comments: data.comments || {} })
+                JSON.stringify({
+                  shots: data.shots || {},
+                  comments: data.comments || {},
+                  editorNotes: data.editorNotes || {},
+                  activity: data.activity || [],
+                })
               );
             } catch {}
           } else {
@@ -201,15 +245,25 @@ export default function Zinc75StoryboardClient() {
   }, []);
 
   const persistLocalCache = useCallback(
-    (nextShots: Record<string, ShotState>, nextComments: Record<string, ShotComment[]>) => {
+    (
+      nextShots: Record<string, ShotState>,
+      nextComments: Record<string, ShotComment[]>,
+      nextEditorNotes?: Record<string, EditorNote>,
+      nextActivity?: ActivityEntry[]
+    ) => {
       try {
         window.localStorage.setItem(
           LOCAL_STATE_KEY,
-          JSON.stringify({ shots: nextShots, comments: nextComments })
+          JSON.stringify({
+            shots: nextShots,
+            comments: nextComments,
+            editorNotes: nextEditorNotes ?? editorNotesByShot,
+            activity: nextActivity ?? activityLog,
+          })
         );
       } catch {}
     },
-    []
+    [activityLog, editorNotesByShot]
   );
 
   const requireReviewerName = useCallback(
@@ -219,25 +273,45 @@ export default function Zinc75StoryboardClient() {
         return;
       }
       setPendingAction(() => action);
+      setGuestMode(false);
       setNameDraft('');
       setNameModalOpen(true);
     },
     [reviewerName]
   );
 
+  const selectProfileIdentity = useCallback(
+    (chosenName: string) => {
+      const clean = chosenName.trim();
+      if (!clean) return;
+      setReviewerName(clean);
+      try {
+        window.localStorage.setItem(REVIEWER_NAME_KEY, clean);
+      } catch {}
+      setNameModalOpen(false);
+      setGuestMode(false);
+      const fn = pendingAction;
+      setPendingAction(null);
+      if (fn) fn(clean);
+    },
+    [pendingAction]
+  );
+
   const confirmReviewerName = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = nameDraft.trim();
-    if (!clean) return;
-    setReviewerName(clean);
-    try {
-      window.localStorage.setItem(REVIEWER_NAME_KEY, clean);
-    } catch {}
-    setNameModalOpen(false);
-    const fn = pendingAction;
-    setPendingAction(null);
-    if (fn) fn(clean);
+    if (!nameDraft.trim()) return;
+    selectProfileIdentity(`Invitado: ${nameDraft.trim()}`);
   };
+
+  const openShotDrawer = useCallback(
+    (shotId: string, tab: 'comments' | 'editor' = 'comments') => {
+      setActiveCommentShotId(shotId);
+      setDrawerTab(shotId === '__GLOBAL__' ? 'comments' : tab);
+      setCommentDraft('');
+      setEditorNoteDraft(editorNotesByShot[shotId]?.note || '');
+    },
+    [editorNotesByShot]
+  );
 
   const getActiveOption = useCallback(
     (shot: StoryboardShot) => {
@@ -249,45 +323,57 @@ export default function Zinc75StoryboardClient() {
   );
 
   const handleSelectOption = useCallback(
-    async (shotId: string, optionIdx: number, optionLabel: string) => {
-      const now = new Date().toISOString();
-      setShotStates((prev) => {
-        const current = prev[shotId] || {
-          selectedOptionIdx: 0,
-          approvalStatus: 'pending' as ApprovalStatus,
-          updatedBy: null,
-          updatedAt: now,
-        };
-        const next = {
-          ...prev,
-          [shotId]: {
-            ...current,
-            selectedOptionIdx: optionIdx,
-            updatedBy: reviewerName || current.updatedBy,
+    (shotId: string, optionIdx: number, optionLabel: string) => {
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        setShotStates((prev) => {
+          const current = prev[shotId] || {
+            selectedOptionIdx: 0,
+            approvalStatus: 'pending' as ApprovalStatus,
+            updatedBy: author,
             updatedAt: now,
-          },
-        };
-        persistLocalCache(next, commentsByShot);
-        return next;
-      });
-      showToast(`${shotId}: guardada opción "${optionLabel}"`);
-
-      try {
-        const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            shotId,
-            selectedOptionIdx: optionIdx,
-            updatedBy: reviewerName || undefined,
-          }),
+          };
+          const next = {
+            ...prev,
+            [shotId]: {
+              ...current,
+              selectedOptionIdx: optionIdx,
+              updatedBy: author,
+              updatedAt: now,
+            },
+          };
+          persistLocalCache(next, commentsByShot);
+          return next;
         });
-        if (res.ok) setSyncState('cloud');
-      } catch {
-        setSyncState('local');
-      }
+        showToast(`${shotId}: guardada opción "${optionLabel}"`);
+
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId,
+                selectedOptionIdx: optionIdx,
+                optionLabel,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+        } catch {
+          setSyncState('local');
+        }
+      });
     },
-    [commentsByShot, persistLocalCache, reviewerName, showToast]
+    [commentsByShot, persistLocalCache, requireReviewerName, showToast]
   );
 
   const handleSetApproval = useCallback(
@@ -332,22 +418,84 @@ export default function Zinc75StoryboardClient() {
         showToast(label);
 
         try {
-          const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              shotId,
-              approvalStatus: nextStatus,
-              updatedBy: author,
-            }),
-          });
-          if (res.ok) setSyncState('cloud');
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId,
+                approvalStatus: nextStatus,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
         } catch {
           setSyncState('local');
         }
       });
     },
     [commentsByShot, persistLocalCache, requireReviewerName, shotStates, showToast]
+  );
+
+  const handleSaveEditorNote = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!activeCommentShotId || activeCommentShotId === '__GLOBAL__') return;
+      const targetShot = activeCommentShotId;
+      const text = editorNoteDraft.trim();
+
+      requireReviewerName(async (author) => {
+        setSavingEditorNote(true);
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: targetShot,
+                editorNote: text,
+                updatedBy: author,
+              }),
+            }
+          );
+          const now = new Date().toISOString();
+          setEditorNotesByShot((prev) => {
+            const next = { ...prev };
+            if (!text) {
+              delete next[targetShot];
+            } else {
+              next[targetShot] = { note: text, updatedBy: author, updatedAt: now };
+            }
+            persistLocalCache(shotStates, commentsByShot, next);
+            return next;
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+          showToast(
+            text ? `Nota para editor guardada en ${targetShot}` : `Nota de editor eliminada en ${targetShot}`
+          );
+        } catch {
+          setSyncState('local');
+        } finally {
+          setSavingEditorNote(false);
+        }
+      });
+    },
+    [activeCommentShotId, commentsByShot, editorNoteDraft, persistLocalCache, requireReviewerName, shotStates, showToast]
   );
 
   const handleAddComment = useCallback(
@@ -360,15 +508,18 @@ export default function Zinc75StoryboardClient() {
       requireReviewerName(async (author) => {
         setSubmittingComment(true);
         try {
-          const res = await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              shotId: targetShot,
-              authorName: author,
-              body: text,
-            }),
-          });
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: targetShot,
+                authorName: author,
+                body: text,
+              }),
+            }
+          );
           let created: ShotComment = {
             id: `local-${Date.now()}`,
             shotId: targetShot,
@@ -377,8 +528,14 @@ export default function Zinc75StoryboardClient() {
             createdAt: new Date().toISOString(),
           };
           if (res.ok) {
-            const data = (await res.json()) as { comment?: ShotComment };
+            const data = (await res.json()) as {
+              comment?: ShotComment;
+              logEntry?: ActivityEntry;
+            };
             if (data.comment) created = data.comment;
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
             setSyncState('cloud');
           }
           setCommentsByShot((prev) => {
@@ -409,13 +566,41 @@ export default function Zinc75StoryboardClient() {
       });
       try {
         await fetch(
-          `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state?commentId=${encodeURIComponent(commentId)}`,
+          `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state?commentId=${encodeURIComponent(commentId)}&shotId=${encodeURIComponent(shotId)}&actor=${encodeURIComponent(reviewerName || 'Usuario')}`,
           { method: 'DELETE' }
         );
       } catch {}
     },
-    [persistLocalCache, shotStates]
+    [persistLocalCache, reviewerName, shotStates]
   );
+
+  const formatHistoryPlainText = useCallback(() => {
+    const lines = [
+      `HISTORIAL DE CAMBIOS — ${STORYBOARD_META.heroMainTitle} (${STORYBOARD_META.proposalName})`,
+      `Generado: ${new Date().toLocaleString('es-MX')}`,
+      '======================================================================',
+      '',
+    ];
+    if (activityLog.length === 0) {
+      lines.push('Sin movimientos registrados todavía.');
+    } else {
+      activityLog.forEach((entry) => {
+        lines.push(`[${formatShortDate(entry.createdAt)}] ${entry.actorName} — ${entry.summary}`);
+      });
+    }
+    return lines.join('\n');
+  }, [activityLog]);
+
+  const downloadHistoryTxt = useCallback(() => {
+    const content = formatHistoryPlainText();
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'HISTORIAL_STORYBOARD_ZINC_NACIONAL_75_ANOS.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [formatHistoryPlainText]);
 
   const filteredShots = useMemo(() => {
     return STORYBOARD_SHOTS.filter((s) => {
@@ -563,6 +748,7 @@ export default function Zinc75StoryboardClient() {
       'Acción y Encuadre',
       'Luz y Ambiente',
       'Observaciones',
+      'Notas para Editor (Gráficos / Shapes)',
       'Tipo',
       'Pilares de Mensaje',
       'Estado Aprobación',
@@ -576,6 +762,7 @@ export default function Zinc75StoryboardClient() {
       const cmts = (commentsByShot[s.id] || [])
         .map((c) => `${c.authorName}: ${c.body}`)
         .join(' | ');
+      const edNote = editorNotesByShot[s.id]?.note || '';
       return [
         s.id,
         s.sceneId,
@@ -588,6 +775,7 @@ export default function Zinc75StoryboardClient() {
         s.visualAction,
         s.lightingAudio,
         s.observations || '',
+        edNote,
         s.productionSource,
         s.messagePillars.join(', '),
         stLabel,
@@ -669,17 +857,33 @@ export default function Zinc75StoryboardClient() {
               <button
                 type="button"
                 onClick={() => {
-                  setNameDraft(reviewerName);
+                  setGuestMode(false);
+                  setNameDraft('');
                   setPendingAction(null);
                   setNameModalOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs text-zinc-300 transition hover:border-white/25 hover:text-white"
-                title="Cambiar tu nombre de revisor"
+                title="Cambiar perfil activo (Sara / David / Invitado)"
               >
                 <User className="h-3.5 w-3.5 text-[#FFC557]" />
                 <span>{reviewerName}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08]"
+              title="Ver bitácora completa de cambios en texto"
+            >
+              <History className="h-3.5 w-3.5 text-sky-300" />
+              <span className="hidden md:inline">Historial</span>
+              {activityLog.length > 0 && (
+                <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] text-zinc-200">
+                  {activityLog.length}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -1344,24 +1548,39 @@ export default function Zinc75StoryboardClient() {
                                   </button>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveCommentShotId(shot.id);
-                                    setCommentDraft('');
-                                  }}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                                    shotComments.length > 0
-                                      ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                                      : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'
-                                  }`}
-                                  title="Ver o agregar comentarios de esta toma"
-                                >
-                                  <MessageSquare className="h-3.5 w-3.5" />
-                                  <span>
-                                    {shotComments.length > 0 ? shotComments.length : 'Comentar'}
-                                  </span>
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openShotDrawer(shot.id, 'editor')}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                                      editorNotesByShot[shot.id]?.note
+                                        ? 'border-violet-400/50 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
+                                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-violet-400/40 hover:text-violet-200'
+                                    }`}
+                                    title="Notas para el editor (gráficos, shapes de Zinc Nacional, plecas)"
+                                  >
+                                    <Wand2 className="h-3.5 w-3.5" />
+                                    <span>
+                                      {editorNotesByShot[shot.id]?.note ? 'Editor ✓' : 'Editor'}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openShotDrawer(shot.id, 'comments')}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                      shotComments.length > 0
+                                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                                        : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'
+                                    }`}
+                                    title="Ver o agregar comentarios de esta toma"
+                                  >
+                                    <MessageSquare className="h-3.5 w-3.5" />
+                                    <span>
+                                      {shotComments.length > 0 ? shotComments.length : 'Comentar'}
+                                    </span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           </article>
@@ -1557,6 +1776,11 @@ export default function Zinc75StoryboardClient() {
                           {s.observations && (
                             <div className="mt-1.5 text-[11px] text-[#FFE09A]/90">
                               <strong>Obs:</strong> {s.observations}
+                            </div>
+                          )}
+                          {editorNotesByShot[s.id]?.note && (
+                            <div className="mt-1.5 rounded bg-violet-500/15 px-2 py-1 text-[11px] text-violet-200">
+                              <strong>Editor / Gráficos:</strong> {editorNotesByShot[s.id].note}
                             </div>
                           )}
                         </td>
@@ -2005,7 +2229,7 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* Discrete Comments Drawer (Hidden until user clicks the comment button!) */}
+      {/* Discrete Side Drawer: Comments + Editor Graphics/Shapes Notes */}
       {activeCommentShotId && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-[#05050A]/70 backdrop-blur-sm print:hidden"
@@ -2035,130 +2259,386 @@ export default function Zinc75StoryboardClient() {
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
-              {(commentsByShot[activeCommentShotId] || []).length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-xs text-zinc-400">
-                  Aún no hay comentarios aquí. Escribe abajo cualquier observación, ajuste de
-                  locación o nota para producción.
+            {/* Tabs inside drawer when viewing a specific Toma */}
+            {activeDrawerShot && (
+              <div className="grid grid-cols-2 gap-1.5 border-b border-white/10 bg-[#0A0C12] p-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('comments')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                    drawerTab === 'comments'
+                      ? 'bg-white/12 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
+                  <span>
+                    Comentarios ({(commentsByShot[activeCommentShotId] || []).length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerTab('editor');
+                    setEditorNoteDraft(editorNotesByShot[activeCommentShotId]?.note || '');
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                    drawerTab === 'editor'
+                      ? 'bg-violet-500/25 text-violet-100 ring-1 ring-violet-400/40'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-violet-300" />
+                  <span>
+                    Notas para Editor{editorNotesByShot[activeCommentShotId]?.note ? ' ✓' : ''}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {drawerTab === 'comments' || !activeDrawerShot ? (
+              <>
+                <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+                  {(commentsByShot[activeCommentShotId] || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-xs text-zinc-400">
+                      Aún no hay comentarios aquí. Escribe abajo cualquier observación, ajuste de
+                      locación o nota para producción.
+                    </div>
+                  ) : (
+                    (commentsByShot[activeCommentShotId] || []).map((c) => {
+                      const canDelete =
+                        reviewerName === c.authorName || reviewerName.startsWith('David');
+                      return (
+                        <div
+                          key={c.id}
+                          className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#FFC557]">
+                              {c.authorName}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-zinc-500">
+                                {formatShortDate(c.createdAt)}
+                              </span>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(activeCommentShotId, c.id)}
+                                  className="text-zinc-500 transition hover:text-rose-400"
+                                  title="Eliminar tu comentario"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
+                            {c.body}
+                          </p>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <form
+                  onSubmit={handleAddComment}
+                  className="border-t border-white/10 bg-[#0A0C12] p-4"
+                >
+                  {reviewerName && (
+                    <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>
+                        Comentando como <strong className="text-zinc-200">{reviewerName}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGuestMode(false);
+                          setNameDraft('');
+                          setPendingAction(null);
+                          setNameModalOpen(true);
+                        }}
+                        className="text-[#FFC557] hover:underline"
+                      >
+                        Cambiar perfil
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <textarea
+                      rows={2}
+                      value={commentDraft}
+                      onChange={(e) => setCommentDraft(e.target.value)}
+                      placeholder="Escribe tu comentario o ajuste..."
+                      className="flex-1 resize-none rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557]/60 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!commentDraft.trim() || submittingComment}
+                      className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 text-[#111428] transition hover:brightness-105 disabled:opacity-40"
+                      title="Enviar comentario"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              /* EDITOR / GRAPHICS / SHAPES TAB */
+              <form
+                onSubmit={handleSaveEditorNote}
+                className="flex flex-1 flex-col justify-between p-4 sm:p-5"
+              >
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-violet-400/25 bg-violet-500/10 p-3.5 text-xs leading-relaxed text-violet-100">
+                    Indica aquí qué elementos gráficos, <strong>shapes de Zinc Nacional</strong>,
+                    plecas, sellos o transiciones van sobre esta toma en edición. Se sincroniza en
+                    la nube y se incluye automáticamente al exportar la Escaleta.
+                  </div>
+
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Atajos rápidos (clic para agregar):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {EDITOR_QUICK_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            setEditorNoteDraft((prev) =>
+                              prev.trim() ? `${prev.trim()}\n• ${chip}` : `• ${chip}`
+                            )
+                          }
+                          className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white"
+                        >
+                          + {chip}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-zinc-200">
+                      Indicaciones para postproducción / editor
+                    </label>
+                    <textarea
+                      rows={6}
+                      value={editorNoteDraft}
+                      onChange={(e) => setEditorNoteDraft(e.target.value)}
+                      placeholder="Ej. Entrar shape diagonal azul/amarillo de Zinc Nacional por la esquina derecha con texto '75 años de evolución'..."
+                      className="w-full resize-none rounded-xl border border-white/15 bg-white/[0.04] p-3 text-xs leading-relaxed text-white placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"
+                    />
+                    {editorNotesByShot[activeCommentShotId]?.updatedBy && (
+                      <div className="mt-1.5 text-[10px] text-zinc-500">
+                        Última edición por {editorNotesByShot[activeCommentShotId].updatedBy} ·{' '}
+                        {formatShortDate(editorNotesByShot[activeCommentShotId].updatedAt)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setEditorNoteDraft('')}
+                    className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-400 hover:text-white"
+                  >
+                    Limpiar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEditorNote}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 px-4 py-2 text-xs font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{savingEditorNote ? 'Guardando...' : 'Guardar nota para editor'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Audit Activity History Modal (Text log + .txt download) */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05050A]/80 p-4 backdrop-blur-md print:hidden"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                  <History className="h-3.5 w-3.5" />
+                  <span>Bitácora de auditoría en vivo</span>
+                </div>
+                <h3 className="mt-1 text-base font-bold text-white">
+                  Historial de cambios y aprobaciones
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Registro automático en texto de cada selección de imagen, aprobación, comentario y nota de edición.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto p-5">
+              {activityLog.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-8 text-center text-xs text-zinc-400">
+                  Aún no hay cambios registrados. Cada acción aparecerá aquí con fecha, hora y usuario.
                 </div>
               ) : (
-                (commentsByShot[activeCommentShotId] || []).map((c) => (
+                activityLog.map((entry) => (
                   <div
-                    key={c.id}
-                    className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5"
+                    key={entry.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-xs"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#FFC557]">{c.authorName}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-zinc-500">
-                          {formatShortDate(c.createdAt)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteComment(activeCommentShotId, c.id)}
-                          className="text-zinc-500 transition hover:text-rose-400"
-                          title="Eliminar comentario"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#FFC557]">{entry.actorName}</span>{' '}
+                      <span className="text-zinc-200">{entry.summary}</span>
                     </div>
-                    <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
-                      {c.body}
-                    </p>
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                      {formatShortDate(entry.createdAt)}
+                    </span>
                   </div>
                 ))
               )}
             </div>
 
-            <form
-              onSubmit={handleAddComment}
-              className="border-t border-white/10 bg-[#0A0C12] p-4"
-            >
-              {reviewerName && (
-                <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
-                  <span>
-                    Comentando como <strong className="text-zinc-200">{reviewerName}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNameDraft(reviewerName);
-                      setPendingAction(null);
-                      setNameModalOpen(true);
-                    }}
-                    className="text-[#FFC557] hover:underline"
-                  >
-                    Cambiar
-                  </button>
-                </div>
-              )}
-              <div className="flex gap-2">
-                <textarea
-                  rows={2}
-                  value={commentDraft}
-                  onChange={(e) => setCommentDraft(e.target.value)}
-                  placeholder="Escribe tu comentario o ajuste..."
-                  className="flex-1 resize-none rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557]/60 focus:outline-none"
-                />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0A0C12] px-5 py-3.5">
+              <span className="text-[11px] text-zinc-400">
+                {activityLog.length} evento{activityLog.length === 1 ? '' : 's'} registrado
+                {activityLog.length === 1 ? '' : 's'}
+              </span>
+              <div className="flex items-center gap-2">
                 <button
-                  type="submit"
-                  disabled={!commentDraft.trim() || submittingComment}
-                  className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 text-[#111428] transition hover:brightness-105 disabled:opacity-40"
-                  title="Enviar comentario"
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      .writeText(formatHistoryPlainText())
+                      .then(() => showToast('Historial copiado en texto'));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
                 >
-                  <Send className="h-4 w-4" />
+                  <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>Copiar texto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadHistoryTxt}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] hover:brightness-105"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar (.txt)</span>
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Lightweight 1-time Reviewer Name Prompt (no password, no account) */}
+      {/* 1-Tap Profile Picker: Sara / David / Invitado (zero passwords!) */}
       {nameModalOpen && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-[#05050A]/75 p-4 backdrop-blur-sm print:hidden"
-          onClick={() => setNameModalOpen(false)}
+          onClick={() => {
+            setNameModalOpen(false);
+            setGuestMode(false);
+          }}
         >
-          <form
-            onSubmit={confirmReviewerName}
+          <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#10131D] p-5 shadow-2xl"
           >
-            <h3 className="text-sm font-bold text-white">¿Con qué nombre te registramos?</h3>
+            <h3 className="text-base font-bold text-white">¿Quién está revisando?</h3>
             <p className="mt-1 text-xs text-zinc-400">
-              Solo te lo pedimos una vez para identificar quién aprobó o dejó cada nota (ej. Nombre y
-              área).
+              Elige tu perfil una sola vez para guardar tus selecciones, aprobaciones e historial.
             </p>
-            <input
-              type="text"
-              autoFocus
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              placeholder="Tu nombre..."
-              className="mt-3.5 w-full rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setNameModalOpen(false);
-                  setPendingAction(null);
-                }}
-                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={!nameDraft.trim()}
-                className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40"
-              >
-                Continuar
-              </button>
-            </div>
-          </form>
+
+            {!guestMode ? (
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => selectProfileIdentity('Sara (Marketing)')}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/10"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-white">Sara</div>
+                    <div className="text-[11px] text-zinc-400">Marketing · Zinc Nacional</div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#FFC557]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectProfileIdentity('David (MANGOAMARGO)')}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#FF6F57]/60 hover:bg-[#FF6F57]/10"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-white">David</div>
+                    <div className="text-[11px] text-zinc-400">Dirección · MANGOAMARGO</div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#FF6F57]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setGuestMode(true)}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-sky-400/50 hover:bg-sky-500/10"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-white">Invitado</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Otro colaborador o directivo (especificar nombre)
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-sky-300" />
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={confirmReviewerName} className="mt-4">
+                <label className="block text-xs font-medium text-zinc-300">
+                  Nombre y área del invitado
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder="Ej. Carlos R. · Planta"
+                  className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
+                />
+                <div className="mt-4 flex justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGuestMode(false)}
+                    className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
+                  >
+                    ← Volver
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!nameDraft.trim()}
+                    className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40"
+                  >
+                    Continuar
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
       </div>
@@ -2489,6 +2969,11 @@ export default function Zinc75StoryboardClient() {
                       {s.observations && (
                         <div className="mt-1 text-zinc-950">
                           <strong>Obs.:</strong> {s.observations}
+                        </div>
+                      )}
+                      {editorNotesByShot[s.id]?.note && (
+                        <div className="mt-1 rounded bg-violet-50 px-1.5 py-1 text-violet-950">
+                          <strong>Editor / Gráficos:</strong> {editorNotesByShot[s.id].note}
                         </div>
                       )}
                     </td>
