@@ -942,7 +942,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                     Zinc Nacional
                   </span>
                   <span className="absolute top-3 right-3 rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-2.5 py-1 text-[11px] font-mono text-[#FFC557]">
-                    6 Escenas · 24 Tomas · 2:00 min
+                    6 Escenas · 26 Tomas · 2:00 min
                   </span>
                 </div>
 
@@ -956,7 +956,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
                       <span className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-1 text-emerald-200 font-medium">
-                        ✓ {zincSbStats?.approved ?? 0} / 24 tomas aprobadas
+                        ✓ {zincSbStats?.approved ?? 0} / 26 tomas aprobadas
                       </span>
                       {(zincSbStats?.changes ?? 0) > 0 && (
                         <span className="rounded-lg bg-[#FFC557]/15 border border-[#FFC557]/35 px-2.5 py-1 text-[#FFE09A] font-medium">
@@ -1052,11 +1052,11 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                         75 Años Zinc Nacional — Escaleta y Storyboard Visual
                       </h3>
                       <p className="text-xs text-zinc-400 mt-1">
-                        Propuesta B v1.2 Aprobada · 6 Escenas · 24 Tomas · Plan 4+1 días · Guía de rodaje
+                        Propuesta B v1.2 Aprobada · 6 Escenas · 26 Tomas · Plan 4+1 días · Guía de rodaje
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
                         <span className="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-emerald-200 font-medium">
-                          ✓ {zincSbStats?.approved ?? 0}/24 aprobadas
+                          ✓ {zincSbStats?.approved ?? 0}/26 aprobadas
                         </span>
                         {(zincSbStats?.changes ?? 0) > 0 && (
                           <span className="rounded-md bg-[#FFC557]/15 border border-[#FFC557]/35 px-2 py-0.5 text-[#FFE09A] font-medium">

@@ -81,6 +81,10 @@ export async function PATCH(
               ? { driveUrl: m.driveUrl.trim().slice(0, 500) }
               : {}),
             ...(m.hidden === true ? { hidden: true } : {}),
+            ...(m.doNotUse === true ? { doNotUse: true } : {}),
+            ...(typeof m.doNotUseBy === 'string' && m.doNotUseBy.trim()
+              ? { doNotUseBy: m.doNotUseBy.trim().slice(0, 80) }
+              : {}),
           }
         : null;
       await upsertCatalogShotMeta(slug, body.shotKey, sanitized);

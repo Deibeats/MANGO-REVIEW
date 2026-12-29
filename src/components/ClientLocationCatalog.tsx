@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
+  Ban,
   Building2,
   Camera,
   Check,
@@ -78,6 +79,8 @@ interface EffectiveShot extends CatalogShot {
   effectiveLocId: string;
   driveUrl?: string;
   hidden?: boolean;
+  doNotUse?: boolean;
+  doNotUseBy?: string;
 }
 
 interface FlatShotItem {
@@ -292,6 +295,10 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
         if (!nextMerged.subfolder) delete nextMerged.subfolder;
         if (!nextMerged.driveUrl) delete nextMerged.driveUrl;
         if (!nextMerged.hidden) delete nextMerged.hidden;
+        if (!nextMerged.doNotUse) {
+          delete nextMerged.doNotUse;
+          delete nextMerged.doNotUseBy;
+        }
 
         const nextAll = { ...prev };
         if (Object.keys(nextMerged).length === 0) {
@@ -354,6 +361,8 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
           subfolder: meta?.subfolder !== undefined ? meta.subfolder : shot.subfolder,
           driveUrl: meta?.driveUrl || undefined,
           hidden: isHidden,
+          doNotUse: Boolean(meta?.doNotUse),
+          doNotUseBy: meta?.doNotUseBy || undefined,
         };
         bucket.get(targetId)?.push(effShot);
       }
@@ -1512,14 +1521,52 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                                       isVertical && activeOrientation !== 'vertical'
                                         ? 'object-contain bg-[#09090D]'
                                         : 'object-cover object-[50%_20%]'
-                                    }`}
+                                    } ${shot.doNotUse ? 'grayscale opacity-35' : ''}`}
                                   />
                                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/35 opacity-70 transition group-hover:opacity-90" />
+
+                                  {shot.doNotUse && (
+                                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
+                                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/50 bg-black/80 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-200 backdrop-blur-md shadow-lg">
+                                        <Ban className="h-3.5 w-3.5 text-rose-400" />
+                                        <span>No usar</span>
+                                      </span>
+                                    </div>
+                                  )}
 
                                   <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white opacity-0 backdrop-blur-sm transition group-hover:opacity-100">
                                     <Expand className="h-3 w-3 text-[#FF6F57]" />
                                     HD
                                   </span>
+                                </button>
+
+                                {/* Top-Right Discrete "No usar" Button (synced with Storyboard!) */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const nextVal = !shot.doNotUse;
+                                    void updateShotMeta(
+                                      shot.shotKey,
+                                      { doNotUse: nextVal },
+                                      nextVal
+                                        ? `#${shot.id} marcada como NO USAR`
+                                        : `#${shot.id} restaurada`
+                                    );
+                                  }}
+                                  title={
+                                    shot.doNotUse
+                                      ? 'Clic para quitar marca "No usar"'
+                                      : 'Marcar esta imagen como "No usar" (se sincroniza con el Storyboard)'
+                                  }
+                                  className={`absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md transition cursor-pointer ${
+                                    shot.doNotUse
+                                      ? 'border-rose-400/60 bg-rose-500/80 text-white hover:bg-rose-500'
+                                      : 'border-white/15 bg-black/60 text-zinc-300 opacity-0 group-hover:opacity-100 hover:border-rose-400/60 hover:bg-rose-500/80 hover:text-white'
+                                  }`}
+                                >
+                                  <Ban className="h-3 w-3" />
+                                  <span>{shot.doNotUse ? 'Restaurar' : 'No usar'}</span>
                                 </button>
 
                                 {/* Bottom-Left Clickable Filename -> 1-Click Copy for Editors */}

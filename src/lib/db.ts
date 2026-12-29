@@ -1142,6 +1142,8 @@ export interface CatalogShotMetaRecord {
   subfolder?: string;
   driveUrl?: string;
   hidden?: boolean;
+  doNotUse?: boolean;
+  doNotUseBy?: string;
 }
 
 export async function getCatalogShotMeta(

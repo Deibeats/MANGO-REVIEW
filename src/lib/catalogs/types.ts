@@ -51,6 +51,8 @@ export interface ShotMetaOverride {
   subfolder?: string;
   driveUrl?: string;
   hidden?: boolean;
+  doNotUse?: boolean;
+  doNotUseBy?: string;
 }
 
 export interface CatalogLocation {
