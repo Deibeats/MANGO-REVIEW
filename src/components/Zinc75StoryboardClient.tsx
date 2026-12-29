@@ -88,16 +88,250 @@ const PRIVACY_ACCEPTED_KEY = `mango_privacy_accepted_${STORYBOARD_META.slug}_v1`
 
 function renderRichText(text: string, strongClass = 'font-semibold text-white') {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={i} className={strongClass}>
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
-  });
+  return (
+    <React.Fragment>
+      {parts.map((part, i) => {
+        if (part.startsWith('**') && part.endsWith('**')) {
+          return (
+            <strong key={i} className={strongClass}>
+              {part.slice(2, -2)}
+            </strong>
+          );
+        }
+        return <React.Fragment key={i}>{part}</React.Fragment>;
+      })}
+    </React.Fragment>
+  );
+}
+
+type CameraMovementKind = 'push-in' | 'pull-out' | 'track-right' | 'tilt-up' | 'orbit' | 'static';
+
+interface CinematographySpec {
+  shotScale: string;
+  movementKind: CameraMovementKind;
+  movementLabel: string;
+}
+
+/**
+ * Derives authentic cinematographic framing & camera-movement notation directly from each shot's
+ * real visualAction and visualRole (never random or decorative).
+ */
+function getCinematographySpec(shot: StoryboardShot): CinematographySpec {
+  const txt = `${shot.title} ${shot.visualAction}`.toLowerCase();
+
+  let shotScale = 'PM';
+  if (shot.visualRole === 'Aérea / Dron' || /aéreo|aérea|dron|panorámic/.test(txt)) {
+    shotScale = 'PGA';
+  } else if (/sobre el hombro/.test(txt)) {
+    shotScale = 'OTS';
+  } else if (/detalle|macro|frasco|microscopio|muestra|pipeta|manos|textura|sello/.test(txt)) {
+    shotScale = 'PD';
+  } else if (
+    shot.visualRole === 'Entrevista' ||
+    /rostro|sonrisa|mirando directo a cámara|primer plano|entrevista/.test(txt)
+  ) {
+    shotScale = 'PM / PP';
+  } else if (/amplio|explanada|exterior|nave|patio|campos|general|escala/.test(txt)) {
+    shotScale = 'PG';
+  }
+
+  let movementKind: CameraMovementKind = 'static';
+  let movementLabel = 'Estático · Trípode';
+
+  if (/acercamiento|push|avanza|acerca|profundidad/.test(txt)) {
+    movementKind = 'push-in';
+    movementLabel = 'Dolly In · Push-In';
+  } else if (/alejamiento|retroceso|pull|abre/.test(txt)) {
+    movementKind = 'pull-out';
+    movementLabel = 'Dolly Out · Reveal';
+  } else if (
+    /caminata|recorrido|paneo|desplaza|avanzando|lateral|seguimiento|locomotora|tren|corredor|pasillo|grúa|montaje/.test(
+      txt
+    )
+  ) {
+    movementKind = 'track-right';
+    movementLabel = 'Tracking Lateral →';
+  } else if (/vaciado|horno|sube|vertical|altura|silos/.test(txt)) {
+    movementKind = 'tilt-up';
+    movementLabel = 'Tilt Up ↑';
+  } else if (shot.visualRole === 'Aérea / Dron' || /aéreo|aérea|dron|panorámic/.test(txt)) {
+    movementKind = 'orbit';
+    movementLabel = 'Dron · Orbital';
+  }
+
+  return { shotScale, movementKind, movementLabel };
+}
+
+function CinemaSketchOverlay({ spec }: { spec: CinematographySpec }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[5]">
+      {/* Subtle warm storyboard-paper tint + rule-of-thirds framing grid */}
+      <div className="absolute inset-0 bg-[#F3EDE0]/[0.14] mix-blend-multiply" />
+      <svg
+        viewBox="0 0 160 90"
+        preserveAspectRatio="none"
+        className="absolute inset-0 h-full w-full"
+        aria-hidden="true"
+      >
+        {/* Subtle 1/3 cinema composition lines */}
+        <g stroke="rgba(255,255,255,0.22)" strokeWidth="0.35" strokeDasharray="2 2">
+          <line x1="53.3" y1="0" x2="53.3" y2="90" />
+          <line x1="106.6" y1="0" x2="106.6" y2="90" />
+          <line x1="0" y1="30" x2="160" y2="30" />
+          <line x1="0" y1="60" x2="160" y2="60" />
+        </g>
+
+        {/* Authentic film storyboard camera movement vector notation */}
+        {spec.movementKind === 'push-in' && (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {/* Inner target frame */}
+            <rect
+              x="44"
+              y="25"
+              width="72"
+              height="40"
+              stroke="rgba(17,20,40,0.75)"
+              strokeWidth="2.2"
+              strokeDasharray="4 3"
+            />
+            <rect
+              x="44"
+              y="25"
+              width="72"
+              height="40"
+              stroke="#FFC557"
+              strokeWidth="1.1"
+              strokeDasharray="4 3"
+            />
+            {/* Converging corner arrows (standard Push-In / Dolly-In storyboard notation) */}
+            {[
+              'M 16 14 L 40 24 M 33 25 L 40 24 L 36 18',
+              'M 144 14 L 120 24 M 127 25 L 120 24 L 124 18',
+              'M 16 76 L 40 66 M 33 65 L 40 66 L 36 72',
+              'M 144 76 L 120 66 M 127 65 L 120 66 L 124 72',
+            ].map((d, idx) => (
+              <React.Fragment key={idx}>
+                <path d={d} stroke="rgba(17,20,40,0.85)" strokeWidth="2.8" />
+                <path d={d} stroke="#FFC557" strokeWidth="1.4" />
+              </React.Fragment>
+            ))}
+          </g>
+        )}
+
+        {spec.movementKind === 'pull-out' && (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            {[
+              'M 42 26 L 18 15 M 25 14 L 18 15 L 22 21',
+              'M 118 26 L 142 15 M 135 14 L 142 15 L 138 21',
+              'M 42 64 L 18 75 M 25 76 L 18 75 L 22 69',
+              'M 118 64 L 142 75 M 135 76 L 142 75 L 138 69',
+            ].map((d, idx) => (
+              <React.Fragment key={idx}>
+                <path d={d} stroke="rgba(17,20,40,0.85)" strokeWidth="2.8" />
+                <path d={d} stroke="#FFC557" strokeWidth="1.4" />
+              </React.Fragment>
+            ))}
+          </g>
+        )}
+
+        {spec.movementKind === 'track-right' && (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path
+              d="M 28 73 L 130 73 M 121 67 L 131 73 L 121 79"
+              stroke="rgba(17,20,40,0.85)"
+              strokeWidth="3.4"
+            />
+            <path
+              d="M 28 73 L 130 73 M 121 67 L 131 73 L 121 79"
+              stroke="#FFC557"
+              strokeWidth="1.6"
+            />
+          </g>
+        )}
+
+        {spec.movementKind === 'tilt-up' && (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path
+              d="M 138 72 L 138 22 M 132 30 L 138 21 L 144 30"
+              stroke="rgba(17,20,40,0.85)"
+              strokeWidth="3.4"
+            />
+            <path
+              d="M 138 72 L 138 22 M 132 30 L 138 21 L 144 30"
+              stroke="#FFC557"
+              strokeWidth="1.6"
+            />
+          </g>
+        )}
+
+        {spec.movementKind === 'orbit' && (
+          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path
+              d="M 36 68 Q 80 82 124 64 M 115 62 L 125 64 L 119 72"
+              stroke="rgba(17,20,40,0.85)"
+              strokeWidth="3.2"
+            />
+            <path
+              d="M 36 68 Q 80 82 124 64 M 115 62 L 125 64 L 119 72"
+              stroke="#FFC557"
+              strokeWidth="1.5"
+            />
+          </g>
+        )}
+
+        {spec.movementKind === 'static' && (
+          <g fill="none" strokeLinecap="round">
+            {/* Subtle cinema frame corner crop marks (locked-off tripod) */}
+            {[
+              'M 12 20 L 12 12 L 22 12',
+              'M 138 12 L 148 12 L 148 20',
+              'M 12 70 L 12 78 L 22 78',
+              'M 138 78 L 148 78 L 148 70',
+            ].map((d, idx) => (
+              <React.Fragment key={idx}>
+                <path d={d} stroke="rgba(17,20,40,0.8)" strokeWidth="2.4" />
+                <path d={d} stroke="rgba(255,197,87,0.9)" strokeWidth="1.1" />
+              </React.Fragment>
+            ))}
+          </g>
+        )}
+      </svg>
+
+      {/* Bottom-right concise cinematographic slate tag */}
+      <span className="absolute right-2 bottom-2 rounded-md border border-[#FFC557]/55 bg-[#0B0D14]/88 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-[#FFE09A] backdrop-blur">
+        {spec.shotScale} · {spec.movementLabel}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Cleans individual Toma scriptLine strings so consecutive shots in a scene flow naturally
+ * as one seamless prose paragraph while preserving each Toma as an interactive inline span.
+ */
+function formatInlineScriptPhrase(
+  rawText: string,
+  isFirstInScene: boolean,
+  isLastInScene: boolean,
+  sceneStartsWithEllipsis: boolean,
+  sceneEndsWithEllipsis: boolean
+): string {
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith('[')) return trimmed;
+  let core = trimmed.replace(/^«\s*/, '').replace(/\s*»$/, '');
+  if (!isFirstInScene) {
+    core = core.replace(/^\.\.\.\s*/, '');
+  } else if (!sceneStartsWithEllipsis) {
+    core = core.replace(/^\.\.\.\s*/, '');
+  }
+  if (!isLastInScene) {
+    core = core.replace(/\s*\.\.\.$/, '');
+  } else if (!sceneEndsWithEllipsis) {
+    core = core.replace(/\s*\.\.\.$/, '');
+  }
+  const openQ = isFirstInScene ? '«' : '';
+  const closeQ = isLastInScene ? '»' : '';
+  return `${openQ}${core}${closeQ}`;
 }
 
 interface ShotState {
@@ -453,20 +687,38 @@ export default function Zinc75StoryboardClient() {
   const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  // One-time Privacy Acceptance Gate (shown once per browser/person)
+  // One-time Privacy Acceptance Gate (shown once per browser/person, right after splash)
   const [privacyModalOpen, setPrivacyModalOpen] = useState<boolean>(false);
-  // Interactive Script ("Guion") view toggles + quick Toma preview pop-up
-  const [showScriptTiming, setShowScriptTiming] = useState<boolean>(true);
-  const [showScriptTomaBreaks, setShowScriptTomaBreaks] = useState<boolean>(true);
-  const [showScriptDirection, setShowScriptDirection] = useState<boolean>(false);
-  const [showScriptPillars, setShowScriptPillars] = useState<boolean>(true);
+  // Interactive Script ("Guion") clean sheet toggles + hover preparation bar + quick Toma pop-up
+  const [showScriptSpeakers, setShowScriptSpeakers] = useState<boolean>(true);
+  const [showScriptCodes, setShowScriptCodes] = useState<boolean>(false);
+  const [hoveredScriptShotId, setHoveredScriptShotId] = useState<string | null>(null);
   const [scriptPreviewShotId, setScriptPreviewShotId] = useState<string | null>(null);
+  // Cinematographic Storyboard Sketch ("Dibujo") mode: global toggle + optional per-scene override
+  const [globalSketchMode, setGlobalSketchMode] = useState<boolean>(false);
+  const [sceneSketchOverrides, setSceneSketchOverrides] = useState<Record<string, boolean>>({});
+
+  const isSceneInSketchMode = useCallback(
+    (sceneId: string) =>
+      sceneSketchOverrides[sceneId] !== undefined ? sceneSketchOverrides[sceneId] : globalSketchMode,
+    [globalSketchMode, sceneSketchOverrides]
+  );
+
+  const toggleSceneSketchMode = useCallback(
+    (sceneId: string) => {
+      setSceneSketchOverrides((prev) => {
+        const cur = prev[sceneId] !== undefined ? prev[sceneId] : globalSketchMode;
+        return { ...prev, [sceneId]: !cur };
+      });
+    },
+    [globalSketchMode]
+  );
 
   useEffect(() => {
     try {
       const accepted = window.localStorage.getItem(PRIVACY_ACCEPTED_KEY);
       if (!accepted) {
-        const t = window.setTimeout(() => setPrivacyModalOpen(true), 1750);
+        const t = window.setTimeout(() => setPrivacyModalOpen(true), 2350);
         return () => window.clearTimeout(t);
       }
     } catch {}
@@ -1629,6 +1881,101 @@ export default function Zinc75StoryboardClient() {
     ]
   );
 
+  // Auto-save any unsaved Ficha / Notas edits when closing Take Editor (clicking X, outside, Esc, or stepping ‹/›)
+  const savePendingTextsIfDirty = useCallback(
+    (targetShot: StoryboardShot | null) => {
+      if (!targetShot) return;
+      const eff = getEffectiveShot(targetShot);
+      const savedNote = getEffectiveEditorNote(targetShot) || '';
+      const nextTitle = draftTitle.trim() || targetShot.title;
+      const nextScript = draftScript.trim() || targetShot.scriptLine;
+      const nextAction = draftVisualAction.trim() || targetShot.visualAction;
+      const nextLoc = draftLocationName.trim() || targetShot.locationName;
+      const nextSecId = draftCatalogSectionId.trim() || targetShot.catalogSectionId || '';
+      const nextNote = editorNoteDraft.trim();
+
+      const isDirty =
+        nextTitle !== eff.title ||
+        nextScript !== eff.scriptLine ||
+        nextAction !== eff.visualAction ||
+        nextLoc !== eff.locationName ||
+        nextSecId !== (eff.catalogSectionId || '') ||
+        nextNote !== savedNote.trim();
+
+      if (!isDirty) return;
+
+      const author = reviewerName.trim() || 'David (MANGOAMARGO)';
+      const now = new Date().toISOString();
+      const textPayload: ShotTextOverrideState = {
+        title: nextTitle,
+        scriptLine: nextScript,
+        visualAction: nextAction,
+        locationName: nextLoc,
+        catalogSectionId: nextSecId,
+      };
+      pushUndoSnapshot(targetShot.id, `Auto-guardado en ${targetShot.id}`);
+
+      const nextOverridesMap: Record<string, ShotTextOverrideState> = {
+        ...shotOverrides,
+        [targetShot.id]: { ...textPayload, updatedBy: author, updatedAt: now },
+      };
+      const nextEditorMap: Record<string, EditorNote> = { ...editorNotesByShot };
+      if (!nextNote) {
+        delete nextEditorMap[targetShot.id];
+      } else {
+        nextEditorMap[targetShot.id] = { note: nextNote, updatedBy: author, updatedAt: now };
+      }
+
+      setShotOverrides(nextOverridesMap);
+      setEditorNotesByShot(nextEditorMap);
+      persistLocalCache(shotStates, commentsByShot, nextEditorMap, undefined, undefined, nextOverridesMap);
+      showToast(`Cambios guardados automáticamente en ${targetShot.id} ✓`);
+
+      fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shotId: targetShot.id,
+          textOverrides: textPayload,
+          editorNote: nextNote,
+          updatedBy: author,
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { logEntry?: ActivityEntry } | null) => {
+          if (data?.logEntry) setActivityLog((prev) => [data.logEntry!, ...prev]);
+          setSyncState('cloud');
+        })
+        .catch(() => setSyncState('local'));
+    },
+    [
+      commentsByShot,
+      draftCatalogSectionId,
+      draftLocationName,
+      draftScript,
+      draftTitle,
+      draftVisualAction,
+      editorNoteDraft,
+      editorNotesByShot,
+      getEffectiveEditorNote,
+      getEffectiveShot,
+      persistLocalCache,
+      pushUndoSnapshot,
+      reviewerName,
+      shotOverrides,
+      shotStates,
+      showToast,
+    ]
+  );
+
+  const closeTakeEditor = useCallback(() => {
+    if (catalogPickerShotId) {
+      const current = STORYBOARD_SHOTS.find((s) => s.id === catalogPickerShotId) || null;
+      savePendingTextsIfDirty(current);
+    }
+    setCatalogPickerShotId(null);
+  }, [catalogPickerShotId, savePendingTextsIfDirty]);
+
   const handleAddStudioComment = useCallback(
     (e: React.FormEvent, targetShotId: string) => {
       e.preventDefault();
@@ -2063,10 +2410,12 @@ export default function Zinc75StoryboardClient() {
     if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen && !scriptPreviewShotId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (catalogPickerShotId) {
+          closeTakeEditor();
+        }
         setActiveCommentShotId(null);
         setPrepGuideOpen(false);
         setPdfMenuOpen(false);
-        setCatalogPickerShotId(null);
         setPillarsOpen(false);
         setRoleMenuOpen(false);
         setSceneMenuOpen(false);
@@ -2075,7 +2424,31 @@ export default function Zinc75StoryboardClient() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, pillarsOpen, roleMenuOpen, sceneMenuOpen, scriptPreviewShotId]);
+  }, [activeCommentShotId, prepGuideOpen, pdfMenuOpen, catalogPickerShotId, closeTakeEditor, pillarsOpen, roleMenuOpen, sceneMenuOpen, scriptPreviewShotId]);
+
+  // Global Ctrl+Z / Cmd+Z shortcut for multi-step Undo (never interferes with native text input undo)
+  useEffect(() => {
+    const onUndoKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (undoStack.length > 0) {
+        e.preventDefault();
+        handleUndoStep();
+      }
+    };
+    window.addEventListener('keydown', onUndoKey);
+    return () => window.removeEventListener('keydown', onUndoKey);
+  }, [undoStack.length, handleUndoStep]);
 
   useEffect(() => {
     if (!pdfMenuOpen && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen) return;
@@ -2366,10 +2739,10 @@ export default function Zinc75StoryboardClient() {
                   <span>App de Uso Privado</span>
                 </span>
                 <span
-                  title="Versión actual de la plataforma (se actualiza en cada ronda de ajustes)"
-                  className="inline-flex items-center rounded-full border border-[#FFC557]/35 bg-[#FFC557]/12 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#FFE09A]"
+                  title="Versión de la plataforma MANGOAMARGO"
+                  className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-400"
                 >
-                  {STORYBOARD_META.appVersion}
+                  App {STORYBOARD_META.appVersion}
                 </span>
               </div>
             )}
@@ -2541,7 +2914,7 @@ export default function Zinc75StoryboardClient() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#08090E]/75 via-[#08090E]/90 to-[#08090E] print:hidden" />
 
         <div className="relative mx-auto max-w-[1600px] px-4 py-8 sm:px-6 sm:py-10 print:py-4">
-          {/* Clean Kicker + Date + Version */}
+          {/* Clean Kicker + Date (App version lives cleanly next to App de Uso Privado, NOT here) */}
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557] print:text-amber-700">
               {STORYBOARD_META.kickerLabel}
@@ -2549,9 +2922,6 @@ export default function Zinc75StoryboardClient() {
             <span className="text-white/25 print:text-zinc-400">·</span>
             <span className="text-xs text-zinc-400 print:text-zinc-600">
               {STORYBOARD_META.dateLabel}
-            </span>
-            <span className="rounded-full border border-[#FFC557]/35 bg-[#FFC557]/12 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#FFE09A] print:border-zinc-300 print:bg-zinc-100 print:text-zinc-700">
-              {STORYBOARD_META.appVersion}
             </span>
           </div>
 
@@ -2854,326 +3224,328 @@ export default function Zinc75StoryboardClient() {
             </div>
 
             {viewMode === 'storyboard' && (
-              <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setStoryboardLayout('timeline')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                    storyboardLayout === 'timeline'
-                      ? 'bg-[#FFC557] text-[#111428] shadow'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Global Foto / Dibujo (Cinematographic Sketch) Switch */}
+                <div
+                  className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5"
+                  title="Alternar entre fotografías de referencia y vista de storyboard dibujado con notación cinematográfica de cámara"
                 >
-                  <GalleryHorizontalEnd className="h-3.5 w-3.5" />
-                  <span>Carrusel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStoryboardLayout('grid')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                    storyboardLayout === 'grid'
-                      ? 'bg-white text-[#08090E] shadow'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                  <span>Cuadrícula</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalSketchMode(false);
+                      setSceneSketchOverrides({});
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      !globalSketchMode && Object.values(sceneSketchOverrides).every((v) => !v)
+                        ? 'bg-white text-[#08090E] shadow'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    <span>Foto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalSketchMode(true);
+                      setSceneSketchOverrides({});
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      globalSketchMode
+                        ? 'bg-[#FFC557] text-[#111428] shadow'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Dibujo</span>
+                  </button>
+                </div>
+
+                {/* Layout Switch: Carrusel / Cuadrícula */}
+                <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setStoryboardLayout('timeline')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      storyboardLayout === 'timeline'
+                        ? 'bg-[#FFC557] text-[#111428] shadow'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <GalleryHorizontalEnd className="h-3.5 w-3.5" />
+                    <span>Carrusel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStoryboardLayout('grid')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                      storyboardLayout === 'grid'
+                        ? 'bg-white text-[#08090E] shadow'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    <span>Cuadrícula</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {/* VIEW 0 (NEW!): INTERACTIVE GUION / SCRIPT READER WITH LAYER TOGGLES + CLICK-TO-TOMA PREVIEW */}
+        {/* VIEW 0: CLEAN SINGLE-SHEET INTERACTIVE GUION (Hover any phrase to see scene prep · Click to open Toma) */}
         {viewMode === 'guion' && (
-          <div className="mx-auto max-w-5xl space-y-6">
-            {/* Script Header + Approved Proposal Badge + Layer Toggles */}
-            <div className="rounded-3xl border border-white/12 bg-gradient-to-br from-[#121625] via-[#0E111B] to-[#0B0D14] p-5 sm:p-7 space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-200">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>{STORYBOARD_META.proposalName}</span>
-                    </span>
-                    <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
-                      {STORYBOARD_META.balanceLabel} · {STORYBOARD_META.balanceSublabel}
-                    </span>
-                  </div>
-                  <h2 className="mt-2.5 text-2xl font-bold text-white sm:text-3xl">
-                    Guion Oficial — {STORYBOARD_META.heroMainTitle}
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-400 sm:text-sm">
-                    Tono conversacional, cálido y seguro (arquetipo Héroe Cuidador). Pasa el mouse o haz clic en cualquier frase para ver o editar su toma exacta.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cleanLines = STORYBOARD_SCENES.map(
-                        (sc) => `[${sc.speakerSubtitle} · ${sc.timeRange}]\n${sc.exactScript}`
-                      ).join('\n\n');
-                      navigator.clipboard
-                        .writeText(cleanLines)
-                        .then(() => showToast('Guion limpio copiado (listo para locutor o correo)'))
-                        .catch(() => showToast('No se pudo copiar'));
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/12 active:scale-[0.97] cursor-pointer"
-                  >
-                    <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
-                    <span>Copiar guion limpio</span>
-                  </button>
-                </div>
+          <div className="mx-auto max-w-4xl space-y-5">
+            {/* Compact Top Control Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-200">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{STORYBOARD_META.proposalName}</span>
+                </span>
+                <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-zinc-300">
+                  {STORYBOARD_META.balanceLabel}
+                </span>
               </div>
 
-              {/* Customizable Script Layer Controls (Clean Reading vs Full Technical) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
-                    Mostrar en guion:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowScriptTiming((v) => !v)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      showScriptTiming
-                        ? 'border-[#FFC557]/55 bg-[#FFC557]/18 text-[#FFE09A]'
-                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {showScriptTiming ? '✓ ' : ''}Escenas y tiempos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowScriptTomaBreaks((v) => !v)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      showScriptTomaBreaks
-                        ? 'border-[#FF6F57]/60 bg-[#FF6F57]/18 text-[#FFB4A6]'
-                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {showScriptTomaBreaks ? '✓ ' : ''}Tomas interactivas (T01–T26)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowScriptDirection((v) => !v)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      showScriptDirection
-                        ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {showScriptDirection ? '✓ ' : ''}Dirección visual y gráficos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowScriptPillars((v) => !v)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      showScriptPillars
-                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-200'
-                        : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {showScriptPillars ? '✓ ' : ''}Objetivo y pilares
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowScriptTiming(false);
-                      setShowScriptTomaBreaks(false);
-                      setShowScriptDirection(false);
-                      setShowScriptPillars(false);
-                    }}
-                    className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white cursor-pointer"
-                  >
-                    Lectura limpia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowScriptTiming(true);
-                      setShowScriptTomaBreaks(true);
-                      setShowScriptDirection(true);
-                      setShowScriptPillars(true);
-                    }}
-                    className="rounded-lg border border-[#FFC557]/40 bg-[#FFC557]/12 px-2.5 py-1 text-[11px] font-semibold text-[#FFE09A] hover:bg-[#FFC557]/20 cursor-pointer"
-                  >
-                    Técnico completo
-                  </button>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowScriptSpeakers((v) => !v)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                    showScriptSpeakers
+                      ? 'border-white/25 bg-white/10 text-white'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {showScriptSpeakers ? '✓ ' : ''}Etiquetas de voz
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowScriptCodes((v) => !v)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                    showScriptCodes
+                      ? 'border-[#FFC557]/55 bg-[#FFC557]/15 text-[#FFE09A]'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {showScriptCodes ? '✓ ' : ''}Códigos T01–T26
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanLines = STORYBOARD_SCENES.map(
+                      (sc) => `[${sc.speakerSubtitle}]\n${sc.exactScript}`
+                    ).join('\n\n');
+                    navigator.clipboard
+                      .writeText(cleanLines)
+                      .then(() => showToast('Guion limpio copiado ✓'))
+                      .catch(() => showToast('No se pudo copiar'));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/12 cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5 text-[#FFC557]" />
+                  <span>Copiar guion</span>
+                </button>
               </div>
             </div>
 
-            {/* Interactive Script Scenes */}
-            <div className="space-y-5">
-              {STORYBOARD_SCENES.map((scene) => {
-                const th = SCENE_THEMES[scene.theme];
-                const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+            {/* ONE SINGLE CLEAN EDITORIAL SCRIPT SHEET */}
+            <div className="overflow-hidden rounded-3xl border border-white/12 bg-[#0D1019] shadow-2xl">
+              {/* Sticky Live Hover Preparation Ribbon (zero layout shift!) */}
+              {(() => {
+                const hovRaw = hoveredScriptShotId
+                  ? STORYBOARD_SHOTS.find((s) => s.id === hoveredScriptShotId) || null
+                  : null;
+                const hovShot = hovRaw ? getEffectiveShot(hovRaw) : null;
+                const hovScene = hovRaw
+                  ? STORYBOARD_SCENES.find((sc) => sc.id === hovRaw.sceneId) || null
+                  : null;
+                const hovTheme = hovScene ? SCENE_THEMES[hovScene.theme] : null;
+                const hovSpec = hovShot ? getCinematographySpec(hovShot) : null;
 
                 return (
-                  <article
-                    key={scene.id}
-                    className={`rounded-3xl border ${th.wrapperBorder} bg-gradient-to-b ${th.headerBg} p-5 sm:p-6 space-y-4`}
+                  <div
+                    className={`sticky top-[58px] z-20 flex min-h-[54px] flex-wrap items-center justify-between gap-2 border-b px-5 py-3 backdrop-blur-xl transition-colors duration-200 sm:px-8 ${
+                      hovShot && hovTheme
+                        ? `${hovTheme.stickyBg} ${hovTheme.stickyBorder}`
+                        : 'border-white/10 bg-[#121625]/92'
+                    }`}
                   >
-                    {/* Scene Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {showScriptTiming && (
+                    {hovShot && hovScene && hovTheme ? (
+                      <>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                           <span
-                            className={`rounded-lg px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${th.badgeBg}`}
+                            className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase ${hovTheme.badgeBg}`}
                           >
-                            {scene.number}
+                            {hovScene.number}
                           </span>
-                        )}
-                        <span
-                          className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${
-                            SPEAKER_ACCENT[scene.speaker] ||
-                            'border-white/15 bg-white/5 text-zinc-200'
-                          }`}
-                        >
-                          {scene.speakerSubtitle}
-                        </span>
-                        {showScriptTiming && (
-                          <span className="text-xs font-semibold text-zinc-300">
-                            · {scene.chapterName}
+                          <span className="font-mono font-bold text-[#FFC557]">
+                            {hovShot.id} · {hovShot.timecode}
                           </span>
-                        )}
-                      </div>
-
-                      {showScriptTiming && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/35 px-3 py-1 font-mono text-xs text-zinc-200">
-                          <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
-                          {scene.timeRange} ({scene.durationLabel}) · {scene.shotsRange}
+                          <span className="truncate font-semibold text-white">
+                            {hovShot.title}
+                          </span>
+                          {hovSpec && (
+                            <span className="hidden rounded bg-black/45 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 md:inline">
+                              {hovSpec.shotScale} · {hovSpec.movementLabel}
+                            </span>
+                          )}
+                          <span className="hidden text-zinc-300 lg:inline">
+                            · {hovShot.locationName}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-semibold text-[#FFE09A]">
+                          Clic para abrir toma →
                         </span>
-                      )}
-                    </div>
-
-                    {/* Spoken Script — Either Pure Clean Reading OR Interactive Click-to-Toma Segments! */}
-                    {!showScriptTomaBreaks ? (
-                      <p
-                        className={`border-l-[3px] ${th.quoteBorder} pl-4 text-base font-medium leading-relaxed text-white sm:text-lg`}
-                      >
-                        {scene.exactScript}
-                      </p>
+                      </>
                     ) : (
-                      <div className="space-y-2.5">
-                        {sceneShots.map((rawShot) => {
-                          const eff = getEffectiveShot(rawShot);
-                          const { activePlanos } = getActiveSequence(rawShot);
-                          const thumb = activePlanos[0]?.src || '';
-                          const st = shotStates[rawShot.id]?.approvalStatus || 'pending';
+                      <div className="flex w-full items-center justify-between gap-2 text-xs text-zinc-400">
+                        <span>
+                          Pasa el cursor sobre cualquier frase para ver la preparación de su escena · Haz clic para ver o editar la toma.
+                        </span>
+                        <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
+                          {STORYBOARD_META.estimatedDuration} · 6 escenas
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
-                          return (
-                            <div
-                              key={rawShot.id}
-                              onClick={() => setScriptPreviewShotId(rawShot.id)}
-                              role="button"
-                              tabIndex={0}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setScriptPreviewShotId(rawShot.id);
-                                }
-                              }}
-                              className="group/line flex items-start gap-3.5 rounded-2xl border border-white/[0.07] bg-black/25 p-3.5 transition hover:border-[#FFC557]/55 hover:bg-white/[0.05] cursor-pointer"
+              {/* Flowing, Highly Legible Clean Script Body (Optimal 19px–21px editorial reading scale) */}
+              <div className="mx-auto max-w-[68ch] px-6 py-8 sm:px-10 sm:py-11">
+                <div className="mb-8 border-b border-white/[0.08] pb-5">
+                  <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    {STORYBOARD_META.heroMainTitle}
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Guion narrativo aprobado · Tono conversacional, cálido y seguro (arquetipo Héroe Cuidador)
+                  </p>
+                </div>
+
+                <div className="space-y-8">
+                  {STORYBOARD_SCENES.map((scene) => {
+                    const th = SCENE_THEMES[scene.theme];
+                    const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+                    const spokenShots = sceneShots.filter(
+                      (s) => !getEffectiveShot(s).scriptLine.trim().startsWith('[')
+                    );
+                    const captionShots = sceneShots.filter((s) =>
+                      getEffectiveShot(s).scriptLine.trim().startsWith('[')
+                    );
+                    const sceneStartsWithEllipsis = scene.exactScript.trim().startsWith('«...');
+                    const sceneEndsWithEllipsis = scene.exactScript.trim().endsWith('...»');
+                    const isSceneHovered =
+                      hoveredScriptShotId !== null &&
+                      sceneShots.some((s) => s.id === hoveredScriptShotId);
+
+                    return (
+                      <div
+                        key={scene.id}
+                        className={`rounded-2xl transition-colors duration-200 ${
+                          isSceneHovered ? 'bg-white/[0.025] -mx-3 px-3 py-2 -my-2' : ''
+                        }`}
+                      >
+                        {showScriptSpeakers && (
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-[11px] font-bold uppercase tracking-[0.14em] ${th.accentText}`}
                             >
-                              {/* Mini Live Frame Preview */}
-                              <div className="relative hidden w-28 shrink-0 overflow-hidden rounded-lg border border-white/12 bg-black sm:block">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={thumb}
-                                  alt={eff.id}
-                                  className="aspect-video w-full object-cover transition duration-300 group-hover/line:scale-105"
-                                />
-                                <span className="absolute bottom-1 left-1 rounded bg-black/80 px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-[#FFC557]">
-                                  {eff.id}
+                              {scene.speakerSubtitle}
+                            </span>
+                            <span className="font-mono text-[10.5px] text-zinc-500">
+                              · {scene.timeRange}
+                            </span>
+                          </div>
+                        )}
+
+                        <p className="text-[19px] font-normal leading-[1.88] tracking-[-0.004em] text-zinc-100 sm:text-[21px]">
+                          {spokenShots.map((rawShot, idx) => {
+                            const eff = getEffectiveShot(rawShot);
+                            const phrase = formatInlineScriptPhrase(
+                              eff.scriptLine,
+                              idx === 0,
+                              idx === spokenShots.length - 1,
+                              sceneStartsWithEllipsis,
+                              sceneEndsWithEllipsis
+                            );
+                            const isHov = hoveredScriptShotId === rawShot.id;
+                            const st = shotStates[rawShot.id]?.approvalStatus;
+
+                            return (
+                              <React.Fragment key={rawShot.id}>
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onMouseEnter={() => setHoveredScriptShotId(rawShot.id)}
+                                  onMouseLeave={() =>
+                                    setHoveredScriptShotId((cur) =>
+                                      cur === rawShot.id ? null : cur
+                                    )
+                                  }
+                                  onFocus={() => setHoveredScriptShotId(rawShot.id)}
+                                  onClick={() => setScriptPreviewShotId(rawShot.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setScriptPreviewShotId(rawShot.id);
+                                    }
+                                  }}
+                                  className={`inline cursor-pointer rounded-md px-0.5 py-0.5 transition-all duration-150 ${
+                                    isHov
+                                      ? 'bg-[#FFC557]/22 text-white underline decoration-[#FFC557] decoration-2 underline-offset-[5px] ring-1 ring-[#FFC557]/40'
+                                      : 'hover:bg-[#FFC557]/18 hover:text-white'
+                                  }`}
+                                >
+                                  {showScriptCodes && (
+                                    <sup className="mr-1 inline-flex items-center gap-0.5 rounded bg-[#FFC557]/18 px-1 py-0.2 font-mono text-[10px] font-bold text-[#FFC557] align-super">
+                                      {rawShot.id}
+                                      {st === 'changes' && (
+                                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#FFC557]" />
+                                      )}
+                                    </sup>
+                                  )}
+                                  {phrase}
                                 </span>
-                                {activePlanos.length > 1 && (
-                                  <span className="absolute top-1 right-1 rounded bg-black/80 px-1 py-0.2 text-[9px] font-bold text-white">
-                                    {activePlanos.length}P
-                                  </span>
-                                )}
-                              </div>
+                                {idx < spokenShots.length - 1 ? ' ' : ''}
+                              </React.Fragment>
+                            );
+                          })}
+                        </p>
 
-                              <div className="min-w-0 flex-1 space-y-1.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="rounded bg-[#FFC557]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
-                                      {eff.id} · {eff.timecode}
-                                    </span>
-                                    <span className="text-xs font-semibold text-zinc-300">
-                                      {eff.title}
-                                    </span>
-                                    {st === 'approved' && (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                                        <Check className="h-2.5 w-2.5" /> Aprobada
-                                      </span>
-                                    )}
-                                    {st === 'changes' && (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFC557]/20 px-2 py-0.5 text-[10px] font-semibold text-[#FFE09A]">
-                                        <Flag className="h-2.5 w-2.5" /> Ajuste
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-[#FFC557]/35 bg-[#FFC557]/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FFE09A] opacity-70 transition group-hover/line:opacity-100 group-hover/line:bg-[#FFC557] group-hover/line:text-[#111428]">
-                                    <span>Ver / Editar toma</span>
-                                    <ChevronRight className="h-3 w-3" />
-                                  </span>
-                                </div>
-
-                                <p className="text-sm font-medium italic leading-relaxed text-[#FFE6AC] sm:text-base">
-                                  {eff.scriptLine}
-                                </p>
-
-                                {showScriptDirection && (
-                                  <div className="mt-2 grid gap-2 pt-1 text-xs sm:grid-cols-2">
-                                    <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 text-zinc-300">
-                                      <span className="font-semibold text-white">Visual: </span>
-                                      {eff.visualAction}
-                                    </div>
-                                    <div className="rounded-lg border border-violet-400/20 bg-violet-500/[0.08] px-2.5 py-2 text-violet-100">
-                                      <span className="font-semibold text-violet-200">
-                                        Gráficos / Editor:{' '}
-                                      </span>
-                                      <span className="whitespace-pre-line">
-                                        {getEffectiveEditorNote(rawShot)}
-                                      </span>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
+                        {captionShots.map((rawShot) => {
+                          const eff = getEffectiveShot(rawShot);
+                          const isHov = hoveredScriptShotId === rawShot.id;
+                          return (
+                            <div key={rawShot.id} className="mt-4">
+                              <button
+                                type="button"
+                                onMouseEnter={() => setHoveredScriptShotId(rawShot.id)}
+                                onMouseLeave={() =>
+                                  setHoveredScriptShotId((cur) =>
+                                    cur === rawShot.id ? null : cur
+                                  )
+                                }
+                                onClick={() => setScriptPreviewShotId(rawShot.id)}
+                                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 font-mono text-xs font-semibold transition cursor-pointer ${
+                                  isHov
+                                    ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFE09A]'
+                                    : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/55 hover:text-white'
+                                }`}
+                              >
+                                <Sparkles className="h-3.5 w-3.5 text-[#FFC557]" />
+                                <span>{eff.scriptLine}</span>
+                              </button>
                             </div>
                           );
                         })}
                       </div>
-                    )}
-
-                    {/* Optional Objective & Message Pillars per Scene */}
-                    {showScriptPillars && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
-                        <span>
-                          <strong className={th.accentText}>Objetivo:</strong> {scene.narrativeGoal}
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {scene.messagePillars.map((p) => (
-                            <span
-                              key={p}
-                              className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-zinc-300"
-                            >
-                              {p}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -3240,10 +3612,38 @@ export default function Zinc75StoryboardClient() {
                             {scene.speakerSubtitle}
                           </span>
                         </div>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/40 px-3 py-1 font-mono text-xs font-semibold text-zinc-200">
-                          <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
-                          {scene.timeRange} ({scene.durationLabel})
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSceneSketchMode(scene.id)}
+                            title={
+                              isSceneInSketchMode(scene.id)
+                                ? 'Volver a fotos de referencia en esta escena'
+                                : 'Ver esta escena como storyboard dibujado con notación de cámara'
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
+                              isSceneInSketchMode(scene.id)
+                                ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                                : 'border-white/12 bg-black/35 text-zinc-300 hover:border-white/25 hover:text-white'
+                            }`}
+                          >
+                            {isSceneInSketchMode(scene.id) ? (
+                              <>
+                                <ImageIcon className="h-3 w-3 text-[#FFC557]" />
+                                <span>Foto</span>
+                              </>
+                            ) : (
+                              <>
+                                <Pencil className="h-3 w-3 text-[#FFC557]" />
+                                <span>Dibujo</span>
+                              </>
+                            )}
+                          </button>
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/40 px-3 py-1 font-mono text-xs font-semibold text-zinc-200">
+                            <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
+                            {scene.timeRange} ({scene.durationLabel})
+                          </span>
+                        </div>
                       </div>
 
                       <blockquote
@@ -3322,6 +3722,9 @@ export default function Zinc75StoryboardClient() {
                         const status: ApprovalStatus = st?.approvalStatus || 'pending';
                         const shotComments = commentsByShot[shot.id] || [];
 
+                        const sceneSketch = isSceneInSketchMode(scene.id);
+                        const cinemaSpec = getCinematographySpec(shot);
+
                         const renderSeqPhotoPanel = (
                           seqOpt: EffectiveShotOption,
                           seqIdx: number,
@@ -3330,62 +3733,15 @@ export default function Zinc75StoryboardClient() {
                           const seqBlocked =
                             isOptionExcludedHere(shot.id, seqOpt) ||
                             isOptionCatalogVetoed(seqOpt);
-                          const isBeingDragged =
-                            draggingSeqChip?.shotId === shot.id &&
-                            draggingSeqChip.fromIdx === seqIdx;
-                          const isDropTarget =
-                            dragOverSeqChip?.shotId === shot.id &&
-                            dragOverSeqChip.toIdx === seqIdx &&
-                            draggingSeqChip?.fromIdx !== seqIdx;
 
                           return (
-                            <div
+                            <button
                               key={seqOpt.id}
-                              draggable
-                              data-no-drag="true"
+                              type="button"
+                              data-allow-drag="true"
                               onClick={() => setLightboxIdx(lbIndex)}
-                              onDragStart={(e) => {
-                                e.stopPropagation();
-                                e.dataTransfer.effectAllowed = 'move';
-                                e.dataTransfer.setData('text/plain', String(seqIdx));
-                                setDraggingSeqChip({ shotId: shot.id, fromIdx: seqIdx });
-                              }}
-                              onDragOver={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                e.dataTransfer.dropEffect = 'move';
-                                if (
-                                  draggingSeqChip?.shotId === shot.id &&
-                                  dragOverSeqChip?.toIdx !== seqIdx
-                                ) {
-                                  setDragOverSeqChip({ shotId: shot.id, toIdx: seqIdx });
-                                }
-                              }}
-                              onDrop={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                if (draggingSeqChip?.shotId === shot.id) {
-                                  handleReorderSequence(
-                                    shot,
-                                    draggingSeqChip.fromIdx,
-                                    seqIdx
-                                  );
-                                }
-                                setDraggingSeqChip(null);
-                                setDragOverSeqChip(null);
-                              }}
-                              onDragEnd={() => {
-                                setDraggingSeqChip(null);
-                                setDragOverSeqChip(null);
-                              }}
-                              title={`Plano ${seqIdx + 1}: arrastra esta foto sobre otra para cambiar su orden, o haz clic para ampliar`}
-                              className={`relative w-full overflow-hidden bg-black transition cursor-grab active:cursor-grabbing ${aspectClass} ${
-                                isBeingDragged ? 'opacity-40 scale-[0.98]' : ''
-                              } ${
-                                isDropTarget
-                                  ? 'ring-2 ring-inset ring-[#FFC557] z-10'
-                                  : ''
-                              }`}
+                              title={`Plano ${seqIdx + 1}: clic para ampliar (usa "Editar" para cambiar o reordenar planos)`}
+                              className={`relative w-full overflow-hidden bg-black text-left transition cursor-zoom-in ${aspectClass}`}
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
@@ -3394,17 +3750,13 @@ export default function Zinc75StoryboardClient() {
                                 draggable={false}
                                 className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.02] ${
                                   seqBlocked ? 'grayscale opacity-30' : ''
+                                } ${
+                                  sceneSketch
+                                    ? 'grayscale contrast-[1.7] brightness-[1.12]'
+                                    : ''
                                 }`}
                               />
-                              {isDropTarget && (
-                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#FFC557]/25 backdrop-blur-[1px]">
-                                  <span className="rounded-full bg-[#111428]/90 px-3 py-1 text-xs font-bold text-[#FFC557] shadow-lg">
-                                    Soltar aquí → Plano {seqIdx + 1}
-                                  </span>
-                                </div>
-                              )}
                               <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur">
-                                <GripVertical className="h-3 w-3 opacity-70" />
                                 <span>{seqIdx + 1}</span>
                                 {seqOpt.catalogId && (
                                   <span className="font-normal text-zinc-200">
@@ -3412,7 +3764,7 @@ export default function Zinc75StoryboardClient() {
                                   </span>
                                 )}
                               </span>
-                            </div>
+                            </button>
                           );
                         };
 
@@ -3431,7 +3783,7 @@ export default function Zinc75StoryboardClient() {
                                   : `border-white/10 ${th.cardHover}`
                             }`}
                           >
-                            {/* Clean Cinema Frame: Single 16:9 OR Direct-Draggable 2-Plano / 3-Plano Layout */}
+                            {/* Clean Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout (read-only view; edit in Take Editor) */}
                             <div
                               className={`relative w-full overflow-hidden bg-black ${
                                 isSequence && sequenceOptions.length === 3
@@ -3482,9 +3834,18 @@ export default function Zinc75StoryboardClient() {
                                     draggable={false}
                                     className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
                                       activeBlocked ? 'grayscale opacity-30' : ''
+                                    } ${
+                                      sceneSketch
+                                        ? 'grayscale contrast-[1.7] brightness-[1.12]'
+                                        : ''
                                     }`}
                                   />
                                 </button>
+                              )}
+
+                              {/* Authentic Cinematographic Storyboard Sketch Overlay when Dibujo mode is active */}
+                              {sceneSketch && !activeBlocked && (
+                                <CinemaSketchOverlay spec={cinemaSpec} />
                               )}
 
                               {/* Translucent veil when single shot is excluded here or removed from catalog */}
@@ -3507,14 +3868,14 @@ export default function Zinc75StoryboardClient() {
                               )}
 
                               {/* Minimal Top Overlay */}
-                              <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
-                                <span className="rounded-md bg-black/75 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557] backdrop-blur-md">
+                              <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-start justify-between gap-2">
+                                <span className="rounded-md bg-black/78 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557] backdrop-blur-md">
                                   {shot.id} · {shot.timecode}
                                 </span>
                                 {isSequence ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-black/80 border border-[#FFC557]/45 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FFE09A] backdrop-blur-md">
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FFE09A] backdrop-blur-md">
                                     <Layers className="h-3 w-3 text-[#FFC557]" />
-                                    {sequenceOptions.length} planos · arrastra para ordenar
+                                    {sequenceOptions.length} planos
                                   </span>
                                 ) : (
                                   primaryOpt?.isConcept && (
@@ -3524,212 +3885,6 @@ export default function Zinc75StoryboardClient() {
                                     </span>
                                   )
                                 )}
-                              </div>
-
-                              {/* Bottom-Right Two-Tier Discard Controls (in single-shot mode) */}
-                              {!isSequence && (
-                                <div className="absolute right-2 bottom-2 z-10 flex flex-wrap items-center justify-end gap-1.5">
-                                  {activeBlocked ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (activeCatalogVetoed) {
-                                          handleToggleCatalogVeto(shot, primaryOpt);
-                                        } else {
-                                          handleToggleExcludeHere(shot, primaryOpt);
-                                        }
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md transition hover:bg-emerald-500 cursor-pointer"
-                                    >
-                                      <RotateCcw className="h-3 w-3" />
-                                      <span>Restaurar</span>
-                                    </button>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleToggleExcludeHere(shot, primaryOpt);
-                                        }}
-                                        title="Descartar esta foto solo en esta toma (seguirá disponible en el catálogo y otras escenas)"
-                                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-amber-400/60 hover:bg-amber-500/85 hover:text-[#111428] cursor-pointer"
-                                      >
-                                        <X className="h-3 w-3" />
-                                        <span>No usar aquí</span>
-                                      </button>
-                                      {primaryOpt?.catalogShotKey && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleToggleCatalogVeto(shot, primaryOpt);
-                                          }}
-                                          title="Quitar esta foto del catálogo visible (se oculta para el cliente, siempre recuperable desde Studio)"
-                                          className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 opacity-0 backdrop-blur-md transition group-hover:opacity-100 hover:border-rose-400/65 hover:bg-rose-600/90 hover:text-white cursor-pointer"
-                                        >
-                                          <Ban className="h-3 w-3" />
-                                          <span>Quitar del catálogo</span>
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Always-On Sequence Bar: Active Planos (draggable) + Add More / Full Catalog Pop-up */}
-                            <div
-                              data-no-drag="true"
-                              className="space-y-2 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5"
-                            >
-                              {/* Row 1: Active Planos in exact playback order (drag chips OR photos directly!) */}
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#FFC557]">
-                                  {isSequence ? 'Secuencia:' : 'Plano:'}
-                                </span>
-                                {activePlanos.map((seqOpt, seqIdx) => {
-                                  const isBeingDragged =
-                                    draggingSeqChip?.shotId === shot.id &&
-                                    draggingSeqChip.fromIdx === seqIdx;
-                                  const isDropTarget =
-                                    dragOverSeqChip?.shotId === shot.id &&
-                                    dragOverSeqChip.toIdx === seqIdx &&
-                                    draggingSeqChip?.fromIdx !== seqIdx;
-                                  const shortLabel = seqOpt.isConcept
-                                    ? 'Concepto'
-                                    : seqOpt.catalogId
-                                      ? `#${seqOpt.catalogId}`
-                                      : seqOpt.label;
-
-                                  return (
-                                    <div
-                                      key={seqOpt.id}
-                                      draggable={isSequence}
-                                      onDragStart={(e) => {
-                                        if (!isSequence) return;
-                                        e.dataTransfer.effectAllowed = 'move';
-                                        e.dataTransfer.setData('text/plain', String(seqIdx));
-                                        setDraggingSeqChip({ shotId: shot.id, fromIdx: seqIdx });
-                                      }}
-                                      onDragOver={(e) => {
-                                        if (!isSequence) return;
-                                        e.preventDefault();
-                                        e.dataTransfer.dropEffect = 'move';
-                                        if (
-                                          draggingSeqChip?.shotId === shot.id &&
-                                          dragOverSeqChip?.toIdx !== seqIdx
-                                        ) {
-                                          setDragOverSeqChip({ shotId: shot.id, toIdx: seqIdx });
-                                        }
-                                      }}
-                                      onDrop={(e) => {
-                                        if (!isSequence) return;
-                                        e.preventDefault();
-                                        if (draggingSeqChip?.shotId === shot.id) {
-                                          handleReorderSequence(
-                                            shot,
-                                            draggingSeqChip.fromIdx,
-                                            seqIdx
-                                          );
-                                        }
-                                        setDraggingSeqChip(null);
-                                        setDragOverSeqChip(null);
-                                      }}
-                                      onDragEnd={() => {
-                                        setDraggingSeqChip(null);
-                                        setDragOverSeqChip(null);
-                                      }}
-                                      title={
-                                        isSequence
-                                          ? 'Arrastra para cambiar el orden (o arrastra directo la foto arriba)'
-                                          : seqOpt.label
-                                      }
-                                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition ${
-                                        isSequence ? 'cursor-grab active:cursor-grabbing' : ''
-                                      } ${
-                                        isBeingDragged
-                                          ? 'opacity-45 bg-[#FFC557] text-[#0B0D14]'
-                                          : isDropTarget
-                                            ? 'bg-[#FF6F57] text-white ring-2 ring-[#FFC557] scale-105'
-                                            : 'bg-[#FFC557] text-[#0B0D14] shadow-sm'
-                                      }`}
-                                    >
-                                      {isSequence && (
-                                        <GripVertical className="h-3 w-3 opacity-65" />
-                                      )}
-                                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#111428] text-[9.5px] font-bold text-[#FFC557]">
-                                        {seqIdx + 1}
-                                      </span>
-                                      <span>{shortLabel}</span>
-                                      {isSequence && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleRemoveFromSequence(shot, seqOpt.id);
-                                          }}
-                                          title="Quitar este plano de la secuencia"
-                                          className="ml-0.5 rounded-full p-0.5 text-[#111428]/70 hover:bg-black/20 hover:text-[#111428] cursor-pointer"
-                                        >
-                                          <X className="h-2.5 w-2.5" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-
-                              {/* Row 2: Add more planos (suggested options + Full Filtered Catalog Pop-up) */}
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[10px] font-medium text-zinc-500">
-                                  Agregar:
-                                </span>
-                                {allOptions
-                                  .filter(
-                                    (o) => !activePlanos.some((so) => so.id === o.id)
-                                  )
-                                  .map((opt) => {
-                                    const optExcluded = isOptionExcludedHere(shot.id, opt);
-                                    const optVetoed = isOptionCatalogVetoed(opt);
-                                    const shortPill = opt.isConcept
-                                      ? 'Concepto'
-                                      : opt.catalogId
-                                        ? `#${opt.catalogId}`
-                                        : opt.label;
-                                    return (
-                                      <button
-                                        key={opt.id}
-                                        type="button"
-                                        onClick={() => handleAddToSequence(shot, opt)}
-                                        title={
-                                          optVetoed
-                                            ? `${opt.label} (Quitada del catálogo)`
-                                            : `Agregar "${opt.label}" como siguiente plano`
-                                        }
-                                        className={`inline-flex items-center gap-0.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                                          optVetoed
-                                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-70'
-                                            : optExcluded
-                                              ? 'border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-70'
-                                              : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/50 hover:text-white'
-                                        }`}
-                                      >
-                                        <Plus className="h-2.5 w-2.5 text-[#FFC557]" />
-                                        <span>{shortPill}</span>
-                                      </button>
-                                    );
-                                  })}
-                                <button
-                                  type="button"
-                                  onClick={() => openCatalogPickerForShot(shot)}
-                                  title="Abrir el catálogo completo con filtros para agregar fotos a esta toma"
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[10.5px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                  <span>Catálogo</span>
-                                </button>
                               </div>
                             </div>
 
@@ -3882,40 +4037,44 @@ export default function Zinc75StoryboardClient() {
                                 </div>
                               </div>
 
-                              {/* Unified 2-Button Action Bar */}
+                              {/* Unified Clean 2-Button Action Bar: Aprobar (+ subtle amber dot if flagged) | Always "Editar" */}
                               <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
-                                <button
-                                  type="button"
-                                  onClick={() => handleSetApproval(shot.id, 'approved')}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                                    status === 'approved'
-                                      ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
-                                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-emerald-400/40 hover:text-emerald-200'
-                                  }`}
-                                  title="Marcar toma como aprobada"
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                  <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
-                                </button>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetApproval(shot.id, 'approved')}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                      status === 'approved'
+                                        ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
+                                        : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-emerald-400/40 hover:text-emerald-200'
+                                    }`}
+                                    title="Marcar toma como aprobada"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
+                                  </button>
+
+                                  {status === 'changes' && (
+                                    <span
+                                      title="Esta toma tiene un aviso de ajuste por revisar"
+                                      className="inline-flex items-center gap-1.5 rounded-full border border-[#FFC557]/40 bg-[#FFC557]/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#FFE09A]"
+                                    >
+                                      <span className="h-1.5 w-1.5 rounded-full bg-[#FFC557]" />
+                                      <span>Ajuste</span>
+                                    </span>
+                                  )}
+                                </div>
 
                                 <button
                                   type="button"
-                                  onClick={() => openCatalogPickerForShot(rawShot, 'textos')}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                                    status === 'changes'
-                                      ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                                      : shotComments.length > 0
-                                        ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/30 hover:bg-white/[0.08]'
-                                  }`}
-                                  title="Editar toma completa: cambiar imágenes/secuencia, textos, guion, locación, gráficos y comentarios"
+                                  onClick={() => openCatalogPickerForShot(rawShot, 'planos')}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-[#FFC557]/55 hover:bg-[#FFC557]/12 hover:text-white cursor-pointer"
+                                  title="Abrir Take Editor: cambiar fotos/planos del catálogo, ficha, gráficos y comentarios"
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                  <span>
-                                    {status === 'changes' ? 'Con ajuste' : 'Editar toma'}
-                                  </span>
+                                  <Pencil className="h-3.5 w-3.5 text-[#FFC557]" />
+                                  <span>Editar</span>
                                   {shotComments.length > 0 && (
-                                    <span className="ml-0.5 rounded-full bg-black/35 px-1.5 py-0.2 text-[10px]">
+                                    <span className="ml-0.5 rounded-full bg-white/15 px-1.5 py-0.2 text-[10px] text-zinc-100">
                                       {shotComments.length}
                                     </span>
                                   )}
@@ -4397,6 +4556,9 @@ export default function Zinc75StoryboardClient() {
         </div>
         <div className="mt-1 text-[11px] text-zinc-500/80">
           {STORYBOARD_META.privacyNotice}
+        </div>
+        <div className="mt-2 font-mono text-[10px] text-zinc-600">
+          MANGOAMARGO Studio · App {STORYBOARD_META.appVersion}
         </div>
       </footer>
 
@@ -5101,7 +5263,7 @@ export default function Zinc75StoryboardClient() {
       {activePickerShot && (
         <div
           className="fixed inset-0 z-[55] flex items-center justify-center bg-[#040509]/86 p-2 backdrop-blur-md sm:p-4 print:hidden"
-          onClick={() => setCatalogPickerShotId(null)}
+          onClick={closeTakeEditor}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -5193,6 +5355,7 @@ export default function Zinc75StoryboardClient() {
                         <button
                           type="button"
                           onClick={() => {
+                            savePendingTextsIfDirty(activePickerShot);
                             const prevShot =
                               STORYBOARD_SHOTS[
                                 (shotIdx - 1 + STORYBOARD_SHOTS.length) % STORYBOARD_SHOTS.length
@@ -5207,6 +5370,7 @@ export default function Zinc75StoryboardClient() {
                         <button
                           type="button"
                           onClick={() => {
+                            savePendingTextsIfDirty(activePickerShot);
                             const nextShot =
                               STORYBOARD_SHOTS[(shotIdx + 1) % STORYBOARD_SHOTS.length];
                             openCatalogPickerForShot(nextShot, studioTab);
@@ -5653,11 +5817,11 @@ export default function Zinc75StoryboardClient() {
                   <div className="border-t border-white/10 bg-[#080A10] px-4 py-2.5">
                     <button
                       type="button"
-                      onClick={() => setCatalogPickerShotId(null)}
+                      onClick={closeTakeEditor}
                       className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-2 text-xs font-bold text-[#111428] shadow-lg transition hover:brightness-105 cursor-pointer"
                     >
                       <Check className="h-4 w-4" />
-                      <span>Listo · Volver al Storyboard</span>
+                      <span>Listo · Guardar y volver</span>
                     </button>
                   </div>
                 </aside>
@@ -5673,12 +5837,12 @@ export default function Zinc75StoryboardClient() {
                     Catálogo Completo · Zinc Nacional
                   </span>
                   <span className="hidden text-xs text-zinc-400 sm:inline">
-                    — arrastra cualquier foto al Plano 1, 2 o 3 de la izquierda (o haz clic)
+                    — arrastra cualquier foto al Plano 1, 2 o 3 de la izquierda (o haz clic) · Ctrl+Z deshace
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCatalogPickerShotId(null)}
+                  onClick={closeTakeEditor}
                   className="rounded-lg border border-white/12 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />

@@ -141,7 +141,7 @@ function conceptOpt(id: string, filename: string, shortDesc: string): ShotVisual
 export const STORYBOARD_META = {
   slug: 'zinc-nacional-75',
   /** Incrementar +0.1 cada vez que David envíe una ronda de ajustes */
-  appVersion: 'v1.7',
+  appVersion: 'v1.8',
   kickerLabel: 'Escaleta y Storyboard Visual',
   heroMainTitle: '75 Años Zinc Nacional',
   heroSubtitle: 'Video Institucional Conmemorativo',

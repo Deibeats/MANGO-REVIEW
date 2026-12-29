@@ -31,8 +31,8 @@ export default function MangoSplash({
   const [phase, setPhase] = useState<'visible' | 'fading' | 'gone'>('visible');
 
   useEffect(() => {
-    const tFade = window.setTimeout(() => setPhase('fading'), 1300);
-    const tGone = window.setTimeout(() => setPhase('gone'), 1800);
+    const tFade = window.setTimeout(() => setPhase('fading'), 1760);
+    const tGone = window.setTimeout(() => setPhase('gone'), 2430);
     return () => {
       window.clearTimeout(tFade);
       window.clearTimeout(tGone);
