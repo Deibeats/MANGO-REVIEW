@@ -24,7 +24,7 @@ export default function RedAmbientalCatalog() {
       heroTitlePrefix: 'Catálogo Visual',
       heroTitleAccent: 'Red Ambiental',
       heroDescription:
-        'Selección curada de entregables 2025–2026 organizada por Unidad de Negocio (Domiciliaria, I&C Carga Frontal y Lateral, CIPRES, RP/RPBI y Cultura/ESR). Filtra por unidad, formato 16:9 / 9:16 y acciones clave como recolección de bolsa o carga de contenedores.',
+        'Catálogo de referencia por unidad de negocio para la selección de tomas en proyectos audiovisuales. Esta muestra no representa la totalidad del archivo fotográfico y de video disponible.',
       heroBgSrc,
       csvFilename: 'CATALOGO_UNIDADES_RED_AMBIENTAL.csv',
       tiersLabelPlural: 'Unidades',

@@ -27,11 +27,11 @@ export default function ZincLocationCatalog() {
       clientName: 'Zinc Nacional',
       clientLogoSrc: '/catalogo/zinc-nacional/brand/zinc-nacional-white.png',
       clientLogoAlt: 'Zinc Nacional',
-      kicker: 'Scouting Visual · Storyboard & Escaleta',
+      kicker: 'Scouting Visual',
       heroTitlePrefix: 'Catálogo de Locaciones',
       heroTitleAccent: 'Zinc Nacional',
       heroDescription:
-        'Organizado en 3 categorías: Planta Zinc Nacional (incluyendo Vivero y Campos), Cartoncillo (incluye Clarificador) y Locaciones Externas. Combina filtros de 16:9 / 9:16, Interior/Exterior, plano, luz y elementos para armar tu escaleta.',
+        'Catálogo de referencia para la selección de locaciones y tomas en proyectos audiovisuales. Esta muestra no representa la totalidad del archivo fotográfico y de video disponible.',
       heroBgSrc,
       csvFilename: 'CATALOGO_LOCACIONES_ZINC_NACIONAL.csv',
       tiersLabelPlural: 'Categorías',

@@ -1693,7 +1693,10 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               className="h-4.5 w-auto opacity-80"
             />
           </div>
-          <div>Catálogo Visual · Producción Audiovisual</div>
+          <div className="text-center sm:text-right leading-relaxed text-zinc-400">
+            © {new Date().getFullYear()} Derechos reservados. Todo el material aquí expuesto es
+            propiedad de MANGOAMARGO y {config.clientName}.
+          </div>
         </footer>
       </main>
 
