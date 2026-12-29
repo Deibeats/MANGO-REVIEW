@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowRight,
   Ban,
   CalendarDays,
   Check,
@@ -2435,45 +2434,6 @@ export default function Zinc75StoryboardClient() {
                                   )}
                                 </button>
                               </div>
-
-                              {/* Option 2: Subtle Cinematic Transition Pill ONLY on key narrative pivots */}
-                              {shot.transitionOut && (
-                                <div
-                                  title={shot.transitionOut.detail}
-                                  className="group/tr mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-gradient-to-r from-white/[0.03] via-[#FFC557]/[0.06] to-white/[0.02] px-3 py-2 text-[11px] transition-colors hover:border-[#FFC557]/35 hover:from-[#FFC557]/[0.08]"
-                                >
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    <span
-                                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-                                        shot.transitionOut.type === 'dissolve'
-                                          ? 'bg-violet-500/25 text-violet-200'
-                                          : shot.transitionOut.type === 'wipe'
-                                            ? 'bg-sky-500/25 text-sky-200'
-                                            : shot.transitionOut.type === 'match'
-                                              ? 'bg-[#FF6F57]/25 text-[#FFB4A6]'
-                                              : shot.transitionOut.type === 'fade'
-                                                ? 'bg-[#FFC557]/25 text-[#FFE09A]'
-                                                : 'bg-emerald-500/25 text-emerald-200'
-                                      }`}
-                                    >
-                                      <ArrowRight className="h-3 w-3 transition-transform duration-300 group-hover/tr:translate-x-0.5" />
-                                    </span>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="truncate font-semibold text-zinc-100">
-                                          {shot.transitionOut.label}
-                                        </span>
-                                        <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#FFC557]">
-                                          → {shot.transitionOut.toShotId}
-                                        </span>
-                                      </div>
-                                      <p className="truncate text-[10.5px] text-zinc-400">
-                                        {shot.transitionOut.detail}
-                                      </p>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
                             </div>
                           </article>
                         );
