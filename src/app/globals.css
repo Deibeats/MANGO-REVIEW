@@ -54,6 +54,37 @@
   scrollbar-width: none;
 }
 
+@keyframes mangoFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mangoBarExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.animate-mango-fade-up {
+  animation: mangoFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-mango-bar {
+  transform-origin: center;
+  animation: mangoBarExpand 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
 @media print {
   @page {
     size: landscape;

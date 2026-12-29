@@ -100,8 +100,10 @@ interface ActivityEntry {
 
 const EDITOR_QUICK_CHIPS = [
   'Shape gráfico de Zinc Nacional en pantalla',
+  'Shape pasando por detrás del sujeto (profundidad / máscara)',
+  'Palabras clave / texto en pantalla',
   'Pleca / Lower third (Nombre y puesto)',
-  'Gráfico o dato clave superpuesto',
+  'Sellos de certificaciones (ISO / Normativa)',
   'Logo / Sello conmemorativo 75 Años',
 ];
 
@@ -150,6 +152,17 @@ export default function Zinc75StoryboardClient() {
   const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [splashPhase, setSplashPhase] = useState<'visible' | 'fading' | 'gone'>('visible');
+
+  // Smooth "Powered by MANGOAMARGO" welcome animation (~1.6s total, click to skip)
+  useEffect(() => {
+    const tFade = setTimeout(() => setSplashPhase('fading'), 1250);
+    const tGone = setTimeout(() => setSplashPhase('gone'), 1750);
+    return () => {
+      clearTimeout(tFade);
+      clearTimeout(tGone);
+    };
+  }, []);
 
   // Cloud-synced state (option index, approvals, discrete comments, editor notes, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
@@ -303,12 +316,22 @@ export default function Zinc75StoryboardClient() {
     selectProfileIdentity(`Invitado: ${nameDraft.trim()}`);
   };
 
+  const getEffectiveEditorNote = useCallback(
+    (shot: StoryboardShot) => {
+      const saved = editorNotesByShot[shot.id];
+      return saved ? saved.note : shot.defaultEditorNote;
+    },
+    [editorNotesByShot]
+  );
+
   const openShotDrawer = useCallback(
     (shotId: string, tab: 'comments' | 'editor' = 'comments') => {
       setActiveCommentShotId(shotId);
       setDrawerTab(shotId === '__GLOBAL__' ? 'comments' : tab);
       setCommentDraft('');
-      setEditorNoteDraft(editorNotesByShot[shotId]?.note || '');
+      const shotObj = STORYBOARD_SHOTS.find((s) => s.id === shotId);
+      const saved = editorNotesByShot[shotId]?.note;
+      setEditorNoteDraft(saved !== undefined ? saved : shotObj?.defaultEditorNote || '');
     },
     [editorNotesByShot]
   );
@@ -382,6 +405,9 @@ export default function Zinc75StoryboardClient() {
       const nextStatus: ApprovalStatus = currentStatus === targetStatus ? 'pending' : targetStatus;
 
       requireReviewerName(async (author) => {
+        if (shotId !== '__GLOBAL__' && nextStatus === 'changes') {
+          openShotDrawer(shotId, 'comments');
+        }
         const now = new Date().toISOString();
         setShotStates((prev) => {
           const current = prev[shotId] || {
@@ -746,9 +772,8 @@ export default function Zinc75StoryboardClient() {
       'Locación',
       'Opción visual seleccionada',
       'Acción y Encuadre',
-      'Luz y Ambiente',
-      'Observaciones',
       'Notas para Editor (Gráficos / Shapes)',
+      'Observaciones de la Escena',
       'Tipo',
       'Pilares de Mensaje',
       'Estado Aprobación',
@@ -757,12 +782,13 @@ export default function Zinc75StoryboardClient() {
     const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = STORYBOARD_SHOTS.map((s) => {
       const { option } = getActiveOption(s);
+      const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === s.sceneId);
       const st = shotStates[s.id]?.approvalStatus || 'pending';
       const stLabel = st === 'approved' ? 'Aprobada' : st === 'changes' ? 'Con ajuste' : 'Pendiente';
       const cmts = (commentsByShot[s.id] || [])
         .map((c) => `${c.authorName}: ${c.body}`)
         .join(' | ');
-      const edNote = editorNotesByShot[s.id]?.note || '';
+      const edNote = getEffectiveEditorNote(s);
       return [
         s.id,
         s.sceneId,
@@ -773,9 +799,8 @@ export default function Zinc75StoryboardClient() {
         s.locationName,
         option?.label || '',
         s.visualAction,
-        s.lightingAudio,
-        s.observations || '',
         edNote,
+        parentScene?.sceneObservations || '',
         s.productionSource,
         s.messagePillars.join(', '),
         stLabel,
@@ -805,6 +830,43 @@ export default function Zinc75StoryboardClient() {
     <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
       {/* ==================== INTERACTIVE SCREEN APP ==================== */}
       <div className="print:hidden">
+      {/* Subtle "Powered by MANGOAMARGO" welcome splash (~1.6s, click anywhere to skip) */}
+      {splashPhase !== 'gone' && (
+        <div
+          onClick={() => setSplashPhase('gone')}
+          className={`fixed inset-0 z-[80] flex cursor-pointer flex-col items-center justify-center bg-[#07080D] transition-opacity duration-500 ${
+            splashPhase === 'fading' ? 'pointer-events-none opacity-0' : 'opacity-100'
+          }`}
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 50% 45%, rgba(255, 111, 87, 0.14), transparent 55%)',
+          }}
+        >
+          <div className="animate-mango-fade-up flex flex-col items-center text-center px-6">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.34em] text-zinc-400">
+              Powered by
+            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={STORYBOARD_META.agencyLogo}
+              alt="MANGOAMARGO"
+              className="mt-3 h-7 w-auto sm:h-9"
+            />
+            <div className="animate-mango-bar mt-4 h-[2px] w-40 rounded-full bg-gradient-to-r from-[#FF6F57] via-[#FFC557] to-[#FF6F57]" />
+            <div className="mt-4 flex items-center gap-2.5 text-xs text-zinc-400">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={STORYBOARD_META.clientLogo}
+                alt="Zinc Nacional"
+                className="h-4 w-auto opacity-85"
+              />
+              <span className="text-white/25">·</span>
+              <span className="font-medium text-zinc-300">75 Años · Storyboard Visual</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating feedback toast */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[#FFC557]/35 bg-[#121521]/95 px-4 py-2.5 text-xs font-medium text-[#FFE09A] shadow-2xl backdrop-blur print:hidden">
@@ -853,22 +915,25 @@ export default function Zinc75StoryboardClient() {
               <span>{syncState === 'cloud' ? 'Sincronizado' : 'Local'}</span>
             </span>
 
-            {reviewerName && (
-              <button
-                type="button"
-                onClick={() => {
-                  setGuestMode(false);
-                  setNameDraft('');
-                  setPendingAction(null);
-                  setNameModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs text-zinc-300 transition hover:border-white/25 hover:text-white"
-                title="Cambiar perfil activo (Sara / David / Invitado)"
-              >
-                <User className="h-3.5 w-3.5 text-[#FFC557]" />
-                <span>{reviewerName}</span>
-              </button>
-            )}
+            {/* Active User Indicator — ALWAYS visible at the top bar */}
+            <button
+              type="button"
+              onClick={() => {
+                setGuestMode(false);
+                setNameDraft('');
+                setPendingAction(null);
+                setNameModalOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                reviewerName
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-100 hover:border-emerald-400/60'
+                  : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:border-[#FFC557]/50 hover:text-white'
+              }`}
+              title="Cambiar perfil activo (Sara / David / Invitado)"
+            >
+              <User className="h-3.5 w-3.5 text-[#FFC557]" />
+              <span>{reviewerName ? `Usuario: ${reviewerName}` : 'Elegir usuario'}</span>
+            </button>
 
             <button
               type="button"
@@ -1317,42 +1382,47 @@ export default function Zinc75StoryboardClient() {
                 return (
                   <section key={scene.id} className="space-y-5 print:break-inside-avoid-page">
                     {/* Scene Narrative Header */}
-                    <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.05] to-white/[0.015] p-5 print:border-zinc-300 print:bg-zinc-50">
+                    <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.05] to-white/[0.015] p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFC557] print:text-amber-700">
+                          <span className="text-xs font-bold uppercase tracking-[0.16em] text-[#FFC557]">
                             {scene.number}
+                          </span>
+                          <span className="rounded-md border border-[#FFC557]/30 bg-[#FFC557]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#FFE09A]">
+                            Tomas {scene.shotsRange}
                           </span>
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                               SPEAKER_ACCENT[scene.speaker] ||
                               'border-white/15 bg-white/5 text-zinc-200'
-                            } print:border-zinc-400 print:bg-white print:text-zinc-800`}
+                            }`}
                           >
                             {scene.speakerSubtitle}
                           </span>
                         </div>
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1 font-mono text-xs text-zinc-200 print:border-zinc-300 print:bg-white print:text-zinc-800">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1 font-mono text-xs text-zinc-200">
                           <Clock className="h-3.5 w-3.5 text-[#FFC557]" />
                           {scene.timeRange} ({scene.durationLabel})
                         </span>
                       </div>
 
-                      <blockquote className="mt-3 border-l-2 border-[#FF6F57] pl-4 text-sm font-medium leading-relaxed text-white sm:text-base print:text-zinc-900">
+                      <blockquote className="mt-3 border-l-2 border-[#FF6F57] pl-4 text-sm font-medium leading-relaxed text-white sm:text-base">
                         {scene.exactScript}
                       </blockquote>
 
-                      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-400 print:text-zinc-600">
-                        <span>
-                          <strong className="text-zinc-200 print:text-zinc-800">Objetivo:</strong>{' '}
-                          {scene.narrativeGoal}
-                        </span>
-                        <span>
-                          <strong className="text-zinc-200 print:text-zinc-800">
-                            Música / atmósfera:
-                          </strong>{' '}
-                          {scene.musicMood}
-                        </span>
+                      <div className="mt-3 space-y-2 text-xs text-zinc-300">
+                        <div>
+                          <strong className="text-white">Objetivo:</strong> {scene.narrativeGoal}
+                        </div>
+                        <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-zinc-200">
+                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FFC557]" />
+                          <span>
+                            <strong className="text-white">
+                              Observaciones generales ({scene.shotsRange}):
+                            </strong>{' '}
+                            {scene.sceneObservations}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
@@ -1489,8 +1559,8 @@ export default function Zinc75StoryboardClient() {
                                 </div>
                               )}
 
-                              {/* Clean Metadata: Locación + Luz/Ambiente + Observaciones (NO Cámara!) */}
-                              <div className="mt-auto space-y-2 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
+                              {/* Clean Metadata: Locación + VISIBLE Notas para el Editor (Gráficos / Shapes) */}
+                              <div className="mt-auto space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
                                 <div className="flex items-start gap-1.5">
                                   <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
                                   <span>
@@ -1498,22 +1568,34 @@ export default function Zinc75StoryboardClient() {
                                     {shot.locationName}
                                   </span>
                                 </div>
-                                <div className="flex items-start gap-1.5">
-                                  <Sun className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                  <span>
-                                    <strong className="text-white">Luz y ambiente:</strong>{' '}
-                                    {shot.lightingAudio}
-                                  </span>
-                                </div>
-                                {shot.observations && (
-                                  <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-xs text-zinc-200">
-                                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                                    <span>
-                                      <strong className="text-white">Observaciones:</strong>{' '}
-                                      {shot.observations}
+
+                                <div
+                                  onClick={() => openShotDrawer(shot.id, 'editor')}
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      openShotDrawer(shot.id, 'editor');
+                                    }
+                                  }}
+                                  className="cursor-pointer rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2.5 transition hover:border-violet-400/50 hover:bg-violet-500/[0.14]"
+                                  title="Clic para editar gráficos, shapes o indicaciones de edición"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-200">
+                                      <Wand2 className="h-3.5 w-3.5 text-violet-300" />
+                                      <span>Gráficos / Editor</span>
+                                    </span>
+                                    <span className="text-[10px] font-medium text-violet-300/80">
+                                      Editar ✎
                                     </span>
                                   </div>
-                                )}
+                                  <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-violet-100/95">
+                                    {getEffectiveEditorNote(shot) ||
+                                      'Sin gráficos asignados. Clic para agregar shape, pleca o texto en pantalla.'}
+                                  </p>
+                                </div>
                               </div>
 
                               {/* Discrete Client Approval & Hidden-until-clicked Comments Bar */}
@@ -1726,7 +1808,7 @@ export default function Zinc75StoryboardClient() {
                     <th className="px-3.5 py-3">Guion / Voz</th>
                     <th className="px-3.5 py-3">Acción y Encuadre</th>
                     <th className="px-3.5 py-3">Locación</th>
-                    <th className="px-3.5 py-3">Luz y Observaciones</th>
+                    <th className="px-3.5 py-3">Gráficos / Notas para Editor</th>
                     <th className="px-3.5 py-3">Tipo / Estado</th>
                   </tr>
                 </thead>
@@ -1771,18 +1853,10 @@ export default function Zinc75StoryboardClient() {
                         <td className="max-w-[180px] px-3.5 py-3 text-zinc-300">
                           {s.locationName}
                         </td>
-                        <td className="max-w-[230px] px-3.5 py-3 text-zinc-400">
-                          <div className="text-zinc-300">{s.lightingAudio}</div>
-                          {s.observations && (
-                            <div className="mt-1.5 text-[11px] text-[#FFE09A]/90">
-                              <strong>Obs:</strong> {s.observations}
-                            </div>
-                          )}
-                          {editorNotesByShot[s.id]?.note && (
-                            <div className="mt-1.5 rounded bg-violet-500/15 px-2 py-1 text-[11px] text-violet-200">
-                              <strong>Editor / Gráficos:</strong> {editorNotesByShot[s.id].note}
-                            </div>
-                          )}
+                        <td className="max-w-[240px] px-3.5 py-3 text-zinc-300">
+                          <div className="whitespace-pre-line rounded-lg bg-violet-500/12 px-2.5 py-1.5 text-xs leading-relaxed text-violet-100">
+                            {getEffectiveEditorNote(s)}
+                          </div>
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-3">
                           <div className="flex flex-col items-start gap-1.5">
@@ -2209,148 +2283,237 @@ export default function Zinc75StoryboardClient() {
               <p className="text-xs italic text-[#FFE09A]">{currentLb.shot.scriptLine}</p>
               <p className="text-xs leading-relaxed text-zinc-300">{currentLb.shot.visualAction}</p>
 
-              <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-[11px] text-zinc-400">
+              <div className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-xs text-zinc-300">
                 <span>
-                  <strong className="text-zinc-200">Locación:</strong> {currentLb.shot.locationName}
+                  <strong className="text-white">Locación:</strong> {currentLb.shot.locationName}
                 </span>
-                <span>
-                  <strong className="text-zinc-200">Luz y ambiente:</strong>{' '}
-                  {currentLb.shot.lightingAudio}
+                <span className="text-violet-200">
+                  <strong className="text-violet-100">Gráficos / Editor:</strong>{' '}
+                  {getEffectiveEditorNote(currentLb.shot).replace(/\n/g, ' ')}
                 </span>
-                {currentLb.shot.observations && (
-                  <span>
-                    <strong className="text-zinc-200">Observaciones:</strong>{' '}
-                    {currentLb.shot.observations}
-                  </span>
-                )}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Discrete Side Drawer: Comments + Editor Graphics/Shapes Notes */}
+      {/* BIG CENTERED MODAL (like Prep Guide): Editor Graphics/Shapes + Adjustments & Comments */}
       {activeCommentShotId && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#05050A]/70 backdrop-blur-sm print:hidden"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05050A]/80 p-4 backdrop-blur-md print:hidden"
           onClick={() => setActiveCommentShotId(null)}
         >
           <div
-            className="flex h-full w-full max-w-md flex-col border-l border-white/12 bg-[#0E1018] shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0E1018] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-4 sm:p-5">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#FFC557]">
-                  {activeDrawerShot
-                    ? `${activeDrawerShot.id} · ${activeDrawerShot.timecode}`
-                    : 'Storyboard Completo'}
+            {/* Modal Header with Toma thumbnail & quick approval state */}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 p-5 sm:p-6">
+              <div className="flex min-w-0 items-start gap-3.5">
+                {activeDrawerShot && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={getActiveOption(activeDrawerShot).option?.src || ''}
+                    alt={activeDrawerShot.id}
+                    className="hidden aspect-video w-28 shrink-0 rounded-lg border border-white/15 object-cover sm:block"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-[#FFC557]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#FFC557]">
+                      {activeDrawerShot
+                        ? `${activeDrawerShot.id} · ${activeDrawerShot.timecode}`
+                        : 'Storyboard Completo'}
+                    </span>
+                    {activeDrawerShot && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activeDrawerShot.id, 'approved')}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                            shotStates[activeDrawerShot.id]?.approvalStatus === 'approved'
+                              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-emerald-200'
+                          }`}
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>Aprobada</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activeDrawerShot.id, 'changes')}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                            shotStates[activeDrawerShot.id]?.approvalStatus === 'changes'
+                              ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-[#FFE09A]'
+                          }`}
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Con ajuste</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <h3 className="mt-1.5 text-lg font-bold text-white sm:text-xl">
+                    {activeDrawerShot ? activeDrawerShot.title : 'Comentarios Generales'}
+                  </h3>
+                  {activeDrawerShot && (
+                    <p className="mt-1 text-xs italic text-[#FFE6AC] sm:text-sm">
+                      {activeDrawerShot.scriptLine}
+                    </p>
+                  )}
                 </div>
-                <h3 className="mt-0.5 text-sm font-bold text-white">
-                  {activeDrawerShot ? activeDrawerShot.title : 'Comentarios Generales'}
-                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveCommentShotId(null)}
-                className="rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                className="rounded-lg border border-white/10 p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Tabs inside drawer when viewing a specific Toma */}
+            {/* Big Readable Tabs when viewing a specific Toma */}
             {activeDrawerShot && (
-              <div className="grid grid-cols-2 gap-1.5 border-b border-white/10 bg-[#0A0C12] p-2">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab('comments')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-                    drawerTab === 'comments'
-                      ? 'bg-white/12 text-white'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <MessageSquare className="h-3.5 w-3.5 text-sky-300" />
-                  <span>
-                    Comentarios ({(commentsByShot[activeCommentShotId] || []).length})
-                  </span>
-                </button>
+              <div className="grid grid-cols-2 gap-2 border-b border-white/10 bg-[#0A0C12] px-5 py-2.5 sm:px-6">
                 <button
                   type="button"
                   onClick={() => {
                     setDrawerTab('editor');
-                    setEditorNoteDraft(editorNotesByShot[activeCommentShotId]?.note || '');
+                    setEditorNoteDraft(getEffectiveEditorNote(activeDrawerShot));
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition ${
                     drawerTab === 'editor'
-                      ? 'bg-violet-500/25 text-violet-100 ring-1 ring-violet-400/40'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-violet-500/25 text-violet-100 ring-1 ring-violet-400/50'
+                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
                   }`}
                 >
-                  <Wand2 className="h-3.5 w-3.5 text-violet-300" />
+                  <Wand2 className="h-4 w-4 text-violet-300" />
+                  <span>Gráficos y notas para el editor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('comments')}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition ${
+                    drawerTab === 'comments'
+                      ? 'bg-white/14 text-white ring-1 ring-white/20'
+                      : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                  }`}
+                >
+                  <MessageSquare className="h-4 w-4 text-sky-300" />
                   <span>
-                    Notas para Editor{editorNotesByShot[activeCommentShotId]?.note ? ' ✓' : ''}
+                    Ajustes de toma y comentarios ({(commentsByShot[activeCommentShotId] || []).length})
                   </span>
                 </button>
               </div>
             )}
 
             {drawerTab === 'comments' || !activeDrawerShot ? (
-              <>
-                <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
-                  {(commentsByShot[activeCommentShotId] || []).length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-xs text-zinc-400">
-                      Aún no hay comentarios aquí. Escribe abajo cualquier observación, ajuste de
-                      locación o nota para producción.
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+                  {/* Visual Image Option Picker right inside Adjustments modal */}
+                  {activeDrawerShot && activeDrawerShot.options.length > 1 && (
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                      <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
+                        Cambiar imagen de referencia para {activeDrawerShot.id}
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {activeDrawerShot.options.map((opt, idx) => {
+                          const isSelected = getActiveOption(activeDrawerShot).idx === idx;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                handleSelectOption(activeDrawerShot.id, idx, opt.label)
+                              }
+                              className={`overflow-hidden rounded-xl border text-left transition ${
+                                isSelected
+                                  ? 'border-[#FFC557] ring-2 ring-[#FFC557]/40'
+                                  : 'border-white/12 opacity-80 hover:border-white/35 hover:opacity-100'
+                              }`}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={opt.src}
+                                alt={opt.label}
+                                className="aspect-video w-full object-cover"
+                              />
+                              <div className="flex items-center justify-between gap-1 bg-[#0B0D14] px-2.5 py-1.5 text-xs font-medium text-zinc-200">
+                                <span className="truncate">{opt.label}</span>
+                                {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  ) : (
-                    (commentsByShot[activeCommentShotId] || []).map((c) => {
-                      const canDelete =
-                        reviewerName === c.authorName || reviewerName.startsWith('David');
-                      return (
-                        <div
-                          key={c.id}
-                          className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-[#FFC557]">
-                              {c.authorName}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-zinc-500">
-                                {formatShortDate(c.createdAt)}
-                              </span>
-                              {canDelete && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteComment(activeCommentShotId, c.id)}
-                                  className="text-zinc-500 transition hover:text-rose-400"
-                                  title="Eliminar tu comentario"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                          <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-200">
-                            {c.body}
-                          </p>
-                        </div>
-                      );
-                    })
                   )}
+
+                  {/* Comments & Adjustment Notes List (large legible typography) */}
+                  <div className="space-y-3">
+                    <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                      Comentarios y ajustes de texto / guion
+                    </div>
+                    {(commentsByShot[activeCommentShotId] || []).length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-sm text-zinc-400">
+                        Aún no hay comentarios ni ajustes registrados aquí. Escribe abajo cualquier
+                        cambio de guion, encuadre o imagen que necesites.
+                      </div>
+                    ) : (
+                      (commentsByShot[activeCommentShotId] || []).map((c) => {
+                        const canDelete =
+                          reviewerName === c.authorName || reviewerName.startsWith('David');
+                        return (
+                          <div
+                            key={c.id}
+                            className="rounded-xl border border-white/10 bg-white/[0.04] p-4"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-[#FFC557]">
+                                {c.authorName}
+                              </span>
+                              <div className="flex items-center gap-2.5">
+                                <span className="text-xs text-zinc-500">
+                                  {formatShortDate(c.createdAt)}
+                                </span>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteComment(activeCommentShotId, c.id)}
+                                    className="text-zinc-500 transition hover:text-rose-400"
+                                    title="Eliminar tu comentario"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-zinc-100 sm:text-[15px]">
+                              {c.body}
+                            </p>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
 
                 <form
                   onSubmit={handleAddComment}
-                  className="border-t border-white/10 bg-[#0A0C12] p-4"
+                  className="border-t border-white/10 bg-[#0A0C12] p-4 sm:px-6"
                 >
-                  {reviewerName && (
-                    <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-400">
-                      <span>
-                        Comentando como <strong className="text-zinc-200">{reviewerName}</strong>
-                      </span>
+                  <div className="mb-2 flex items-center justify-between text-xs text-zinc-400">
+                    <span>
+                      {reviewerName ? (
+                        <>
+                          Publicando como <strong className="text-white">{reviewerName}</strong>
+                        </>
+                      ) : (
+                        'Al enviar te pedirá elegir tu perfil (Sara / David / Invitado)'
+                      )}
+                    </span>
+                    {reviewerName && (
                       <button
                         type="button"
                         onClick={() => {
@@ -2361,47 +2524,47 @@ export default function Zinc75StoryboardClient() {
                         }}
                         className="text-[#FFC557] hover:underline"
                       >
-                        Cambiar perfil
+                        Cambiar usuario
                       </button>
-                    </div>
-                  )}
-                  <div className="flex gap-2">
+                    )}
+                  </div>
+                  <div className="flex gap-2.5">
                     <textarea
                       rows={2}
                       value={commentDraft}
                       onChange={(e) => setCommentDraft(e.target.value)}
-                      placeholder="Escribe tu comentario o ajuste..."
-                      className="flex-1 resize-none rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557]/60 focus:outline-none"
+                      placeholder="Ej. Cambiar la frase de esta toma a..., o preferimos encuadre más abierto..."
+                      className="flex-1 resize-none rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#FFC557]/60 focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={!commentDraft.trim() || submittingComment}
-                      className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 text-[#111428] transition hover:brightness-105 disabled:opacity-40"
-                      title="Enviar comentario"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-5 text-sm font-semibold text-[#111428] transition hover:brightness-105 disabled:opacity-40"
                     >
                       <Send className="h-4 w-4" />
+                      <span>Enviar</span>
                     </button>
                   </div>
                 </form>
-              </>
+              </div>
             ) : (
-              /* EDITOR / GRAPHICS / SHAPES TAB */
+              /* BIG EDITOR / GRAPHICS / SHAPES TAB */
               <form
                 onSubmit={handleSaveEditorNote}
-                className="flex flex-1 flex-col justify-between p-4 sm:p-5"
+                className="flex flex-1 flex-col justify-between overflow-y-auto p-5 sm:p-6"
               >
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-violet-400/25 bg-violet-500/10 p-3.5 text-xs leading-relaxed text-violet-100">
-                    Indica aquí qué elementos gráficos, <strong>shapes de Zinc Nacional</strong>,
-                    plecas, sellos o transiciones van sobre esta toma en edición. Se sincroniza en
-                    la nube y se incluye automáticamente al exportar la Escaleta.
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-violet-400/25 bg-violet-500/10 p-4 text-sm leading-relaxed text-violet-100">
+                    Define aquí qué gráficos, <strong>shapes de Zinc Nacional</strong> (frente o
+                    detrás del sujeto), palabras clave, plecas o sellos van en pantalla en esta
+                    toma. Se muestra directo en la tarjeta y se exporta en la Escaleta para edición.
                   </div>
 
                   <div>
-                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Atajos rápidos (clic para agregar):
+                    <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                      Agregar rápido con 1 clic:
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-2">
                       {EDITOR_QUICK_CHIPS.map((chip) => (
                         <button
                           key={chip}
@@ -2411,7 +2574,7 @@ export default function Zinc75StoryboardClient() {
                               prev.trim() ? `${prev.trim()}\n• ${chip}` : `• ${chip}`
                             )
                           }
-                          className="rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-violet-400/50 hover:bg-violet-500/15 hover:text-white"
+                          className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-violet-400/60 hover:bg-violet-500/20 hover:text-white"
                         >
                           + {chip}
                         </button>
@@ -2420,18 +2583,18 @@ export default function Zinc75StoryboardClient() {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-zinc-200">
-                      Indicaciones para postproducción / editor
+                    <label className="mb-2 block text-sm font-semibold text-white">
+                      Indicaciones para el editor (gráficos y motion)
                     </label>
                     <textarea
-                      rows={6}
+                      rows={5}
                       value={editorNoteDraft}
                       onChange={(e) => setEditorNoteDraft(e.target.value)}
-                      placeholder="Ej. Entrar shape diagonal azul/amarillo de Zinc Nacional por la esquina derecha con texto '75 años de evolución'..."
-                      className="w-full resize-none rounded-xl border border-white/15 bg-white/[0.04] p-3 text-xs leading-relaxed text-white placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"
+                      placeholder="Ej. Shape azul/amarillo de Zinc Nacional pasando por detrás del colaborador + palabras clave en pantalla..."
+                      className="w-full resize-none rounded-xl border border-white/15 bg-white/[0.04] p-4 text-sm leading-relaxed text-white placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none sm:text-[15px]"
                     />
                     {editorNotesByShot[activeCommentShotId]?.updatedBy && (
-                      <div className="mt-1.5 text-[10px] text-zinc-500">
+                      <div className="mt-2 text-xs text-zinc-400">
                         Última edición por {editorNotesByShot[activeCommentShotId].updatedBy} ·{' '}
                         {formatShortDate(editorNotesByShot[activeCommentShotId].updatedAt)}
                       </div>
@@ -2439,20 +2602,20 @@ export default function Zinc75StoryboardClient() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-4">
+                <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
                   <button
                     type="button"
                     onClick={() => setEditorNoteDraft('')}
-                    className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-400 hover:text-white"
+                    className="rounded-lg border border-white/12 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.05] hover:text-white"
                   >
-                    Limpiar
+                    Limpiar texto
                   </button>
                   <button
                     type="submit"
                     disabled={savingEditorNote}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 px-4 py-2 text-xs font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-40"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-40"
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-4 w-4" />
                     <span>{savingEditorNote ? 'Guardando...' : 'Guardar nota para editor'}</span>
                   </button>
                 </div>
@@ -2748,6 +2911,9 @@ export default function Zinc75StoryboardClient() {
                           {slide.scene.number}
                           {!slide.isFirstOfScene ? ' (cont.)' : ''}
                         </span>
+                        <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                          Tomas {slide.scene.shotsRange}
+                        </span>
                         <span className="text-[12.5px] font-bold text-zinc-900">
                           {slide.scene.speakerSubtitle}
                         </span>
@@ -2765,9 +2931,17 @@ export default function Zinc75StoryboardClient() {
                       </div>
                     </div>
                     {slide.isFirstOfScene && (
-                      <p className="mt-1.5 border-l-[3px] border-[#FF6F57] pl-3 text-[12px] font-medium leading-snug text-zinc-900">
-                        {slide.scene.exactScript}
-                      </p>
+                      <>
+                        <p className="mt-1.5 border-l-[3px] border-[#FF6F57] pl-3 text-[12px] font-medium leading-snug text-zinc-900">
+                          {slide.scene.exactScript}
+                        </p>
+                        <p className="mt-1.5 text-[10px] leading-snug text-zinc-700">
+                          <strong className="text-zinc-950">
+                            Observaciones ({slide.scene.shotsRange}):
+                          </strong>{' '}
+                          {slide.scene.sceneObservations}
+                        </p>
+                      </>
                     )}
                   </div>
 
@@ -2821,21 +2995,17 @@ export default function Zinc75StoryboardClient() {
                                 {shot.visualAction}
                               </p>
 
-                              <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 text-[11px] leading-snug text-zinc-700">
+                              <div className="mt-auto space-y-1.5 border-t border-zinc-200 pt-2 text-[11px] leading-snug text-zinc-700">
                                 <div>
                                   <strong className="text-zinc-950">Locación:</strong>{' '}
                                   {shot.locationName}
                                 </div>
-                                <div>
-                                  <strong className="text-zinc-950">Luz y ambiente:</strong>{' '}
-                                  {shot.lightingAudio}
+                                <div className="rounded bg-violet-50 px-2.5 py-1.5 text-violet-950">
+                                  <strong className="text-violet-950">Gráficos / Editor:</strong>{' '}
+                                  <span className="whitespace-pre-line">
+                                    {getEffectiveEditorNote(shot)}
+                                  </span>
                                 </div>
-                                {shot.observations && (
-                                  <div className="rounded bg-zinc-100 px-2 py-1 text-zinc-800">
-                                    <strong className="text-zinc-950">Observaciones:</strong>{' '}
-                                    {shot.observations}
-                                  </div>
-                                )}
                               </div>
                             </div>
                           </article>
@@ -2890,21 +3060,17 @@ export default function Zinc75StoryboardClient() {
                               </p>
                             </div>
 
-                            <div className="mt-4 space-y-1.5 border-t border-zinc-200 pt-3 text-[11.5px] leading-snug text-zinc-700">
+                            <div className="mt-4 space-y-2 border-t border-zinc-200 pt-3 text-[11.5px] leading-snug text-zinc-700">
                               <div>
                                 <strong className="text-zinc-950">Locación:</strong>{' '}
                                 {shot.locationName}
                               </div>
-                              <div>
-                                <strong className="text-zinc-950">Luz y ambiente:</strong>{' '}
-                                {shot.lightingAudio}
+                              <div className="rounded bg-violet-50 px-3 py-2 text-violet-950">
+                                <strong className="text-violet-950">Gráficos / Editor:</strong>{' '}
+                                <span className="whitespace-pre-line">
+                                  {getEffectiveEditorNote(shot)}
+                                </span>
                               </div>
-                              {shot.observations && (
-                                <div className="rounded bg-zinc-100 px-2.5 py-1.5 text-zinc-800">
-                                  <strong className="text-zinc-950">Observaciones:</strong>{' '}
-                                  {shot.observations}
-                                </div>
-                              )}
                             </div>
                           </div>
                         </article>
@@ -2927,7 +3093,7 @@ export default function Zinc75StoryboardClient() {
                 <th className="border border-zinc-300 px-2 py-2">Título y guion</th>
                 <th className="border border-zinc-300 px-2 py-2">Acción y encuadre</th>
                 <th className="border border-zinc-300 px-2 py-2">Locación</th>
-                <th className="border border-zinc-300 px-2 py-2">Luz y observaciones</th>
+                <th className="border border-zinc-300 px-2 py-2">Gráficos / Notas Editor</th>
                 <th className="border border-zinc-300 px-2 py-2">Tipo y pilares</th>
               </tr>
             </thead>
@@ -2964,18 +3130,10 @@ export default function Zinc75StoryboardClient() {
                     <td className="w-[14%] border border-zinc-300 px-2 py-2 text-zinc-800">
                       {s.locationName}
                     </td>
-                    <td className="w-[18%] border border-zinc-300 px-2 py-2 text-zinc-700">
-                      <div>{s.lightingAudio}</div>
-                      {s.observations && (
-                        <div className="mt-1 text-zinc-950">
-                          <strong>Obs.:</strong> {s.observations}
-                        </div>
-                      )}
-                      {editorNotesByShot[s.id]?.note && (
-                        <div className="mt-1 rounded bg-violet-50 px-1.5 py-1 text-violet-950">
-                          <strong>Editor / Gráficos:</strong> {editorNotesByShot[s.id].note}
-                        </div>
-                      )}
+                    <td className="w-[18%] border border-zinc-300 px-2 py-2 text-violet-950">
+                      <div className="whitespace-pre-line rounded bg-violet-50 px-1.5 py-1 text-[10px] leading-snug">
+                        {getEffectiveEditorNote(s)}
+                      </div>
                     </td>
                     <td className="w-[12%] border border-zinc-300 px-2 py-2">
                       <div className="inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[9.5px] font-bold text-zinc-900">
