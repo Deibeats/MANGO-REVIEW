@@ -695,7 +695,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
         <div className="flex items-center justify-between px-3 mb-2">
           <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Clientes (solo tú los ves)
+            Clientes
           </span>
           <button
             onClick={() => {
@@ -734,7 +734,10 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                   />
                   <span className="truncate">{client.name}</span>
                 </span>
-                <span className="text-xs text-zinc-500 font-medium">{client.project_count ?? 0}</span>
+                <span className="text-xs text-zinc-500 font-medium">
+                  {(client.project_count ?? 0) +
+                    (client.name.toLowerCase().includes('zinc') ? 1 : 0)}
+                </span>
               </button>
             );
           })}
@@ -1167,195 +1170,214 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </button>
             </div>
 
-            {/* Integrated Storyboard & Catalog Project Card inside Zinc Nacional (and Todos los proyectos) */}
-            {(!activeClient || activeClient.name.toLowerCase().includes('zinc')) && (
-              <div className="mb-6">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5 flex items-center gap-2">
-                  <Film className="w-3.5 h-3.5 text-[#FFC557]" />
-                  <span>Preproducción activa · Storyboards y Catálogos</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl bg-gradient-to-br from-[#1B1F3B] to-[#131628] border border-[#FFC557]/25 hover:border-[#FFC557]/55 p-5 transition flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            {/* Standalone Client Catalog Card ABOVE Projects (only when viewing a client that has a catalog) */}
+            {(() => {
+              const clientCatalog = activeClient
+                ? CLIENT_CATALOGS.find(
+                    (c) =>
+                      c.clientName.toLowerCase() === activeClient.name.toLowerCase() ||
+                      activeClient.name.toLowerCase().includes(c.clientName.toLowerCase()) ||
+                      c.clientName.toLowerCase().includes(activeClient.name.toLowerCase())
+                  )
+                : null;
+              if (!clientCatalog) return null;
+              return (
+                <div className="mb-8">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5 flex items-center gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-[#FFC557]" />
+                    <span>Catálogo de Locaciones</span>
+                  </div>
+                  <div className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/25 p-5 transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
-                          <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
-                          Zinc Nacional
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: clientCatalog.accentColor }}
+                          />
+                          {clientCatalog.clientName}
                         </span>
-                        <span className="rounded-full bg-[#FFC557]/15 border border-[#FFC557]/35 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFE09A]">
-                          Storyboard + Escaleta
+                        <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                          Scouting Digital · {clientCatalog.locationCount} locaciones ·{' '}
+                          {clientCatalog.shotCount} stills y fotos
                         </span>
                       </div>
-                      <h3 className="text-base font-bold text-white">
-                        75 Años Zinc Nacional — Escaleta y Storyboard Visual
-                      </h3>
-                      <p className="text-xs text-zinc-400 mt-1">
-                        Propuesta B v1.2 Aprobada · 6 Escenas · 26 Tomas · Plan 4+1 días · Guía de rodaje
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
-                        <span className="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-emerald-200 font-medium">
-                          ✓ {zincSbStats?.approved ?? 0}/26 aprobadas
-                        </span>
-                        {(zincSbStats?.changes ?? 0) > 0 && (
-                          <span className="rounded-md bg-[#FFC557]/15 border border-[#FFC557]/35 px-2 py-0.5 text-[#FFE09A] font-medium">
-                            ✎ {zincSbStats?.changes} con ajuste
-                          </span>
-                        )}
-                        <span className="rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 text-sky-200 font-medium">
-                          💬 {zincSbStats?.comments ?? 0} comentarios
-                        </span>
-                        {zincSbStats?.globalStatus === 'approved' && (
-                          <span className="rounded-md bg-emerald-500 text-[#08130D] px-2 py-0.5 font-bold">
-                            Aprobación General ✓
-                          </span>
-                        )}
-                      </div>
+                      <h3 className="text-base font-bold text-white">{clientCatalog.title}</h3>
+                      <p className="text-xs text-zinc-400 mt-1">{clientCatalog.subtitle}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <a
-                        href="/storyboard/zinc-nacional-75"
+                        href={clientCatalog.path}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-3.5 py-2 text-xs transition"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold px-4 py-2.5 text-xs transition"
                       >
-                        <ExternalLink className="w-3.5 h-3.5" /> Abrir Storyboard
+                        <ExternalLink className="w-3.5 h-3.5 text-[#FFC557]" /> Abrir Catálogo
                       </a>
                       <button
                         type="button"
                         onClick={() =>
-                          copyLink('/storyboard/zinc-nacional-75', 'Enlace del Storyboard 75 Años')
+                          copyLink(clientCatalog.path, `Enlace del Catálogo ${clientCatalog.clientName}`)
                         }
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2 text-xs transition cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2.5 text-xs transition cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleResetZincStoryboard}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-zinc-400 hover:text-rose-200 px-2.5 py-2 text-xs transition cursor-pointer"
-                        title="Reiniciar pruebas (limpia aprobaciones y comentarios; conserva notas de editor)"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </div>
-
-                  {activeClient && (
-                    <div className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/25 p-5 transition flex flex-col justify-between gap-4">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2.5">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
-                            <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
-                            Zinc Nacional
-                          </span>
-                          <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
-                            Scouting Digital
-                          </span>
-                        </div>
-                        <h3 className="text-base font-bold text-white">
-                          Catálogo de Locaciones — Zinc Nacional
-                        </h3>
-                        <p className="text-xs text-zinc-400 mt-1">
-                          19 locaciones · 203 stills y fotografías HD con filtro de escaleta y modo organizar.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
-                        <a
-                          href="/catalogo/zinc-nacional"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold px-3.5 py-2 text-xs transition"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-[#FFC557]" /> Abrir Catálogo
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyLink('/catalogo/zinc-nacional', 'Enlace del Catálogo Zinc Nacional')
-                          }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3.5 py-2 text-xs transition cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Copiar enlace
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
-            {loading ? (
-              <div className="text-sm text-zinc-500 py-12 text-center">Cargando proyectos...</div>
-            ) : projects.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-white/15 bg-[#11131B] p-12 text-center">
-                <Folder className="w-11 h-11 text-zinc-600 mx-auto mb-3" />
-                <h3 className="text-base font-semibold text-zinc-200 mb-1">
-                  Sin proyectos todavía {activeClient ? `en ${activeClient.name}` : ''}
-                </h3>
-                <p className="text-sm text-zinc-500 mb-5 max-w-md mx-auto">
-                  Crea un proyecto para subir videos (MP4/MOV), imágenes o PDFs y enviar el enlace de revisión a tu cliente.
-                </p>
-                <button
-                  onClick={openProjectModal}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold px-5 py-2.5 text-sm transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" /> Crear primer proyecto
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {projects.map((proj) => (
-                  <div
-                    key={proj.id}
-                    onClick={() => loadProjectDetail(proj.id)}
-                    className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-3">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/5 text-zinc-300">
-                          <span
-                            className="w-2 h-2 rounded-full"
-                            style={{ backgroundColor: proj.client_color || '#F59E0B' }}
-                          />
-                          {proj.client_name}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {proj.has_password && (
-                            <span title="Protegido con contraseña NDA" className="text-amber-400 p-1">
-                              <Lock className="w-4 h-4" />
+            {(() => {
+              const showZincStoryboardProject =
+                !activeClient || activeClient.name.toLowerCase().includes('zinc');
+              const hasAnyProject = projects.length > 0 || showZincStoryboardProject;
+
+              if (loading) {
+                return <div className="text-sm text-zinc-500 py-12 text-center">Cargando proyectos...</div>;
+              }
+              if (!hasAnyProject) {
+                return (
+                  <div className="rounded-2xl border border-dashed border-white/15 bg-[#11131B] p-12 text-center">
+                    <Folder className="w-11 h-11 text-zinc-600 mx-auto mb-3" />
+                    <h3 className="text-base font-semibold text-zinc-200 mb-1">
+                      Sin proyectos todavía {activeClient ? `en ${activeClient.name}` : ''}
+                    </h3>
+                    <p className="text-sm text-zinc-500 mb-5 max-w-md mx-auto">
+                      Crea un proyecto para subir videos (MP4/MOV), imágenes o PDFs y enviar el enlace de revisión a tu cliente.
+                    </p>
+                    <button
+                      onClick={openProjectModal}
+                      className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold px-5 py-2.5 text-sm transition cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" /> Crear primer proyecto
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2.5 flex items-center gap-2">
+                    <Folder className="w-3.5 h-3.5 text-[#FF6F57]" />
+                    <span>Proyectos</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {showZincStoryboardProject && (
+                      <div className="rounded-2xl bg-gradient-to-br from-[#1B1F3B] to-[#131628] border border-[#FFC557]/25 hover:border-[#FFC557]/55 p-5 transition flex flex-col justify-between gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
+                              <span className="w-2 h-2 rounded-full bg-[#3B82F6]" />
+                              Zinc Nacional
                             </span>
-                          )}
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteProject(proj);
-                            }}
-                            title="Eliminar proyecto"
-                            className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                            <span className="rounded-full bg-[#FFC557]/15 border border-[#FFC557]/35 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFE09A]">
+                              Storyboard + Escaleta
+                            </span>
+                          </div>
+                          <h3 className="text-base font-bold text-white">
+                            75 Años Zinc Nacional — Escaleta y Storyboard Visual
+                          </h3>
+                          <p className="text-xs text-zinc-400 mt-1">
+                            Propuesta B v1.2 Aprobada · 6 Escenas · 26 Tomas · Plan 4+1 días
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                            <span className="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-emerald-200 font-medium">
+                              ✓ {zincSbStats?.approved ?? 0}/26 aprobadas
+                            </span>
+                            {(zincSbStats?.changes ?? 0) > 0 && (
+                              <span className="rounded-md bg-[#FFC557]/15 border border-[#FFC557]/35 px-2 py-0.5 text-[#FFE09A] font-medium">
+                                ✎ {zincSbStats?.changes} con ajuste
+                              </span>
+                            )}
+                            <span className="rounded-md bg-sky-500/15 border border-sky-400/30 px-2 py-0.5 text-sky-200 font-medium">
+                              💬 {zincSbStats?.comments ?? 0}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10">
+                          <a
+                            href="/storyboard/zinc-nacional-75"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-3 py-2 text-xs transition"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <ExternalLink className="w-3.5 h-3.5" /> Abrir
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyLink('/storyboard/zinc-nacional-75', 'Enlace del Storyboard 75 Años')
+                            }
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium px-3 py-2 text-xs transition cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5 text-[#FFC557]" /> Enlace
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleResetZincStoryboard}
+                            className="inline-flex items-center justify-center gap-1 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-zinc-400 hover:text-rose-200 px-2.5 py-2 text-xs transition cursor-pointer"
+                            title="Reiniciar pruebas (limpia aprobaciones y comentarios; conserva notas de editor)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
-                      <h3 className="text-base font-semibold text-white group-hover:text-amber-300 transition">
-                        {proj.name}
-                      </h3>
-                      {proj.description && (
-                        <p className="text-sm text-zinc-400 mt-1 line-clamp-2">{proj.description}</p>
-                      )}
-                    </div>
+                    )}
+                    {projects.map((proj) => (
+                      <div
+                        key={proj.id}
+                        onClick={() => loadProjectDetail(proj.id)}
+                        className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2 mb-3">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/5 text-zinc-300">
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: proj.client_color || '#F59E0B' }}
+                              />
+                              {proj.client_name}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {proj.has_password && (
+                                <span title="Protegido con contraseña NDA" className="text-amber-400 p-1">
+                                  <Lock className="w-4 h-4" />
+                                </span>
+                              )}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteProject(proj);
+                                }}
+                                title="Eliminar proyecto"
+                                className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                          <h3 className="text-base font-semibold text-white group-hover:text-amber-300 transition">
+                            {proj.name}
+                          </h3>
+                          {proj.description && (
+                            <p className="text-sm text-zinc-400 mt-1 line-clamp-2">{proj.description}</p>
+                          )}
+                        </div>
 
-                    <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
-                      <span>{proj.asset_count ?? 0} archivo(s)</span>
-                      <span className="flex items-center gap-1 text-amber-300/90 font-medium">
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        {proj.open_comments_count ?? 0} abiertos
-                      </span>
-                    </div>
+                        <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
+                          <span>{proj.asset_count ?? 0} archivo(s)</span>
+                          <span className="flex items-center gap-1 text-amber-300/90 font-medium">
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            {proj.open_comments_count ?? 0} abiertos
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                </div>
+              );
+            })()}
           </div>
         ) : (
           /* SELECTED PROJECT DETAIL */
