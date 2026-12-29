@@ -203,6 +203,14 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (storyboard_slug, shot_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS storyboard_shot_overrides (
+    storyboard_slug TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    overrides_json TEXT NOT NULL DEFAULT '{}',
+    updated_by TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (storyboard_slug, shot_id)
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -1262,12 +1270,23 @@ export interface StoryboardShotExtrasRecord {
   updatedAt: string;
 }
 
+export interface StoryboardShotTextOverride {
+  title?: string;
+  scriptLine?: string;
+  visualAction?: string;
+  locationName?: string;
+  catalogSectionId?: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
 export async function getStoryboardState(storyboardSlug: string): Promise<{
   shots: Record<string, StoryboardShotStateRecord>;
   comments: Record<string, StoryboardCommentRecord[]>;
   editorNotes: Record<string, StoryboardEditorNoteRecord>;
   activity: StoryboardActivityRecord[];
   shotExtras: Record<string, StoryboardShotExtrasRecord>;
+  shotOverrides: Record<string, StoryboardShotTextOverride>;
 }> {
   const db = await getDb();
   const stateRows = await db.all(
@@ -1381,7 +1400,77 @@ export async function getStoryboardState(storyboardSlug: string): Promise<{
     }
   }
 
-  return { shots, comments, editorNotes, activity, shotExtras };
+  const overrideRows = await db.all(
+    'SELECT shot_id, overrides_json, updated_by, updated_at FROM storyboard_shot_overrides WHERE storyboard_slug = ?',
+    [storyboardSlug]
+  );
+  const shotOverrides: Record<string, StoryboardShotTextOverride> = {};
+  for (const r of overrideRows) {
+    try {
+      const parsed = JSON.parse(String(r.overrides_json || '{}')) as StoryboardShotTextOverride;
+      if (parsed && typeof parsed === 'object') {
+        shotOverrides[String(r.shot_id)] = {
+          ...parsed,
+          updatedBy: r.updated_by ? String(r.updated_by) : null,
+          updatedAt: String(r.updated_at || ''),
+        };
+      }
+    } catch {}
+  }
+
+  return { shots, comments, editorNotes, activity, shotExtras, shotOverrides };
+}
+
+export async function upsertStoryboardShotTextOverride(
+  storyboardSlug: string,
+  shotId: string,
+  patch: {
+    title?: string;
+    scriptLine?: string;
+    visualAction?: string;
+    locationName?: string;
+    catalogSectionId?: string;
+  },
+  updatedBy: string | null
+): Promise<StoryboardShotTextOverride> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const cleanActor = updatedBy ? updatedBy.trim().slice(0, 80) : null;
+  const clean: StoryboardShotTextOverride = {};
+  if (typeof patch.title === 'string' && patch.title.trim()) {
+    clean.title = patch.title.trim().slice(0, 200);
+  }
+  if (typeof patch.scriptLine === 'string' && patch.scriptLine.trim()) {
+    clean.scriptLine = patch.scriptLine.trim().slice(0, 600);
+  }
+  if (typeof patch.visualAction === 'string' && patch.visualAction.trim()) {
+    clean.visualAction = patch.visualAction.trim().slice(0, 1200);
+  }
+  if (typeof patch.locationName === 'string' && patch.locationName.trim()) {
+    clean.locationName = patch.locationName.trim().slice(0, 240);
+  }
+  if (typeof patch.catalogSectionId === 'string' && patch.catalogSectionId.trim()) {
+    clean.catalogSectionId = patch.catalogSectionId.trim().slice(0, 120);
+  }
+
+  const json = JSON.stringify(clean);
+  const existing = await db.get(
+    'SELECT shot_id FROM storyboard_shot_overrides WHERE storyboard_slug = ? AND shot_id = ?',
+    [storyboardSlug, shotId]
+  );
+  if (existing) {
+    await db.run(
+      'UPDATE storyboard_shot_overrides SET overrides_json = ?, updated_by = ?, updated_at = ? WHERE storyboard_slug = ? AND shot_id = ?',
+      [json, cleanActor, now, storyboardSlug, shotId]
+    );
+  } else {
+    await db.run(
+      'INSERT INTO storyboard_shot_overrides (storyboard_slug, shot_id, overrides_json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [storyboardSlug, shotId, json, cleanActor, now]
+    );
+  }
+
+  return { ...clean, updatedBy: cleanActor, updatedAt: now };
 }
 
 export async function upsertStoryboardShotExtras(
@@ -1560,6 +1649,7 @@ export async function resetStoryboardState(
   await db.run('DELETE FROM storyboard_shot_sequences WHERE storyboard_slug = ?', [storyboardSlug]);
   if (includeEditorNotes) {
     await db.run('DELETE FROM storyboard_editor_notes WHERE storyboard_slug = ?', [storyboardSlug]);
+    await db.run('DELETE FROM storyboard_shot_overrides WHERE storyboard_slug = ?', [storyboardSlug]);
   }
 }
 

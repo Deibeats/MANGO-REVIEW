@@ -134,6 +134,16 @@ interface ShotExtrasState {
   updatedAt: string;
 }
 
+interface ShotTextOverrideState {
+  title?: string;
+  scriptLine?: string;
+  visualAction?: string;
+  locationName?: string;
+  catalogSectionId?: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
 /** Smooth Drag-to-Scroll Carousel (hand cursor on background/photos, never hijacks buttons!) + left/right arrows */
 function DragCarousel({ children }: { children: React.ReactNode }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -438,9 +448,10 @@ export default function Zinc75StoryboardClient() {
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  // Cloud-synced state (option index, approvals, discrete comments, editor notes, shot extras, audit log)
+  // Cloud-synced state (option index, approvals, discrete comments, editor notes, shot extras, text overrides, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
   const [shotExtras, setShotExtras] = useState<Record<string, ShotExtrasState>>({});
+  const [shotOverrides, setShotOverrides] = useState<Record<string, ShotTextOverrideState>>({});
   const [commentsByShot, setCommentsByShot] = useState<Record<string, ShotComment[]>>({});
   const [editorNotesByShot, setEditorNotesByShot] = useState<Record<string, EditorNote>>({});
   const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
@@ -449,8 +460,16 @@ export default function Zinc75StoryboardClient() {
   >({});
   const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
 
-  // "+" Full-Filtered Catalog Picker Pop-up state
+  // Unified Split-Screen Toma Studio (Planos + Textos/Gráficos + Comentarios + Full Filtered Catalog)
   const [catalogPickerShotId, setCatalogPickerShotId] = useState<string | null>(null);
+  const [studioTab, setStudioTab] = useState<'planos' | 'textos' | 'comentarios'>('planos');
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftScript, setDraftScript] = useState('');
+  const [draftVisualAction, setDraftVisualAction] = useState('');
+  const [draftLocationName, setDraftLocationName] = useState('');
+  const [draftCatalogSectionId, setDraftCatalogSectionId] = useState('');
+  const [savingShotTexts, setSavingShotTexts] = useState(false);
+
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerJumpSectionId, setPickerJumpSectionId] = useState<string>('');
   const [pickerTier, setPickerTier] = useState<'ALL' | TierId>('ALL');
@@ -514,12 +533,14 @@ export default function Zinc75StoryboardClient() {
         const parsed = JSON.parse(cached) as {
           shots?: Record<string, ShotState>;
           shotExtras?: Record<string, ShotExtrasState>;
+          shotOverrides?: Record<string, ShotTextOverrideState>;
           comments?: Record<string, ShotComment[]>;
           editorNotes?: Record<string, EditorNote>;
           activity?: ActivityEntry[];
         };
         if (parsed.shots) setShotStates(parsed.shots);
         if (parsed.shotExtras) setShotExtras(parsed.shotExtras);
+        if (parsed.shotOverrides) setShotOverrides(parsed.shotOverrides);
         if (parsed.comments) setCommentsByShot(parsed.comments);
         if (parsed.editorNotes) setEditorNotesByShot(parsed.editorNotes);
         if (parsed.activity) setActivityLog(parsed.activity);
@@ -534,6 +555,7 @@ export default function Zinc75StoryboardClient() {
         (data: {
           shots?: Record<string, ShotState>;
           shotExtras?: Record<string, ShotExtrasState>;
+          shotOverrides?: Record<string, ShotTextOverrideState>;
           comments?: Record<string, ShotComment[]>;
           editorNotes?: Record<string, EditorNote>;
           activity?: ActivityEntry[];
@@ -542,6 +564,7 @@ export default function Zinc75StoryboardClient() {
           if (!data.offline) {
             setShotStates(data.shots || {});
             setShotExtras(data.shotExtras || {});
+            setShotOverrides(data.shotOverrides || {});
             setCommentsByShot(data.comments || {});
             setEditorNotesByShot(data.editorNotes || {});
             setActivityLog(data.activity || []);
@@ -552,6 +575,7 @@ export default function Zinc75StoryboardClient() {
                 JSON.stringify({
                   shots: data.shots || {},
                   shotExtras: data.shotExtras || {},
+                  shotOverrides: data.shotOverrides || {},
                   comments: data.comments || {},
                   editorNotes: data.editorNotes || {},
                   activity: data.activity || [],
@@ -584,7 +608,8 @@ export default function Zinc75StoryboardClient() {
       nextComments: Record<string, ShotComment[]>,
       nextEditorNotes?: Record<string, EditorNote>,
       nextActivity?: ActivityEntry[],
-      nextShotExtras?: Record<string, ShotExtrasState>
+      nextShotExtras?: Record<string, ShotExtrasState>,
+      nextShotOverrides?: Record<string, ShotTextOverrideState>
     ) => {
       try {
         window.localStorage.setItem(
@@ -592,6 +617,7 @@ export default function Zinc75StoryboardClient() {
           JSON.stringify({
             shots: nextShots,
             shotExtras: nextShotExtras ?? shotExtras,
+            shotOverrides: nextShotOverrides ?? shotOverrides,
             comments: nextComments,
             editorNotes: nextEditorNotes ?? editorNotesByShot,
             activity: nextActivity ?? activityLog,
@@ -599,7 +625,7 @@ export default function Zinc75StoryboardClient() {
         );
       } catch {}
     },
-    [activityLog, editorNotesByShot, shotExtras]
+    [activityLog, editorNotesByShot, shotExtras, shotOverrides]
   );
 
   const requireReviewerName = useCallback(
@@ -645,6 +671,24 @@ export default function Zinc75StoryboardClient() {
       return saved ? saved.note : shot.defaultEditorNote;
     },
     [editorNotesByShot]
+  );
+
+  const getEffectiveShot = useCallback(
+    (shot: StoryboardShot): StoryboardShot => {
+      const ov = shotOverrides[shot.id];
+      if (!ov) return shot;
+      return {
+        ...shot,
+        title: ov.title || shot.title,
+        scriptLine: ov.scriptLine || shot.scriptLine,
+        // If user edited scriptLine manually, show their edited script cleanly
+        scriptBeats: ov.scriptLine ? undefined : shot.scriptBeats,
+        visualAction: ov.visualAction || shot.visualAction,
+        locationName: ov.locationName || shot.locationName,
+        catalogSectionId: ov.catalogSectionId || shot.catalogSectionId,
+      };
+    },
+    [shotOverrides]
   );
 
   const openShotDrawer = useCallback(
@@ -1333,18 +1377,167 @@ export default function Zinc75StoryboardClient() {
     ]
   );
 
-  const openCatalogPickerForShot = useCallback((shot: StoryboardShot) => {
-    setCatalogPickerShotId(shot.id);
-    setPickerSearch('');
-    setPickerJumpSectionId(shot.catalogSectionId || '');
-    setPickerTier('ALL');
-    setPickerOrientation('ALL');
-    setPickerEnv('ALL');
-    setPickerShotType('ALL');
-    setPickerLighting('ALL');
-    setPickerTags([]);
-    setPickerAdvancedOpen(false);
-  }, []);
+  const openCatalogPickerForShot = useCallback(
+    (shot: StoryboardShot, initialTab: 'planos' | 'textos' | 'comentarios' = 'planos') => {
+      const eff = getEffectiveShot(shot);
+      setCatalogPickerShotId(shot.id);
+      setStudioTab(initialTab);
+      setDraftTitle(eff.title);
+      setDraftScript(eff.scriptLine);
+      setDraftVisualAction(eff.visualAction);
+      setDraftLocationName(eff.locationName);
+      setDraftCatalogSectionId(eff.catalogSectionId || '');
+      setEditorNoteDraft(getEffectiveEditorNote(shot));
+      setCommentDraft('');
+      setPickerSearch('');
+      setPickerJumpSectionId(eff.catalogSectionId || '');
+      setPickerTier('ALL');
+      setPickerOrientation('ALL');
+      setPickerEnv('ALL');
+      setPickerShotType('ALL');
+      setPickerLighting('ALL');
+      setPickerTags([]);
+      setPickerAdvancedOpen(false);
+    },
+    [getEffectiveEditorNote, getEffectiveShot]
+  );
+
+  const handleSaveUnifiedShotTexts = useCallback(
+    (e: React.FormEvent, targetShot: StoryboardShot) => {
+      e.preventDefault();
+      const textPayload: ShotTextOverrideState = {
+        title: draftTitle.trim() || targetShot.title,
+        scriptLine: draftScript.trim() || targetShot.scriptLine,
+        visualAction: draftVisualAction.trim() || targetShot.visualAction,
+        locationName: draftLocationName.trim() || targetShot.locationName,
+        catalogSectionId: draftCatalogSectionId.trim() || targetShot.catalogSectionId || '',
+      };
+      const cleanEditorNote = editorNoteDraft.trim();
+
+      requireReviewerName(async (author) => {
+        setSavingShotTexts(true);
+        const now = new Date().toISOString();
+        const nextOverridesMap: Record<string, ShotTextOverrideState> = {
+          ...shotOverrides,
+          [targetShot.id]: { ...textPayload, updatedBy: author, updatedAt: now },
+        };
+        const nextEditorMap: Record<string, EditorNote> = { ...editorNotesByShot };
+        if (!cleanEditorNote) {
+          delete nextEditorMap[targetShot.id];
+        } else {
+          nextEditorMap[targetShot.id] = {
+            note: cleanEditorNote,
+            updatedBy: author,
+            updatedAt: now,
+          };
+        }
+
+        setShotOverrides(nextOverridesMap);
+        setEditorNotesByShot(nextEditorMap);
+        persistLocalCache(shotStates, commentsByShot, nextEditorMap, undefined, undefined, nextOverridesMap);
+        showToast(`Cambios guardados en ${targetShot.id} ✓`);
+
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: targetShot.id,
+                textOverrides: textPayload,
+                editorNote: cleanEditorNote,
+                updatedBy: author,
+              }),
+            }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { logEntry?: ActivityEntry };
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+        } catch {
+          setSyncState('local');
+        } finally {
+          setSavingShotTexts(false);
+        }
+      });
+    },
+    [
+      commentsByShot,
+      draftCatalogSectionId,
+      draftLocationName,
+      draftScript,
+      draftTitle,
+      draftVisualAction,
+      editorNoteDraft,
+      editorNotesByShot,
+      persistLocalCache,
+      requireReviewerName,
+      shotOverrides,
+      shotStates,
+      showToast,
+    ]
+  );
+
+  const handleAddStudioComment = useCallback(
+    (e: React.FormEvent, targetShotId: string) => {
+      e.preventDefault();
+      if (!commentDraft.trim()) return;
+      const text = commentDraft.trim();
+
+      requireReviewerName(async (author) => {
+        setSubmittingComment(true);
+        try {
+          const res = await fetch(
+            `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shotId: targetShotId,
+                authorName: author,
+                body: text,
+              }),
+            }
+          );
+          let created: ShotComment = {
+            id: `local-${Date.now()}`,
+            shotId: targetShotId,
+            authorName: author,
+            body: text,
+            createdAt: new Date().toISOString(),
+          };
+          if (res.ok) {
+            const data = (await res.json()) as {
+              comment?: ShotComment;
+              logEntry?: ActivityEntry;
+            };
+            if (data.comment) created = data.comment;
+            if (data.logEntry) {
+              setActivityLog((prev) => [data.logEntry!, ...prev]);
+            }
+            setSyncState('cloud');
+          }
+          setCommentsByShot((prev) => {
+            const list = [...(prev[targetShotId] || []), created];
+            const next = { ...prev, [targetShotId]: list };
+            persistLocalCache(shotStates, next);
+            return next;
+          });
+          setCommentDraft('');
+          showToast('Comentario guardado');
+        } catch {
+          setSyncState('local');
+        } finally {
+          setSubmittingComment(false);
+        }
+      });
+    },
+    [commentDraft, persistLocalCache, requireReviewerName, shotStates, showToast]
+  );
 
   // Auto-scroll to the active Toma's suggested location inside the full Catalog Pop-up when opened
   useEffect(() => {
@@ -1811,8 +2004,9 @@ export default function Zinc75StoryboardClient() {
     setExportingXlsx(true);
     showToast('Generando Excel (.xlsx) con imágenes y formato...');
     try {
-      const payload = STORYBOARD_SHOTS.map((s) => {
-        const { activePlanos } = getActiveSequence(s);
+      const payload = STORYBOARD_SHOTS.map((rawShot) => {
+        const s = getEffectiveShot(rawShot);
+        const { activePlanos } = getActiveSequence(rawShot);
         const st = shotStates[s.id]?.approvalStatus || 'pending';
         const cmts = (commentsByShot[s.id] || [])
           .map((c) => `${c.authorName}: ${c.body}`)
@@ -1820,7 +2014,7 @@ export default function Zinc75StoryboardClient() {
         return {
           shot: s,
           activePlanos,
-          editorNote: getEffectiveEditorNote(s),
+          editorNote: getEffectiveEditorNote(rawShot),
           approvalStatus: st,
           commentsText: cmts,
         };
@@ -1937,10 +2131,18 @@ export default function Zinc75StoryboardClient() {
             </div>
 
             {!activeScrollScene && (
-              <span className="hidden items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 md:inline-flex">
-                <Lock className="h-3 w-3 text-[#FFC557]" />
-                <span>Uso Privado</span>
-              </span>
+              <div className="hidden items-center gap-1.5 md:inline-flex">
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                  <Lock className="h-3 w-3 text-[#FFC557]" />
+                  <span>App de Uso Privado</span>
+                </span>
+                <span
+                  title="Versión actual de la plataforma (se actualiza en cada ronda de ajustes)"
+                  className="inline-flex items-center rounded-full border border-[#FFC557]/35 bg-[#FFC557]/12 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#FFE09A]"
+                >
+                  {STORYBOARD_META.appVersion}
+                </span>
+              </div>
             )}
           </div>
 
@@ -2138,6 +2340,9 @@ export default function Zinc75StoryboardClient() {
             </span>
             <span className="text-xs text-zinc-400 print:text-zinc-600">
               {STORYBOARD_META.dateLabel}
+            </span>
+            <span className="rounded-full border border-[#FFC557]/35 bg-[#FFC557]/12 px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#FFE09A] print:border-zinc-300 print:bg-zinc-100 print:text-zinc-700">
+              {STORYBOARD_META.appVersion}
             </span>
           </div>
 
@@ -2570,13 +2775,14 @@ export default function Zinc75StoryboardClient() {
 
                     {/* Tomas Container: Draggable Horizontal Carousel OR 3-Column Grid */}
                     {(() => {
-                      const renderShotCard = (shot: StoryboardShot) => {
+                      const renderShotCard = (rawShot: StoryboardShot) => {
+                        const shot = getEffectiveShot(rawShot);
                         const lbIndex = filteredShots.findIndex((x) => x.id === shot.id);
                         const {
                           option: activeOpt,
                           allOptions,
-                        } = getActiveOption(shot);
-                        const { isSequence, sequenceOptions, activePlanos } = getActiveSequence(shot);
+                        } = getActiveOption(rawShot);
+                        const { isSequence, sequenceOptions, activePlanos } = getActiveSequence(rawShot);
                         const primaryOpt = activePlanos[0] || activeOpt;
                         const activeExcludedHere = isOptionExcludedHere(shot.id, primaryOpt);
                         const activeCatalogVetoed = isOptionCatalogVetoed(primaryOpt);
@@ -3101,7 +3307,7 @@ export default function Zinc75StoryboardClient() {
 
                                 <button
                                   type="button"
-                                  onClick={() => openShotDrawer(shot.id, 'comments')}
+                                  onClick={() => openCatalogPickerForShot(rawShot, 'textos')}
                                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                                     status === 'changes'
                                       ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
@@ -3109,11 +3315,11 @@ export default function Zinc75StoryboardClient() {
                                         ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                                         : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-white/30 hover:bg-white/[0.08]'
                                   }`}
-                                  title="Abrir editor de toma: ajustar imagen, guion, gráficos o comentarios"
+                                  title="Editar toma completa: cambiar imágenes/secuencia, textos, guion, locación, gráficos y comentarios"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                   <span>
-                                    {status === 'changes' ? 'Con ajuste' : 'Editar'}
+                                    {status === 'changes' ? 'Con ajuste' : 'Editar toma'}
                                   </span>
                                   {shotComments.length > 0 && (
                                     <span className="ml-0.5 rounded-full bg-black/35 px-1.5 py-0.2 text-[10px]">
@@ -3284,8 +3490,9 @@ export default function Zinc75StoryboardClient() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.07]">
-                  {filteredShots.map((s, idx) => {
-                    const { option } = getActiveOption(s);
+                  {filteredShots.map((rawS, idx) => {
+                    const s = getEffectiveShot(rawS);
+                    const { option } = getActiveOption(rawS);
                     const st = shotStates[s.id]?.approvalStatus || 'pending';
                     const cCount = (commentsByShot[s.id] || []).length;
                     return (
@@ -3817,7 +4024,7 @@ export default function Zinc75StoryboardClient() {
                     {currentLb.shot.id} · {currentLb.shot.timecode}
                   </span>
                   <h3 className="text-sm font-bold text-white sm:text-base">
-                    {currentLb.shot.title}
+                    {getEffectiveShot(currentLb.shot).title}
                   </h3>
                 </div>
                 <span className="text-xs text-zinc-400">
@@ -3825,12 +4032,12 @@ export default function Zinc75StoryboardClient() {
                 </span>
               </div>
 
-              <p className="text-xs italic text-[#FFE09A]">{currentLb.shot.scriptLine}</p>
-              <p className="text-xs leading-relaxed text-zinc-300">{currentLb.shot.visualAction}</p>
+              <p className="text-xs italic text-[#FFE09A]">{getEffectiveShot(currentLb.shot).scriptLine}</p>
+              <p className="text-xs leading-relaxed text-zinc-300">{getEffectiveShot(currentLb.shot).visualAction}</p>
 
               <div className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-xs text-zinc-300">
                 <span>
-                  <strong className="text-white">Locación:</strong> {currentLb.shot.locationName}
+                  <strong className="text-white">Locación:</strong> {getEffectiveShot(currentLb.shot).locationName}
                 </span>
                 <span className="text-violet-200">
                   <strong className="text-violet-100">Gráficos / Editor:</strong>{' '}
@@ -4277,19 +4484,22 @@ export default function Zinc75StoryboardClient() {
             onClick={(e) => e.stopPropagation()}
             className="flex h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:flex-row"
           >
-            {/* ==================== LEFT SIDEBAR: LIVE TOMA SEQUENCE DOCK ==================== */}
+            {/* ==================== LEFT SIDEBAR: UNIFIED TOMA EDITOR (Planos + Textos/Gráficos + Comentarios) ==================== */}
             {(() => {
+              const effPickerShot = getEffectiveShot(activePickerShot);
               const { activePlanos } = getActiveSequence(activePickerShot);
               const shotIdx = STORYBOARD_SHOTS.findIndex((s) => s.id === activePickerShot.id);
               const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === activePickerShot.sceneId);
               const sceneTheme = parentScene ? SCENE_THEMES[parentScene.theme] : SCENE_THEMES.amber;
+              const curApproval = shotStates[activePickerShot.id]?.approvalStatus || 'pending';
+              const shotCmts = commentsByShot[activePickerShot.id] || [];
 
               return (
-                <aside className="animate-mango-slide-left flex max-h-[38vh] w-full shrink-0 flex-col border-b border-white/12 bg-[#0F1320] md:max-h-none md:w-[340px] md:border-r md:border-b-0 lg:w-[400px]">
-                  {/* Toma Switcher Header */}
-                  <div className="border-b border-white/10 bg-[#14192A] px-4 py-3.5">
+                <aside className="animate-mango-slide-left flex max-h-[45vh] w-full shrink-0 flex-col border-b border-white/12 bg-[#0F1320] md:max-h-none md:w-[390px] md:border-r md:border-b-0 lg:w-[445px]">
+                  {/* Toma Switcher + Approval Quick Header */}
+                  <div className="border-b border-white/10 bg-[#14192A] px-4 py-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${sceneTheme.badgeBg}`}
                         >
@@ -4307,7 +4517,7 @@ export default function Zinc75StoryboardClient() {
                               STORYBOARD_SHOTS[
                                 (shotIdx - 1 + STORYBOARD_SHOTS.length) % STORYBOARD_SHOTS.length
                               ];
-                            openCatalogPickerForShot(prevShot);
+                            openCatalogPickerForShot(prevShot, studioTab);
                           }}
                           title="Toma anterior"
                           className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
@@ -4319,7 +4529,7 @@ export default function Zinc75StoryboardClient() {
                           onClick={() => {
                             const nextShot =
                               STORYBOARD_SHOTS[(shotIdx + 1) % STORYBOARD_SHOTS.length];
-                            openCatalogPickerForShot(nextShot);
+                            openCatalogPickerForShot(nextShot, studioTab);
                           }}
                           title="Siguiente toma"
                           className="rounded-lg border border-white/12 bg-white/[0.04] p-1 text-zinc-300 hover:bg-white/12 hover:text-white cursor-pointer"
@@ -4329,176 +4539,441 @@ export default function Zinc75StoryboardClient() {
                       </div>
                     </div>
 
-                    <h3 className="mt-2 text-sm font-bold leading-snug text-white">
-                      {activePickerShot.title}
-                    </h3>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <h3 className="truncate text-sm font-bold text-white" title={effPickerShot.title}>
+                        {effPickerShot.title}
+                      </h3>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
+                            curApproval === 'approved'
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-emerald-200'
+                          }`}
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>Aprobada</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
+                            curApproval === 'changes'
+                              ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-[#FFE09A]'
+                          }`}
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Ajuste</span>
+                        </button>
+                      </div>
+                    </div>
 
-                    <div className="mt-2 rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-2.5 py-1.5 text-xs italic leading-snug text-[#FFE6AC]">
-                      {activePickerShot.scriptBeats && activePickerShot.scriptBeats.length > 1 ? (
-                        <div className="space-y-1">
-                          {activePickerShot.scriptBeats.map((b, bi) => (
-                            <div key={bi} className="flex items-start gap-1.5">
-                              <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[9px] font-bold not-italic text-[#111428]">
-                                {bi + 1}
-                              </span>
-                              <span>{b}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        activePickerShot.scriptLine
-                      )}
+                    {/* 3 Unified Editor Tabs */}
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-black/35 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setStudioTab('planos')}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                          studioTab === 'planos'
+                            ? 'bg-[#FFC557] text-[#111428] shadow'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>Planos ({activePlanos.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioTab('textos')}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                          studioTab === 'textos'
+                            ? 'bg-violet-500 text-white shadow'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>Textos</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioTab('comentarios')}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                          studioTab === 'comentarios'
+                            ? 'bg-sky-500 text-white shadow'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span>Notas ({shotCmts.length})</span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* 3 Interactive Sequence Drop Slots (Plano 1, Plano 2, Plano 3) */}
-                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold uppercase tracking-wider text-[#FFC557]">
-                        Secuencia de {activePickerShot.id} ({activePlanos.length}/3)
-                      </span>
-                      <span className="text-[10.5px] text-zinc-400">
-                        Arrastra fotos aquí →
-                      </span>
-                    </div>
-
-                    {[0, 1, 2].map((slotIdx) => {
-                      const plano = activePlanos[slotIdx];
-                      const isOver = dragOverSlotIdx === slotIdx;
-                      const isDraggingInternal =
-                        draggingSeqChip?.shotId === activePickerShot.id &&
-                        draggingSeqChip.fromIdx === slotIdx;
-                      const isAddingSlot = !plano && slotIdx === activePlanos.length;
-                      const isFutureSlot = !plano && slotIdx > activePlanos.length;
-
-                      if (isFutureSlot) return null;
-
-                      return (
-                        <div
-                          key={slotIdx}
-                          draggable={Boolean(plano)}
-                          onDragStart={(e) => {
-                            if (!plano) return;
-                            e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData('text/plain', `slot:${slotIdx}`);
-                            setDraggingSeqChip({ shotId: activePickerShot.id, fromIdx: slotIdx });
-                            setDraggingCatalogId(null);
-                          }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = 'move';
-                            if (dragOverSlotIdx !== slotIdx) setDragOverSlotIdx(slotIdx);
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverSlotIdx === slotIdx) setDragOverSlotIdx(null);
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            const raw = e.dataTransfer.getData('text/plain');
-                            if (draggingCatalogId !== null) {
-                              handlePickCatalogPhoto(activePickerShot, draggingCatalogId, slotIdx);
-                            } else if (raw.startsWith('cat:')) {
-                              const cid = Number(raw.slice(4));
-                              if (Number.isFinite(cid) && cid > 0) {
-                                handlePickCatalogPhoto(activePickerShot, cid, slotIdx);
-                              }
-                            } else if (
-                              draggingSeqChip?.shotId === activePickerShot.id &&
-                              plano
-                            ) {
-                              handleReorderSequence(
-                                activePickerShot,
-                                draggingSeqChip.fromIdx,
-                                slotIdx
-                              );
-                            }
-                            setDraggingCatalogId(null);
-                            setDraggingSeqChip(null);
-                            setDragOverSlotIdx(null);
-                          }}
-                          onDragEnd={() => {
-                            setDraggingCatalogId(null);
-                            setDraggingSeqChip(null);
-                            setDragOverSlotIdx(null);
-                          }}
-                          className={`relative overflow-hidden rounded-xl border transition ${
-                            isOver
-                              ? 'border-[#FFC557] bg-[#FFC557]/15 ring-2 ring-[#FFC557]/60 scale-[1.01]'
-                              : plano
-                                ? 'border-white/15 bg-black/50 hover:border-[#FFC557]/50 cursor-grab active:cursor-grabbing'
-                                : 'border-dashed border-white/20 bg-white/[0.025] hover:border-[#FFC557]/45'
-                          } ${isDraggingInternal ? 'opacity-45' : ''}`}
-                        >
-                          {plano ? (
-                            <div className="relative aspect-video w-full overflow-hidden bg-black">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={plano.src}
-                                alt={`Plano ${slotIdx + 1}`}
-                                draggable={false}
-                                className="h-full w-full object-cover"
-                              />
-                              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35" />
-
-                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-[#FFC557] px-2 py-0.5 text-[10.5px] font-bold text-[#111428] shadow">
-                                <GripVertical className="h-3 w-3 opacity-70" />
-                                <span>Plano {slotIdx + 1}</span>
-                              </span>
-
-                              {activePlanos.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRemoveFromSequence(activePickerShot, plano.id);
-                                  }}
-                                  title="Quitar este plano"
-                                  className="absolute top-2 right-2 rounded-full bg-black/75 p-1 text-zinc-200 hover:bg-rose-500 hover:text-white cursor-pointer"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-
-                              <div className="absolute inset-x-2.5 bottom-2 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
-                                <span className="truncate">{plano.label}</span>
+                  {/* TAB 1: PLANOS (1–3) — Drag ANY photo onto Plano 1 to replace a single shot, or Plano 2/3 to build sequence! */}
+                  {studioTab === 'planos' && (
+                    <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                      <div className="rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-2.5 py-1.5 text-xs italic leading-snug text-[#FFE6AC]">
+                        {effPickerShot.scriptBeats && effPickerShot.scriptBeats.length > 1 ? (
+                          <div className="space-y-1">
+                            {effPickerShot.scriptBeats.map((b, bi) => (
+                              <div key={bi} className="flex items-start gap-1.5">
+                                <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[9px] font-bold not-italic text-[#111428]">
+                                  {bi + 1}
+                                </span>
+                                <span>{b}</span>
                               </div>
+                            ))}
+                          </div>
+                        ) : (
+                          effPickerShot.scriptLine
+                        )}
+                      </div>
 
-                              {isOver && (
-                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#FFC557]/30 backdrop-blur-[1px]">
-                                  <span className="rounded-full bg-[#111428]/95 px-3 py-1 text-xs font-bold text-[#FFC557] shadow-lg">
-                                    {draggingCatalogId !== null
-                                      ? `Reemplazar Plano ${slotIdx + 1}`
-                                      : `Mover aquí → Plano ${slotIdx + 1}`}
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold uppercase tracking-wider text-[#FFC557]">
+                          Imágenes de {activePickerShot.id} ({activePlanos.length}/3)
+                        </span>
+                        <span className="text-[10.5px] text-zinc-400">
+                          Arrastra sobre Plano 1 para reemplazar
+                        </span>
+                      </div>
+
+                      {[0, 1, 2].map((slotIdx) => {
+                        const plano = activePlanos[slotIdx];
+                        const isOver = dragOverSlotIdx === slotIdx;
+                        const isDraggingInternal =
+                          draggingSeqChip?.shotId === activePickerShot.id &&
+                          draggingSeqChip.fromIdx === slotIdx;
+                        const isAddingSlot = !plano && slotIdx === activePlanos.length;
+                        const isFutureSlot = !plano && slotIdx > activePlanos.length;
+
+                        if (isFutureSlot) return null;
+
+                        return (
+                          <div
+                            key={slotIdx}
+                            draggable={Boolean(plano)}
+                            onDragStart={(e) => {
+                              if (!plano) return;
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', `slot:${slotIdx}`);
+                              setDraggingSeqChip({ shotId: activePickerShot.id, fromIdx: slotIdx });
+                              setDraggingCatalogId(null);
+                            }}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverSlotIdx !== slotIdx) setDragOverSlotIdx(slotIdx);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverSlotIdx === slotIdx) setDragOverSlotIdx(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const raw = e.dataTransfer.getData('text/plain');
+                              if (draggingCatalogId !== null) {
+                                handlePickCatalogPhoto(activePickerShot, draggingCatalogId, slotIdx);
+                              } else if (raw.startsWith('cat:')) {
+                                const cid = Number(raw.slice(4));
+                                if (Number.isFinite(cid) && cid > 0) {
+                                  handlePickCatalogPhoto(activePickerShot, cid, slotIdx);
+                                }
+                              } else if (
+                                draggingSeqChip?.shotId === activePickerShot.id &&
+                                plano
+                              ) {
+                                handleReorderSequence(
+                                  activePickerShot,
+                                  draggingSeqChip.fromIdx,
+                                  slotIdx
+                                );
+                              }
+                              setDraggingCatalogId(null);
+                              setDraggingSeqChip(null);
+                              setDragOverSlotIdx(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingCatalogId(null);
+                              setDraggingSeqChip(null);
+                              setDragOverSlotIdx(null);
+                            }}
+                            className={`relative overflow-hidden rounded-xl border transition ${
+                              isOver
+                                ? 'border-[#FFC557] bg-[#FFC557]/15 ring-2 ring-[#FFC557]/60 scale-[1.01]'
+                                : plano
+                                  ? 'border-white/15 bg-black/50 hover:border-[#FFC557]/50 cursor-grab active:cursor-grabbing'
+                                  : 'border-dashed border-white/20 bg-white/[0.025] hover:border-[#FFC557]/45'
+                            } ${isDraggingInternal ? 'opacity-45' : ''}`}
+                          >
+                            {plano ? (
+                              <div className="relative aspect-video w-full overflow-hidden bg-black">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={plano.src}
+                                  alt={`Plano ${slotIdx + 1}`}
+                                  draggable={false}
+                                  className="h-full w-full object-cover"
+                                />
+                                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35" />
+
+                                <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-[#FFC557] px-2 py-0.5 text-[10.5px] font-bold text-[#111428] shadow">
+                                  <GripVertical className="h-3 w-3 opacity-70" />
+                                  <span>Plano {slotIdx + 1}</span>
+                                </span>
+
+                                {activePlanos.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveFromSequence(activePickerShot, plano.id);
+                                    }}
+                                    title="Quitar este plano"
+                                    className="absolute top-2 right-2 rounded-full bg-black/75 p-1 text-zinc-200 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+
+                                <div className="absolute inset-x-2.5 bottom-2 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
+                                  <span className="truncate">{plano.label}</span>
+                                </div>
+
+                                {isOver && (
+                                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#FFC557]/30 backdrop-blur-[1px]">
+                                    <span className="rounded-full bg-[#111428]/95 px-3 py-1 text-xs font-bold text-[#FFC557] shadow-lg">
+                                      {draggingCatalogId !== null
+                                        ? `Reemplazar Plano ${slotIdx + 1}`
+                                        : `Mover aquí → Plano ${slotIdx + 1}`}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              isAddingSlot && (
+                                <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-5 text-center">
+                                  <Plus className="h-5 w-5 text-[#FFC557]" />
+                                  <span className="text-xs font-semibold text-zinc-200">
+                                    {isOver
+                                      ? `Soltar aquí → Plano ${slotIdx + 1}`
+                                      : `Agregar Plano ${slotIdx + 1} (opcional)`}
+                                  </span>
+                                  <span className="text-[11px] text-zinc-400">
+                                    Arrastra una foto del catálogo aquí o haz clic en cualquiera
                                   </span>
                                 </div>
-                              )}
-                            </div>
-                          ) : (
-                            isAddingSlot && (
-                              <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-6 text-center">
-                                <Plus className="h-5 w-5 text-[#FFC557]" />
-                                <span className="text-xs font-semibold text-zinc-200">
-                                  {isOver
-                                    ? `Soltar aquí → Plano ${slotIdx + 1}`
-                                    : `Plano ${slotIdx + 1} (opcional)`}
-                                </span>
-                                <span className="text-[11px] text-zinc-400">
-                                  Arrastra una foto del catálogo aquí o haz clic en cualquiera
-                                </span>
-                              </div>
-                            )
-                          )}
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* TAB 2: TEXTOS, LOCACIÓN Y GRÁFICOS / EDITOR (all editable in 1 clean form!) */}
+                  {studioTab === 'textos' && (
+                    <form
+                      onSubmit={(e) => handleSaveUnifiedShotTexts(e, activePickerShot)}
+                      className="flex flex-1 flex-col overflow-hidden"
+                    >
+                      <div className="flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
+                        <div>
+                          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                            Título de la toma
+                          </label>
+                          <input
+                            type="text"
+                            value={draftTitle}
+                            onChange={(e) => setDraftTitle(e.target.value)}
+                            className="w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white focus:border-[#FFC557] focus:outline-none"
+                          />
                         </div>
-                      );
-                    })}
-                  </div>
+
+                        <div>
+                          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-[#FFC557]">
+                            Guion / Voz en off
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={draftScript}
+                            onChange={(e) => setDraftScript(e.target.value)}
+                            className="w-full resize-none rounded-xl border border-[#FFC557]/30 bg-[#FFC557]/[0.06] px-3 py-2 text-xs italic text-[#FFE6AC] focus:border-[#FFC557] focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                            Acción y encuadre
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={draftVisualAction}
+                            onChange={(e) => setDraftVisualAction(e.target.value)}
+                            className="w-full resize-none rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs leading-relaxed text-zinc-100 focus:border-[#FFC557] focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                            Locación (y enlace al catálogo)
+                          </label>
+                          <select
+                            value={draftCatalogSectionId}
+                            onChange={(e) => {
+                              const secId = e.target.value;
+                              setDraftCatalogSectionId(secId);
+                              const foundLoc = ZINC_CATALOG_LOCATIONS.find((l) => l.id === secId);
+                              if (foundLoc) {
+                                setDraftLocationName(
+                                  `${String(foundLoc.index).padStart(2, '0')}. ${foundLoc.defaultTitle}`
+                                );
+                                jumpToPickerSection(secId);
+                              }
+                            }}
+                            className="w-full rounded-xl border border-white/15 bg-[#121624] px-3 py-2 text-xs text-white focus:border-[#FFC557] focus:outline-none cursor-pointer"
+                          >
+                            <option value="">Locación personalizada…</option>
+                            {ZINC_CATALOG_LOCATIONS.map((loc) => (
+                              <option key={loc.id} value={loc.id}>
+                                {String(loc.index).padStart(2, '0')}. {loc.defaultTitle}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={draftLocationName}
+                            onChange={(e) => setDraftLocationName(e.target.value)}
+                            placeholder="Texto visible de locación"
+                            className="w-full rounded-xl border border-white/12 bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-200 focus:border-[#FFC557] focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="space-y-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.07] p-3">
+                          <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-violet-200">
+                            <Wand2 className="h-3.5 w-3.5 text-violet-300" />
+                            <span>Gráficos / Notas para Editor</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {EDITOR_QUICK_CHIPS.map((chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                onClick={() =>
+                                  setEditorNoteDraft((prev) =>
+                                    prev.trim() ? `${prev.trim()}\n• ${chip}` : `• ${chip}`
+                                  )
+                                }
+                                className="rounded-md border border-white/12 bg-black/30 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-violet-400/60 hover:text-white cursor-pointer"
+                              >
+                                + {chip.split('(')[0].trim()}
+                              </button>
+                            ))}
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={editorNoteDraft}
+                            onChange={(e) => setEditorNoteDraft(e.target.value)}
+                            placeholder="Shapes, plecas, palabras clave o indicaciones para edición..."
+                            className="w-full resize-none rounded-lg border border-white/15 bg-black/35 px-3 py-2 text-xs leading-relaxed text-violet-100 placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="border-t border-white/10 bg-[#0A0D14] px-4 py-2.5">
+                        <button
+                          type="submit"
+                          disabled={savingShotTexts}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 py-2 text-xs font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-45 cursor-pointer"
+                        >
+                          <Check className="h-4 w-4" />
+                          <span>
+                            {savingShotTexts ? 'Guardando…' : `Guardar textos de ${activePickerShot.id}`}
+                          </span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* TAB 3: COMENTARIOS DE CLIENTE / REVISIÓN */}
+                  {studioTab === 'comentarios' && (
+                    <div className="flex flex-1 flex-col overflow-hidden">
+                      <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+                        {shotCmts.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center text-xs text-zinc-400">
+                            Sin comentarios aún en {activePickerShot.id}. Escribe abajo cualquier nota o solicitud de ajuste.
+                          </div>
+                        ) : (
+                          shotCmts.map((c) => {
+                            const canDelete =
+                              reviewerName === c.authorName || reviewerName.startsWith('David');
+                            return (
+                              <div
+                                key={c.id}
+                                className="rounded-xl border border-white/10 bg-white/[0.04] p-3"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[#FFC557]">
+                                    {c.authorName}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10.5px] text-zinc-500">
+                                      {formatShortDate(c.createdAt)}
+                                    </span>
+                                    {canDelete && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleDeleteComment(activePickerShot.id, c.id)
+                                        }
+                                        className="text-zinc-500 hover:text-rose-400 cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-zinc-100">
+                                  {c.body}
+                                </p>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => handleAddStudioComment(e, activePickerShot.id)}
+                        className="border-t border-white/10 bg-[#0A0D14] p-3"
+                      >
+                        <div className="flex gap-2">
+                          <textarea
+                            rows={2}
+                            value={commentDraft}
+                            onChange={(e) => setCommentDraft(e.target.value)}
+                            placeholder={`Comentar sobre ${activePickerShot.id}...`}
+                            className="flex-1 resize-none rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#FFC557] focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!commentDraft.trim() || submittingComment}
+                            className="inline-flex items-center justify-center rounded-xl bg-[#FFC557] px-3.5 text-xs font-bold text-[#111428] transition hover:brightness-105 disabled:opacity-40 cursor-pointer"
+                          >
+                            <Send className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
 
                   {/* Dock Footer */}
-                  <div className="border-t border-white/10 bg-[#0A0D14] px-4 py-3">
+                  <div className="border-t border-white/10 bg-[#080A10] px-4 py-2.5">
                     <button
                       type="button"
                       onClick={() => setCatalogPickerShotId(null)}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-2.5 text-xs font-bold text-[#111428] shadow-lg transition hover:brightness-105 cursor-pointer"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-2 text-xs font-bold text-[#111428] shadow-lg transition hover:brightness-105 cursor-pointer"
                     >
                       <Check className="h-4 w-4" />
                       <span>Listo · Volver al Storyboard</span>
@@ -4873,6 +5348,8 @@ export default function Zinc75StoryboardClient() {
                                       e.dataTransfer.setData('text/plain', `cat:${s.id}`);
                                       setDraggingCatalogId(s.id);
                                       setDraggingSeqChip(null);
+                                      // Auto-switch left dock to Planos so drop slots 1-3 appear immediately!
+                                      if (studioTab !== 'planos') setStudioTab('planos');
                                     }}
                                     onDragEnd={() => {
                                       setDraggingCatalogId(null);
@@ -5089,7 +5566,9 @@ export default function Zinc75StoryboardClient() {
               }> = [];
 
               STORYBOARD_SCENES.forEach((scene) => {
-                const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+                const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id).map(
+                  getEffectiveShot
+                );
                 for (let i = 0; i < sceneShots.length; i += 2) {
                   slides.push({
                     key: `${scene.id}-${i}`,
@@ -5391,8 +5870,9 @@ export default function Zinc75StoryboardClient() {
               </tr>
             </thead>
             <tbody>
-              {STORYBOARD_SHOTS.map((s) => {
-                const { option } = getActiveOption(s);
+              {STORYBOARD_SHOTS.map((rawS) => {
+                const s = getEffectiveShot(rawS);
+                const { option } = getActiveOption(rawS);
                 return (
                   <tr key={s.id} className="align-top odd:bg-white even:bg-zinc-50/70">
                     <td className="whitespace-nowrap border border-zinc-300 px-2 py-2 font-mono">

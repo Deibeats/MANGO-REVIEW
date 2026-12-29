@@ -8,6 +8,7 @@ import {
   upsertStoryboardEditorNote,
   upsertStoryboardShotExtras,
   upsertStoryboardShotState,
+  upsertStoryboardShotTextOverride,
   type StoryboardApprovalStatus,
 } from '@/lib/db';
 import { isStudioAuthenticated } from '@/lib/auth';
@@ -28,7 +29,7 @@ export async function GET(
   } catch (err) {
     console.error('[storyboard GET]', err);
     return NextResponse.json(
-      { shots: {}, comments: {}, editorNotes: {}, activity: [], shotExtras: {}, offline: true },
+      { shots: {}, comments: {}, editorNotes: {}, activity: [], shotExtras: {}, shotOverrides: {}, offline: true },
       { status: 200 }
     );
   }
@@ -49,6 +50,13 @@ export async function PATCH(
       optionLabel?: string;
       approvalStatus?: StoryboardApprovalStatus;
       editorNote?: string;
+      textOverrides?: {
+        title?: string;
+        scriptLine?: string;
+        visualAction?: string;
+        locationName?: string;
+        catalogSectionId?: string;
+      };
       addedCatalogIds?: number[];
       excludedOptionIds?: string[];
       sequenceOptionIds?: string[] | null;
@@ -93,6 +101,34 @@ export async function PATCH(
           : `Actualizó opciones de imagen en ${shotId}`;
       const logEntry = await logStoryboardActivity(slug, shotId, actor, 'options', summary);
       return NextResponse.json({ ok: true, shotId, extras: extrasRecord, logEntry });
+    }
+
+    // Handle Toma Text + Editor Graphics unified save
+    if (body.textOverrides && typeof body.textOverrides === 'object') {
+      const textRecord = await upsertStoryboardShotTextOverride(
+        slug,
+        shotId,
+        body.textOverrides,
+        actor
+      );
+      let editorNoteRecord = undefined;
+      if (typeof body.editorNote === 'string') {
+        editorNoteRecord = await upsertStoryboardEditorNote(slug, shotId, body.editorNote, actor);
+      }
+      const logEntry = await logStoryboardActivity(
+        slug,
+        shotId,
+        actor,
+        'text_edit',
+        `Editó textos y gráficos en ${shotId}`
+      );
+      return NextResponse.json({
+        ok: true,
+        shotId,
+        textOverride: textRecord,
+        editorNote: editorNoteRecord,
+        logEntry,
+      });
     }
 
     // Handle Editor / Graphics note update
