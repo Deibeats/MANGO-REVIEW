@@ -38,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildPublicShareUrl } from '@/lib/public-url';
+import MangoSplash from './MangoSplash';
 import {
   ENVIRONMENT_TYPES,
   LIGHTING_TYPES,
@@ -765,6 +766,11 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#0A0A0D] text-[#F5F5F7] font-sans selection:bg-[#FF6F57] selection:text-white">
+      <MangoSplash
+        clientName={config.clientName}
+        clientLogoSrc={config.clientLogoSrc}
+        subtitle={`${config.kicker || 'Catálogo de Locaciones'}`}
+      />
       {/* Floating Translucent Cinema Top Bar */}
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0A0A0D]/85 backdrop-blur-xl">
         <div className="mx-auto flex h-15 max-w-[1680px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">

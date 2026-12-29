@@ -46,6 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { ZINC_CATALOG_LOCATIONS } from '@/lib/catalogs/zinc-nacional-data';
+import MangoSplash from './MangoSplash';
 import {
   CLIENT_VALIDATIONS,
   MESSAGE_PILLARS,
@@ -420,17 +421,6 @@ export default function Zinc75StoryboardClient() {
   const [pdfMenuOpen, setPdfMenuOpen] = useState<boolean>(false);
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const [splashPhase, setSplashPhase] = useState<'visible' | 'fading' | 'gone'>('visible');
-
-  // Smooth "Powered by MANGOAMARGO" welcome animation (~1.6s total, click to skip)
-  useEffect(() => {
-    const tFade = setTimeout(() => setSplashPhase('fading'), 1250);
-    const tGone = setTimeout(() => setSplashPhase('gone'), 1750);
-    return () => {
-      clearTimeout(tFade);
-      clearTimeout(tGone);
-    };
-  }, []);
 
   // Cloud-synced state (option index, approvals, discrete comments, editor notes, shot extras, audit log)
   const [shotStates, setShotStates] = useState<Record<string, ShotState>>({});
@@ -1842,42 +1832,11 @@ export default function Zinc75StoryboardClient() {
     <div className="min-h-screen bg-[#08090E] text-white print:min-h-0 print:bg-white print:text-zinc-900">
       {/* ==================== INTERACTIVE SCREEN APP ==================== */}
       <div className="print:hidden">
-      {/* Subtle "Powered by MANGOAMARGO" welcome splash (~1.6s, click anywhere to skip) */}
-      {splashPhase !== 'gone' && (
-        <div
-          onClick={() => setSplashPhase('gone')}
-          className={`fixed inset-0 z-[80] flex cursor-pointer flex-col items-center justify-center bg-[#07080D] transition-opacity duration-500 ${
-            splashPhase === 'fading' ? 'pointer-events-none opacity-0' : 'opacity-100'
-          }`}
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 50% 45%, rgba(255, 111, 87, 0.14), transparent 55%)',
-          }}
-        >
-          <div className="animate-mango-fade-up flex flex-col items-center text-center px-6">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.34em] text-zinc-400">
-              Powered by
-            </span>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={STORYBOARD_META.agencyLogo}
-              alt="MANGOAMARGO"
-              className="mt-3 h-7 w-auto sm:h-9"
-            />
-            <div className="animate-mango-bar mt-4 h-[2px] w-40 rounded-full bg-gradient-to-r from-[#FF6F57] via-[#FFC557] to-[#FF6F57]" />
-            <div className="mt-4 flex items-center gap-2.5 text-xs text-zinc-400">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={STORYBOARD_META.clientLogo}
-                alt="Zinc Nacional"
-                className="h-4 w-auto opacity-85"
-              />
-              <span className="text-white/25">·</span>
-              <span className="font-medium text-zinc-300">75 Años · Storyboard Visual</span>
-            </div>
-          </div>
-        </div>
-      )}
+      <MangoSplash
+        clientName={STORYBOARD_META.clientName}
+        clientLogoSrc={STORYBOARD_META.clientLogo}
+        subtitle="75 Años · Escaleta y Storyboard Visual"
+      />
 
       {/* Floating feedback toast */}
       {toast && (

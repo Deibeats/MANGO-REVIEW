@@ -15,6 +15,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import type { Asset, Project } from '@/lib/types';
+import MangoSplash from '@/components/MangoSplash';
 
 export default function ProjectSharePage() {
   const params = useParams<{ token: string }>();
@@ -128,6 +129,7 @@ export default function ProjectSharePage() {
 
   return (
     <div className="min-h-screen bg-[#111428] text-white">
+      <MangoSplash clientName={project.client_name} subtitle={project.name} />
       <header className="border-b border-white/10 bg-[#1B1F3B] px-6 py-4">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">

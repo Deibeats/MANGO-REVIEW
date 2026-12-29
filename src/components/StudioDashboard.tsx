@@ -39,6 +39,7 @@ import type { Asset, AssetStatus, Client, Project } from '@/lib/types';
 import { smartUploadReviewFile, type UploadProgressInfo } from '@/lib/upload-client';
 import { CLIENT_CATALOGS } from '@/lib/catalogs/registry';
 import { buildPublicShareUrl, isVercelPreviewHost } from '@/lib/public-url';
+import MangoSplash from './MangoSplash';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -550,6 +551,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
   if (!authenticated) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 mango-brand-bg">
+        <MangoSplash studioOnly />
         <div className="w-full max-w-md rounded-2xl bg-[#1B1F3B] border border-white/15 p-8 shadow-2xl">
           <div className="mb-7 space-y-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -778,6 +780,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-[#111428] text-white">
+      <MangoSplash studioOnly />
       {/* MOBILE TOP BAR */}
       <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[#1B1F3B]">
         <button

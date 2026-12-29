@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Lock } from 'lucide-react';
 import ReviewWorkspace from '@/components/ReviewWorkspace';
+import MangoSplash from '@/components/MangoSplash';
 import type { Asset } from '@/lib/types';
 
 export default function ReviewAssetPage() {
@@ -120,5 +121,13 @@ export default function ReviewAssetPage() {
     );
   }
 
-  return <ReviewWorkspace initialAsset={asset} isStudio={isStudio} shareToken={token} />;
+  return (
+    <>
+      <MangoSplash
+        clientName={asset.client_name}
+        subtitle={asset.project_name ? `${asset.project_name} · Revisión` : 'Revisión Audiovisual'}
+      />
+      <ReviewWorkspace initialAsset={asset} isStudio={isStudio} shareToken={token} />
+    </>
+  );
 }
