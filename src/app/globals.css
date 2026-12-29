@@ -57,7 +57,7 @@
 @media print {
   @page {
     size: landscape;
-    margin: 9mm 11mm;
+    margin: 7mm 10mm;
   }
 
   html,
@@ -77,5 +77,10 @@
   .print-keep-together {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .print-page-break {
+    break-before: page;
+    page-break-before: always;
   }
 }

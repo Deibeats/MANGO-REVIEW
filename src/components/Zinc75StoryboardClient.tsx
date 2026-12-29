@@ -1167,21 +1167,21 @@ export default function Zinc75StoryboardClient() {
                                 </span>
                               </div>
 
-                              <h3 className="mt-2.5 text-sm font-semibold text-white print:text-zinc-900">
+                              <h3 className="mt-2.5 text-base font-bold text-white">
                                 {shot.title}
                               </h3>
 
-                              <p className="mt-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5 text-xs italic text-[#FFE09A]/95 print:border-zinc-200 print:bg-amber-50 print:text-zinc-800">
+                              <p className="mt-2 rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3 py-2 text-sm font-medium italic leading-snug text-[#FFE6AC] sm:text-[15px]">
                                 {shot.scriptLine}
                               </p>
 
-                              <p className="mt-2.5 text-xs leading-relaxed text-zinc-300 print:text-zinc-700">
+                              <p className="mt-2.5 text-[13px] leading-relaxed text-zinc-200">
                                 {shot.visualAction}
                               </p>
 
                               {/* Optional subtle Message Pillar pills */}
                               {showPillarsOnCards && shot.messagePillars.length > 0 && (
-                                <div className="mt-2.5 flex flex-wrap gap-1">
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
                                   {shot.messagePillars.map((p) => (
                                     <button
                                       key={p}
@@ -1189,10 +1189,10 @@ export default function Zinc75StoryboardClient() {
                                       onClick={() =>
                                         setActivePillar(activePillar === p ? 'ALL' : p)
                                       }
-                                      className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
                                         activePillar === p
                                           ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                                          : 'border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200 print:border-zinc-300 print:bg-zinc-100 print:text-zinc-700'
+                                          : 'border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
                                       }`}
                                       title="Filtrar tomas que proyectan este pilar"
                                     >
@@ -1203,32 +1203,26 @@ export default function Zinc75StoryboardClient() {
                               )}
 
                               {/* Clean Metadata: Locación + Luz/Ambiente + Observaciones (NO Cámara!) */}
-                              <div className="mt-auto space-y-1.5 border-t border-white/[0.08] pt-3 text-[11px] text-zinc-400 print:border-zinc-200 print:text-zinc-600">
+                              <div className="mt-auto space-y-2 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
                                 <div className="flex items-start gap-1.5">
                                   <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
                                   <span>
-                                    <strong className="text-zinc-200 print:text-zinc-800">
-                                      Locación:
-                                    </strong>{' '}
+                                    <strong className="text-white">Locación:</strong>{' '}
                                     {shot.locationName}
                                   </span>
                                 </div>
                                 <div className="flex items-start gap-1.5">
                                   <Sun className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                                   <span>
-                                    <strong className="text-zinc-200 print:text-zinc-800">
-                                      Luz y ambiente:
-                                    </strong>{' '}
+                                    <strong className="text-white">Luz y ambiente:</strong>{' '}
                                     {shot.lightingAudio}
                                   </span>
                                 </div>
                                 {shot.observations && (
-                                  <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-zinc-300 print:border-zinc-200 print:bg-zinc-50 print:text-zinc-700">
+                                  <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-xs text-zinc-200">
                                     <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
                                     <span>
-                                      <strong className="text-zinc-100 print:text-zinc-900">
-                                        Observaciones:
-                                      </strong>{' '}
+                                      <strong className="text-white">Observaciones:</strong>{' '}
                                       {shot.observations}
                                     </span>
                                   </div>
@@ -2089,125 +2083,262 @@ export default function Zinc75StoryboardClient() {
 
       {/* ==================== DEDICATED LANDSCAPE PDF LAYER (4 INDEPENDENT PDFs) ==================== */}
       <div className="hidden print:block bg-white text-zinc-900">
-        {/* Shared Compact Editorial Print Header */}
-        <div className="mb-3 rounded-xl bg-[#111428] px-4 py-3 text-white">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3.5 w-auto" />
-              <span className="h-4 w-px bg-white/25" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4.5 w-auto" />
+        {/* Shared Compact Editorial Print Header (used on first page of Escaleta, Rodaje, Guía) */}
+        {activePrintDoc !== 'storyboard' && (
+          <div className="mb-3 rounded-xl bg-[#111428] px-4 py-3 text-white">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3.5 w-auto" />
+                <span className="h-4 w-px bg-white/25" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4.5 w-auto" />
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
+                  {activePrintDoc === 'escaleta' &&
+                    'Escaleta de producción en tabla · Formato horizontal'}
+                  {activePrintDoc === 'rodaje' &&
+                    'Plan de rodaje (4+1 días) y validaciones · Formato horizontal'}
+                  {activePrintDoc === 'guia' && 'Guía de preparación y consideraciones de rodaje'}
+                </div>
+                <div className="text-base font-bold text-white">
+                  {STORYBOARD_META.heroMainTitle}{' '}
+                  <span className="font-normal text-zinc-300">
+                    · {STORYBOARD_META.proposalName} ✓
+                  </span>
+                </div>
+              </div>
             </div>
-            <div className="text-right">
-              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
-                {activePrintDoc === 'storyboard' && 'Storyboard visual · Formato horizontal'}
-                {activePrintDoc === 'escaleta' && 'Escaleta de producción en tabla · Formato horizontal'}
-                {activePrintDoc === 'rodaje' && 'Plan de rodaje (4+1 días) y validaciones · Formato horizontal'}
-                {activePrintDoc === 'guia' && 'Guía de preparación y consideraciones de rodaje'}
-              </div>
-              <div className="text-sm font-bold text-white">
-                {STORYBOARD_META.heroMainTitle}{' '}
-                <span className="font-normal text-zinc-300">· {STORYBOARD_META.proposalName} ✓</span>
-              </div>
+            <div className="mt-2 border-t border-white/15 pt-1.5 text-[9.5px] text-zinc-300">
+              🔒 {STORYBOARD_META.privacyNotice}
             </div>
           </div>
-          <div className="mt-2 border-t border-white/15 pt-1.5 text-[9px] text-zinc-300">
-            🔒 {STORYBOARD_META.privacyNotice}
-          </div>
-        </div>
+        )}
 
-        {/* PRINT PDF 1: STORYBOARD VISUAL ONLY (3-column landscape grid, crisp & balanced) */}
+        {/* PRINT PDF 1: STORYBOARD VISUAL — SLIDE-BY-SLIDE PAGINATION (ZERO ORPHAN HEADERS, LARGE TEXT!) */}
         {activePrintDoc === 'storyboard' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-[10px] text-zinc-700">
-              <div className="max-w-[68%]">
-                <strong className="text-zinc-900">Sinopsis:</strong> {STORYBOARD_META.synopsisBody}
-              </div>
-              <div className="flex flex-wrap gap-3 font-semibold text-zinc-900">
-                <span>⏱ {STORYBOARD_META.estimatedDuration}</span>
-                <span>🎬 6 Escenas · 24 Tomas</span>
-                <span>🎙 {STORYBOARD_META.balanceLabel}</span>
-                <span>📅 4–5 Días Rodaje</span>
-              </div>
-            </div>
+          <div>
+            {(() => {
+              // Build deliberate landscape presentation slides: 2 shots per page per scene (odd trailing shot gets full-width panoramic card)
+              const slides: Array<{
+                key: string;
+                scene: (typeof STORYBOARD_SCENES)[number];
+                shots: StoryboardShot[];
+                isFirstOfScene: boolean;
+                isFirstOverall: boolean;
+              }> = [];
 
-            {STORYBOARD_SCENES.map((scene) => {
-              const shots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
-              return (
-                <section key={scene.id} className="space-y-2.5">
-                  <div className="print-keep-together rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-[#111428] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFC557]">
-                          {scene.number}
-                        </span>
-                        <span className="text-[11px] font-bold text-zinc-900">
-                          {scene.speakerSubtitle}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[10px] font-semibold text-zinc-700">
-                        {scene.timeRange} ({scene.durationLabel})
+              STORYBOARD_SCENES.forEach((scene) => {
+                const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+                for (let i = 0; i < sceneShots.length; i += 2) {
+                  slides.push({
+                    key: `${scene.id}-${i}`,
+                    scene,
+                    shots: sceneShots.slice(i, i + 2),
+                    isFirstOfScene: i === 0,
+                    isFirstOverall: slides.length === 0,
+                  });
+                }
+              });
+
+              return slides.map((slide, slideIdx) => (
+                <div
+                  key={slide.key}
+                  className={slideIdx > 0 ? 'print-page-break' : ''}
+                >
+                  {/* Slim brand header on every slide so every page looks like an intentional pitch deck */}
+                  <div className="mb-2.5 flex items-center justify-between rounded-lg bg-[#111428] px-4 py-2 text-white">
+                    <div className="flex items-center gap-2.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={STORYBOARD_META.agencyLogo}
+                        alt="MANGOAMARGO"
+                        className="h-3 w-auto"
+                      />
+                      <span className="h-3.5 w-px bg-white/25" />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={STORYBOARD_META.clientLogo}
+                        alt="Zinc Nacional"
+                        className="h-4 w-auto"
+                      />
+                      <span className="ml-2 text-[10px] text-zinc-300">
+                        🔒 Uso privado · {STORYBOARD_META.heroMainTitle}
                       </span>
                     </div>
-                    <p className="mt-1 border-l-2 border-[#FF6F57] pl-2.5 text-[11px] font-medium leading-snug text-zinc-900">
-                      {scene.exactScript}
-                    </p>
+                    <div className="flex items-center gap-3 text-[10px]">
+                      <span className="font-semibold text-[#FFC557]">
+                        {STORYBOARD_META.proposalName} ✓
+                      </span>
+                      <span className="font-mono text-zinc-300">
+                        Hoja {slideIdx + 1} / {slides.length}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* 3 cards per row in Landscape = crisp, readable, zero wasted space */}
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {shots.map((shot) => {
+                  {/* Scene Header — ALWAYS paired on the same page with its shots (zero orphans!) */}
+                  <div className="mb-3 rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFC557]">
+                          {slide.scene.number}
+                          {!slide.isFirstOfScene ? ' (cont.)' : ''}
+                        </span>
+                        <span className="text-[12.5px] font-bold text-zinc-900">
+                          {slide.scene.speakerSubtitle}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {slide.isFirstOverall && (
+                          <span className="text-[10px] font-semibold text-zinc-600">
+                            {STORYBOARD_META.estimatedDuration} · 6 Escenas · 24 Tomas ·{' '}
+                            {STORYBOARD_META.balanceLabel}
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] font-bold text-zinc-800">
+                          {slide.scene.timeRange} ({slide.scene.durationLabel})
+                        </span>
+                      </div>
+                    </div>
+                    {slide.isFirstOfScene && (
+                      <p className="mt-1.5 border-l-[3px] border-[#FF6F57] pl-3 text-[12px] font-medium leading-snug text-zinc-900">
+                        {slide.scene.exactScript}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 2 Large Cards Side-by-Side OR 1 Full-Width Panoramic Card if odd trailing shot */}
+                  {slide.shots.length === 2 ? (
+                    <div className="grid grid-cols-2 gap-4">
+                      {slide.shots.map((shot) => {
+                        const { option } = getActiveOption(shot);
+                        return (
+                          <article
+                            key={shot.id}
+                            className="print-keep-together flex flex-col overflow-hidden rounded-xl border border-zinc-300 bg-white"
+                          >
+                            <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={option?.src || ''}
+                                alt={shot.id}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute left-2 top-2 rounded-md bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
+                                {shot.id} · {shot.timecode}
+                              </span>
+                              {option?.isConcept && (
+                                <span className="absolute right-2 top-2 rounded-md bg-[#FFC557] px-2 py-0.5 text-[9.5px] font-bold uppercase text-[#111428]">
+                                  Concepto visual
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-1 flex-col p-3.5">
+                              <div className="flex items-center justify-between gap-2 text-[10px]">
+                                <span className="rounded-full border border-zinc-300 bg-zinc-100 px-2 py-0.5 font-bold text-zinc-800">
+                                  {shot.productionSource}
+                                </span>
+                                <span className="truncate font-mono text-zinc-600">
+                                  {option?.label}
+                                </span>
+                              </div>
+
+                              <h3 className="mt-1.5 text-[14px] font-bold leading-snug text-zinc-950">
+                                {shot.title}
+                              </h3>
+
+                              {/* Larger, high-prominence script line per Toma */}
+                              <p className="mt-2 rounded-lg border border-amber-300 border-l-[3px] border-l-[#FF6F57] bg-amber-50 px-3 py-2 text-[13px] font-semibold italic leading-snug text-zinc-950">
+                                {shot.scriptLine}
+                              </p>
+
+                              <p className="mt-2 text-[11.5px] leading-relaxed text-zinc-800">
+                                {shot.visualAction}
+                              </p>
+
+                              <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 text-[11px] leading-snug text-zinc-700">
+                                <div>
+                                  <strong className="text-zinc-950">Locación:</strong>{' '}
+                                  {shot.locationName}
+                                </div>
+                                <div>
+                                  <strong className="text-zinc-950">Luz y ambiente:</strong>{' '}
+                                  {shot.lightingAudio}
+                                </div>
+                                {shot.observations && (
+                                  <div className="rounded bg-zinc-100 px-2 py-1 text-zinc-800">
+                                    <strong className="text-zinc-950">Observaciones:</strong>{' '}
+                                    {shot.observations}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    /* Odd single shot: Full-width panoramic 2-column layout (zero blank half-page!) */
+                    slide.shots.map((shot) => {
                       const { option } = getActiveOption(shot);
                       return (
                         <article
                           key={shot.id}
-                          className="print-keep-together flex flex-col overflow-hidden rounded-lg border border-zinc-300 bg-white"
+                          className="print-keep-together grid grid-cols-12 overflow-hidden rounded-xl border border-zinc-300 bg-white"
                         >
-                          <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
+                          <div className="relative col-span-7 aspect-video w-full overflow-hidden bg-zinc-900">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={option?.src || ''}
                               alt={shot.id}
                               className="h-full w-full object-cover"
                             />
-                            <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
+                            <span className="absolute left-2.5 top-2.5 rounded-md bg-black/85 px-2.5 py-1 font-mono text-[12px] font-bold text-[#FFC557]">
                               {shot.id} · {shot.timecode}
                             </span>
                             {option?.isConcept && (
-                              <span className="absolute right-1.5 top-1.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[8px] font-bold uppercase text-[#111428]">
+                              <span className="absolute right-2.5 top-2.5 rounded-md bg-[#FFC557] px-2.5 py-1 text-[10px] font-bold uppercase text-[#111428]">
                                 Concepto visual
                               </span>
                             )}
                           </div>
-                          <div className="flex flex-1 flex-col p-2.5 text-[9.5px] leading-snug">
-                            <div className="flex items-center justify-between gap-1 text-[8.5px]">
-                              <span className="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-semibold text-zinc-800">
-                                {shot.productionSource}
-                              </span>
-                              <span className="truncate font-mono text-zinc-500">
-                                {option?.label}
-                              </span>
+
+                          <div className="col-span-5 flex flex-col justify-between p-5">
+                            <div>
+                              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                <span className="rounded-full border border-zinc-300 bg-zinc-100 px-2.5 py-0.5 font-bold text-zinc-800">
+                                  {shot.productionSource}
+                                </span>
+                                <span className="font-mono text-zinc-600">{option?.label}</span>
+                              </div>
+
+                              <h3 className="mt-2.5 text-[16px] font-bold leading-snug text-zinc-950">
+                                {shot.title}
+                              </h3>
+
+                              <p className="mt-3 rounded-lg border border-amber-300 border-l-4 border-l-[#FF6F57] bg-amber-50 px-3.5 py-2.5 text-[14px] font-semibold italic leading-snug text-zinc-950">
+                                {shot.scriptLine}
+                              </p>
+
+                              <p className="mt-3 text-[12.5px] leading-relaxed text-zinc-800">
+                                {shot.visualAction}
+                              </p>
                             </div>
-                            <h3 className="mt-1 text-[10.5px] font-bold text-zinc-900">
-                              {shot.title}
-                            </h3>
-                            <p className="mt-1 rounded bg-amber-50 px-1.5 py-1 italic text-zinc-800">
-                              {shot.scriptLine}
-                            </p>
-                            <p className="mt-1 text-zinc-700">{shot.visualAction}</p>
-                            <div className="mt-auto space-y-0.5 border-t border-zinc-200 pt-1.5 text-[9px] text-zinc-600">
+
+                            <div className="mt-4 space-y-1.5 border-t border-zinc-200 pt-3 text-[11.5px] leading-snug text-zinc-700">
                               <div>
-                                <strong className="text-zinc-900">Locación:</strong>{' '}
+                                <strong className="text-zinc-950">Locación:</strong>{' '}
                                 {shot.locationName}
                               </div>
                               <div>
-                                <strong className="text-zinc-900">Luz:</strong>{' '}
+                                <strong className="text-zinc-950">Luz y ambiente:</strong>{' '}
                                 {shot.lightingAudio}
                               </div>
                               {shot.observations && (
-                                <div className="text-zinc-700">
-                                  <strong className="text-zinc-900">Obs.:</strong>{' '}
+                                <div className="rounded bg-zinc-100 px-2.5 py-1.5 text-zinc-800">
+                                  <strong className="text-zinc-950">Observaciones:</strong>{' '}
                                   {shot.observations}
                                 </div>
                               )}
@@ -2215,26 +2346,26 @@ export default function Zinc75StoryboardClient() {
                           </div>
                         </article>
                       );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
+                    })
+                  )}
+                </div>
+              ));
+            })()}
           </div>
         )}
 
-        {/* PRINT PDF 2: ESCALETA EN TABLA HORIZONTAL */}
+        {/* PRINT PDF 2: ESCALETA EN TABLA HORIZONTAL (Enlarged typography & bold script) */}
         {activePrintDoc === 'escaleta' && (
-          <table className="w-full border-collapse text-left text-[9.5px] leading-snug">
+          <table className="w-full border-collapse text-left text-[10.5px] leading-snug">
             <thead>
-              <tr className="bg-[#111428] text-[9px] uppercase tracking-wider text-white">
-                <th className="border border-zinc-300 px-2 py-1.5">Toma / TC</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Frame elegido</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Título y guion</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Acción y encuadre</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Locación</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Luz y observaciones</th>
-                <th className="border border-zinc-300 px-2 py-1.5">Tipo y pilares</th>
+              <tr className="bg-[#111428] text-[10px] uppercase tracking-wider text-white">
+                <th className="border border-zinc-300 px-2 py-2">Toma / TC</th>
+                <th className="border border-zinc-300 px-2 py-2">Frame elegido</th>
+                <th className="border border-zinc-300 px-2 py-2">Título y guion</th>
+                <th className="border border-zinc-300 px-2 py-2">Acción y encuadre</th>
+                <th className="border border-zinc-300 px-2 py-2">Locación</th>
+                <th className="border border-zinc-300 px-2 py-2">Luz y observaciones</th>
+                <th className="border border-zinc-300 px-2 py-2">Tipo y pilares</th>
               </tr>
             </thead>
             <tbody>
@@ -2242,45 +2373,47 @@ export default function Zinc75StoryboardClient() {
                 const { option } = getActiveOption(s);
                 return (
                   <tr key={s.id} className="align-top odd:bg-white even:bg-zinc-50/70">
-                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-1.5 font-mono">
-                      <div className="font-bold text-zinc-900">{s.id}</div>
-                      <div className="text-[8.5px] text-zinc-600">{s.timecode}</div>
-                      <div className="text-[8px] text-zinc-500">
+                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-2 font-mono">
+                      <div className="text-[11.5px] font-bold text-zinc-950">{s.id}</div>
+                      <div className="text-[9.5px] text-zinc-700">{s.timecode}</div>
+                      <div className="text-[9px] text-zinc-500">
                         {s.durationSec}s · {s.sceneId}
                       </div>
                     </td>
-                    <td className="w-28 border border-zinc-300 px-1.5 py-1.5">
+                    <td className="w-28 border border-zinc-300 px-1.5 py-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={option?.src || ''}
                         alt={s.id}
                         className="aspect-video w-24 rounded object-cover"
                       />
-                      <div className="mt-0.5 text-[8px] text-zinc-600">{option?.label}</div>
+                      <div className="mt-1 text-[8.5px] text-zinc-600">{option?.label}</div>
                     </td>
-                    <td className="w-[21%] border border-zinc-300 px-2 py-1.5">
-                      <div className="font-bold text-zinc-900">{s.title}</div>
-                      <div className="mt-0.5 italic text-zinc-700">{s.scriptLine}</div>
+                    <td className="w-[22%] border border-zinc-300 px-2 py-2">
+                      <div className="text-[11px] font-bold text-zinc-950">{s.title}</div>
+                      <div className="mt-1 rounded bg-amber-50 px-1.5 py-1 text-[11.5px] font-semibold italic text-zinc-950">
+                        {s.scriptLine}
+                      </div>
                     </td>
-                    <td className="w-[22%] border border-zinc-300 px-2 py-1.5 text-zinc-800">
+                    <td className="w-[21%] border border-zinc-300 px-2 py-2 text-zinc-800">
                       {s.visualAction}
                     </td>
-                    <td className="w-[14%] border border-zinc-300 px-2 py-1.5 text-zinc-800">
+                    <td className="w-[14%] border border-zinc-300 px-2 py-2 text-zinc-800">
                       {s.locationName}
                     </td>
-                    <td className="w-[19%] border border-zinc-300 px-2 py-1.5 text-zinc-700">
+                    <td className="w-[18%] border border-zinc-300 px-2 py-2 text-zinc-700">
                       <div>{s.lightingAudio}</div>
                       {s.observations && (
-                        <div className="mt-1 text-zinc-900">
+                        <div className="mt-1 text-zinc-950">
                           <strong>Obs.:</strong> {s.observations}
                         </div>
                       )}
                     </td>
-                    <td className="w-[12%] border border-zinc-300 px-2 py-1.5">
-                      <div className="inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[8.5px] font-bold text-zinc-900">
+                    <td className="w-[12%] border border-zinc-300 px-2 py-2">
+                      <div className="inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[9.5px] font-bold text-zinc-900">
                         {s.productionSource}
                       </div>
-                      <div className="mt-1 text-[8px] text-zinc-600">
+                      <div className="mt-1 text-[9px] text-zinc-600">
                         {s.messagePillars.join(' · ')}
                       </div>
                     </td>
@@ -2291,42 +2424,41 @@ export default function Zinc75StoryboardClient() {
           </table>
         )}
 
-        {/* PRINT PDF 3: PLAN DE RODAJE 4+1 DÍAS + VALIDACIONES */}
+        {/* PRINT PDF 3: PLAN DE RODAJE 4+1 DÍAS + VALIDACIONES (Clean 3-page pagination, larger text) */}
         {activePrintDoc === 'rodaje' && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              {SHOOT_DAYS.map((day) => (
+            {/* Page 1: Days 1 & 2 */}
+            <div className="grid grid-cols-2 gap-4">
+              {SHOOT_DAYS.slice(0, 2).map((day) => (
                 <div
                   key={day.day}
-                  className={`print-keep-together rounded-xl border border-zinc-300 p-3.5 ${
-                    day.isBufferDay ? 'col-span-2 bg-amber-50/60' : 'bg-white'
-                  }`}
+                  className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#111428] px-2 py-0.5 text-[10px] font-bold text-[#FFC557]">
+                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
                       {day.day}
                     </span>
-                    <h3 className="text-xs font-bold text-zinc-900">{day.title}</h3>
+                    <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
                   </div>
-                  <p className="mt-0.5 text-[10px] text-zinc-600">{day.subtitle}</p>
-                  <div
-                    className={`mt-2.5 grid gap-2 ${day.isBufferDay ? 'grid-cols-2' : 'grid-cols-1'}`}
-                  >
+                  <p className="mt-1 text-[11px] text-zinc-600">{day.subtitle}</p>
+                  <div className="mt-3 space-y-2.5">
                     {day.slots.map((slot) => (
                       <div
                         key={slot.time}
-                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-[9.5px] leading-snug"
+                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-snug"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono font-bold text-amber-800">{slot.time}</span>
-                          <span className="font-mono text-[9px] font-semibold text-zinc-700">
+                          <span className="font-mono text-[10px] font-semibold text-zinc-700">
                             {slot.shots.join(' · ')}
                           </span>
                         </div>
-                        <div className="mt-0.5 font-bold text-zinc-900">{slot.zone}</div>
-                        <p className="mt-0.5 text-zinc-700">{slot.focus}</p>
-                        <p className="mt-1 text-zinc-600">
-                          <strong className="text-zinc-900">Coordinación:</strong>{' '}
+                        <div className="mt-1 text-[11.5px] font-bold text-zinc-950">
+                          {slot.zone}
+                        </div>
+                        <p className="mt-1 text-zinc-800">{slot.focus}</p>
+                        <p className="mt-1.5 text-zinc-700">
+                          <strong className="text-zinc-950">Coordinación:</strong>{' '}
                           {slot.coordinationNote}
                         </p>
                       </div>
@@ -2336,62 +2468,172 @@ export default function Zinc75StoryboardClient() {
               ))}
             </div>
 
-            <div className="print-keep-together rounded-xl border border-zinc-300 bg-zinc-50 p-3.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-900">
-                Checklist de validación pre-rodaje (con el cliente)
-              </h3>
-              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-                {CLIENT_VALIDATIONS.map((v) => (
-                  <div
-                    key={v.id}
-                    className="rounded-lg border border-zinc-200 bg-white p-2.5 text-[9.5px] leading-snug"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <strong className="text-zinc-900">{v.topic}</strong>
-                      <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-[8.5px] font-semibold text-zinc-800">
-                        Prioridad {v.priority}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-zinc-700">{v.detail}</p>
-                    <div className="mt-1 font-mono text-[8.5px] text-zinc-500">
-                      Tomas: {v.affectsShots}
-                    </div>
+            {/* Page 2: Days 3 & 4 */}
+            <div className="print-page-break grid grid-cols-2 gap-4">
+              {SHOOT_DAYS.slice(2, 4).map((day) => (
+                <div
+                  key={day.day}
+                  className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                      {day.day}
+                    </span>
+                    <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
                   </div>
-                ))}
+                  <p className="mt-1 text-[11px] text-zinc-600">{day.subtitle}</p>
+                  <div className="mt-3 space-y-2.5">
+                    {day.slots.map((slot) => (
+                      <div
+                        key={slot.time}
+                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-snug"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-amber-800">{slot.time}</span>
+                          <span className="font-mono text-[10px] font-semibold text-zinc-700">
+                            {slot.shots.join(' · ')}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11.5px] font-bold text-zinc-950">
+                          {slot.zone}
+                        </div>
+                        <p className="mt-1 text-zinc-800">{slot.focus}</p>
+                        <p className="mt-1.5 text-zinc-700">
+                          <strong className="text-zinc-950">Coordinación:</strong>{' '}
+                          {slot.coordinationNote}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Page 3: Day 5 Buffer + Client Validations */}
+            <div className="print-page-break space-y-4">
+              {SHOOT_DAYS.slice(4).map((day) => (
+                <div
+                  key={day.day}
+                  className="print-keep-together rounded-xl border border-zinc-300 bg-amber-50/60 p-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                      {day.day}
+                    </span>
+                    <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-zinc-600">{day.subtitle}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    {day.slots.map((slot) => (
+                      <div
+                        key={slot.time}
+                        className="rounded-lg border border-zinc-200 bg-white p-3 text-[11px] leading-snug"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-amber-800">{slot.time}</span>
+                          <span className="font-mono text-[10px] font-semibold text-zinc-700">
+                            {slot.shots.join(' · ')}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11.5px] font-bold text-zinc-950">
+                          {slot.zone}
+                        </div>
+                        <p className="mt-1 text-zinc-800">{slot.focus}</p>
+                        <p className="mt-1.5 text-zinc-700">
+                          <strong className="text-zinc-950">Coordinación:</strong>{' '}
+                          {slot.coordinationNote}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              <div className="print-keep-together rounded-xl border border-zinc-300 bg-zinc-50 p-4">
+                <h3 className="text-[13px] font-bold uppercase tracking-wider text-zinc-950">
+                  Checklist de validación pre-rodaje (con el cliente)
+                </h3>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  {CLIENT_VALIDATIONS.map((v) => (
+                    <div
+                      key={v.id}
+                      className="rounded-lg border border-zinc-200 bg-white p-3 text-[11px] leading-snug"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-[11.5px] text-zinc-950">{v.topic}</strong>
+                        <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-800">
+                          Prioridad {v.priority}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-zinc-800">{v.detail}</p>
+                      <div className="mt-1 font-mono text-[9.5px] text-zinc-500">
+                        Tomas: {v.affectsShots}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* PRINT PDF 4: GUÍA DE PREPARACIÓN DE RODAJE INDEPENDIENTE (HORIZONTAL PARA PLANTA) */}
+        {/* PRINT PDF 4: GUÍA DE PREPARACIÓN DE RODAJE INDEPENDIENTE (Large legible text, 2 clean pages) */}
         {activePrintDoc === 'guia' && (
-          <div className="space-y-3.5">
-            <div className="rounded-lg border border-zinc-300 bg-amber-50 px-4 py-2.5 text-[11px] text-zinc-800">
-              <strong className="text-zinc-900">Objetivo de esta guía:</strong> alinear a gerentes
+          <div className="space-y-4">
+            <div className="rounded-lg border border-zinc-300 bg-amber-50 px-4 py-2.5 text-[12px] text-zinc-900">
+              <strong className="text-zinc-950">Objetivo de esta guía:</strong> alinear a gerentes
               de área, seguridad industrial y personal participante antes de los días de filmación
               para garantizar una imagen impecable, uniforme y ágil durante todo el rodaje.
             </div>
 
-            <div className="grid grid-cols-2 gap-3.5">
-              {PREP_GUIDE_SECTIONS.map((sec) => (
+            {/* Page 1 of Guide: Sections 1 & 2 */}
+            <div className="space-y-3.5">
+              {PREP_GUIDE_SECTIONS.slice(0, 2).map((sec) => (
                 <div
                   key={sec.id}
-                  className={`print-keep-together rounded-xl border border-zinc-300 bg-white p-4 ${
-                    sec.id === 'uniforme_epp' ? 'col-span-2 bg-zinc-50/70' : ''
-                  }`}
+                  className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
                 >
-                  <h3 className="text-[13px] font-bold text-zinc-900">{sec.title}</h3>
-                  <p className="mt-0.5 text-[10.5px] text-zinc-600">{sec.subtitle}</p>
+                  <h3 className="text-[14.5px] font-bold text-zinc-950">{sec.title}</h3>
+                  <p className="mt-0.5 text-[11.5px] text-zinc-600">{sec.subtitle}</p>
                   <ul
-                    className={`mt-2.5 text-[11px] leading-relaxed text-zinc-800 ${
+                    className={`mt-3 text-[12.5px] leading-relaxed text-zinc-800 ${
                       sec.id === 'uniforme_epp'
-                        ? 'grid grid-cols-2 gap-x-5 gap-y-2'
-                        : 'space-y-1.5'
+                        ? 'grid grid-cols-2 gap-x-6 gap-y-2.5'
+                        : 'space-y-2'
                     }`}
                   >
                     {sec.items.map((item, i) => (
                       <li key={i} className="flex items-start gap-2">
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
+                        <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+
+            {/* Page 2 of Guide: Sections 3, 4 & 5 */}
+            <div className="print-page-break grid grid-cols-2 gap-4">
+              {PREP_GUIDE_SECTIONS.slice(2).map((sec) => (
+                <div
+                  key={sec.id}
+                  className={`print-keep-together rounded-xl border border-zinc-300 bg-white p-4 ${
+                    sec.id === 'entrevistas_horarios' ? 'col-span-2 bg-zinc-50/70' : ''
+                  }`}
+                >
+                  <h3 className="text-[14.5px] font-bold text-zinc-950">{sec.title}</h3>
+                  <p className="mt-0.5 text-[11.5px] text-zinc-600">{sec.subtitle}</p>
+                  <ul
+                    className={`mt-3 text-[12.5px] leading-relaxed text-zinc-800 ${
+                      sec.id === 'entrevistas_horarios'
+                        ? 'grid grid-cols-2 gap-x-6 gap-y-2.5'
+                        : 'space-y-2'
+                    }`}
+                  >
+                    {sec.items.map((item, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
                         <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
                       </li>
                     ))}
@@ -2402,7 +2644,7 @@ export default function Zinc75StoryboardClient() {
           </div>
         )}
 
-        <div className="mt-4 border-t border-zinc-200 pt-2 text-center text-[9px] text-zinc-500">
+        <div className="mt-3 border-t border-zinc-200 pt-2 text-center text-[9.5px] text-zinc-500">
           © 2026 Derechos reservados. Todo el material aquí expuesto es propiedad de MANGOAMARGO y
           Zinc Nacional.
         </div>
