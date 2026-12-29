@@ -2577,69 +2577,145 @@ export default function Zinc75StoryboardClient() {
           </div>
         )}
 
-        {/* PRINT PDF 4: GUÍA DE PREPARACIÓN DE RODAJE INDEPENDIENTE (Large legible text, 2 clean pages) */}
+        {/* PRINT PDF 4: GUÍA DE PREPARACIÓN DE RODAJE INDEPENDIENTE (2 balanced symmetric landscape pages) */}
         {activePrintDoc === 'guia' && (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-zinc-300 bg-amber-50 px-4 py-2.5 text-[12px] text-zinc-900">
-              <strong className="text-zinc-950">Objetivo de esta guía:</strong> alinear a gerentes
-              de área, seguridad industrial y personal participante antes de los días de filmación
-              para garantizar una imagen impecable, uniforme y ágil durante todo el rodaje.
-            </div>
-
-            {/* Page 1 of Guide: Sections 1 & 2 */}
+          <div>
+            {/* HOJA 1 / 2: Objetivo + Sección 1 (3 cols) + Sección 2 (2x2 + cintillo destacado) */}
             <div className="space-y-3.5">
-              {PREP_GUIDE_SECTIONS.slice(0, 2).map((sec) => (
-                <div
-                  key={sec.id}
-                  className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
-                >
-                  <h3 className="text-[14.5px] font-bold text-zinc-950">{sec.title}</h3>
-                  <p className="mt-0.5 text-[11.5px] text-zinc-600">{sec.subtitle}</p>
-                  <ul
-                    className={`mt-3 text-[12.5px] leading-relaxed text-zinc-800 ${
-                      sec.id === 'uniforme_epp'
-                        ? 'grid grid-cols-2 gap-x-6 gap-y-2.5'
-                        : 'space-y-2'
-                    }`}
-                  >
-                    {sec.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
-                        <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
-                      </li>
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-[12px] leading-snug text-zinc-900">
+                <strong className="text-zinc-950">Objetivo de esta guía:</strong> alinear a gerentes
+                de área, seguridad industrial y personal participante antes de los días de filmación
+                para garantizar una imagen impecable, uniforme y ágil durante todo el rodaje.
+              </div>
+
+              {/* Sección 1: 3 columnas horizontales (cero huecos!) */}
+              {PREP_GUIDE_SECTIONS[0] && (
+                <div className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[14.5px] font-bold text-zinc-950">
+                      {PREP_GUIDE_SECTIONS[0].title}
+                    </h3>
+                    <span className="text-[11px] text-zinc-500">
+                      {PREP_GUIDE_SECTIONS[0].subtitle}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-3.5">
+                    {PREP_GUIDE_SECTIONS[0].items.map((item, i) => (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[12px] leading-relaxed text-zinc-800"
+                      >
+                        <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#FF6F57]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#FF6F57]" />
+                          Punto 1.{i + 1}
+                        </div>
+                        {renderRichText(item, 'font-bold text-zinc-950')}
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 </div>
-              ))}
+              )}
+
+              {/* Sección 2: 2x2 simétrico + cintillo destacado de recomendación */}
+              {PREP_GUIDE_SECTIONS[1] && (
+                <div className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[14.5px] font-bold text-zinc-950">
+                      {PREP_GUIDE_SECTIONS[1].title}
+                    </h3>
+                    <span className="text-[11px] text-zinc-500">
+                      {PREP_GUIDE_SECTIONS[1].subtitle}
+                    </span>
+                  </div>
+
+                  {/* Highlighted recommendation banner (item 1 = juegos nuevos) */}
+                  <div className="mt-3 rounded-lg border border-amber-300 border-l-4 border-l-[#FF6F57] bg-amber-50/90 px-3.5 py-2.5 text-[12px] leading-snug text-zinc-900">
+                    {renderRichText(PREP_GUIDE_SECTIONS[1].items[1], 'font-bold text-zinc-950')}
+                  </div>
+
+                  {/* Remaining 4 items in exact 2x2 symmetric grid */}
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    {[
+                      PREP_GUIDE_SECTIONS[1].items[0],
+                      PREP_GUIDE_SECTIONS[1].items[2],
+                      PREP_GUIDE_SECTIONS[1].items[3],
+                      PREP_GUIDE_SECTIONS[1].items[4],
+                    ]
+                      .filter(Boolean)
+                      .map((item, i) => (
+                        <div
+                          key={i}
+                          className="flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 text-[12px] leading-relaxed text-zinc-800"
+                        >
+                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
+                          <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Page 2 of Guide: Sections 3, 4 & 5 */}
-            <div className="print-page-break grid grid-cols-2 gap-4">
-              {PREP_GUIDE_SECTIONS.slice(2).map((sec) => (
-                <div
-                  key={sec.id}
-                  className={`print-keep-together rounded-xl border border-zinc-300 bg-white p-4 ${
-                    sec.id === 'entrevistas_horarios' ? 'col-span-2 bg-zinc-50/70' : ''
-                  }`}
-                >
-                  <h3 className="text-[14.5px] font-bold text-zinc-950">{sec.title}</h3>
-                  <p className="mt-0.5 text-[11.5px] text-zinc-600">{sec.subtitle}</p>
-                  <ul
-                    className={`mt-3 text-[12.5px] leading-relaxed text-zinc-800 ${
-                      sec.id === 'entrevistas_horarios'
-                        ? 'grid grid-cols-2 gap-x-6 gap-y-2.5'
-                        : 'space-y-2'
-                    }`}
-                  >
-                    {sec.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
-                        <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
-                      </li>
-                    ))}
-                  </ul>
+            {/* HOJA 2 / 2: Header compacto + Secciones 3 y 4 lado a lado + Sección 5 en 3 columnas */}
+            <div className="print-page-break space-y-3.5">
+              <div className="flex items-center justify-between rounded-lg bg-[#111428] px-4 py-2 text-white">
+                <div className="flex items-center gap-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3 w-auto" />
+                  <span className="h-3.5 w-px bg-white/25" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4 w-auto" />
+                  <span className="ml-2 text-[10px] text-zinc-300">
+                    Guía de preparación y consideraciones de rodaje · {STORYBOARD_META.heroMainTitle}
+                  </span>
                 </div>
-              ))}
+                <span className="font-mono text-[10px] text-[#FFC557]">Hoja 2 / 2</span>
+              </div>
+
+              {/* Secciones 3 y 4 lado a lado (misma altura visual) */}
+              <div className="grid grid-cols-2 gap-4">
+                {PREP_GUIDE_SECTIONS.slice(2, 4).map((sec) => (
+                  <div
+                    key={sec.id}
+                    className="print-keep-together flex flex-col rounded-xl border border-zinc-300 bg-white p-4"
+                  >
+                    <h3 className="text-[14.5px] font-bold text-zinc-950">{sec.title}</h3>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">{sec.subtitle}</p>
+                    <ul className="mt-3 space-y-2.5 text-[12px] leading-relaxed text-zinc-800">
+                      {sec.items.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF6F57]" />
+                          <span>{renderRichText(item, 'font-bold text-zinc-950')}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              {/* Sección 5: 3 columnas horizontales limpias */}
+              {PREP_GUIDE_SECTIONS[4] && (
+                <div className="print-keep-together rounded-xl border border-zinc-300 bg-zinc-50/80 p-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[14.5px] font-bold text-zinc-950">
+                      {PREP_GUIDE_SECTIONS[4].title}
+                    </h3>
+                    <span className="text-[11px] text-zinc-500">
+                      {PREP_GUIDE_SECTIONS[4].subtitle}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-3.5">
+                    {PREP_GUIDE_SECTIONS[4].items.map((item, i) => (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-zinc-200 bg-white p-3 text-[12px] leading-relaxed text-zinc-800"
+                      >
+                        {renderRichText(item, 'font-bold text-zinc-950')}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
