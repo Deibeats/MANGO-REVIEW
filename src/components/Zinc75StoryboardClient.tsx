@@ -20,6 +20,7 @@ import {
   Film,
   FolderOpen,
   GalleryHorizontalEnd,
+  GripVertical,
   History,
   Image as ImageIcon,
   Layers,
@@ -153,6 +154,9 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target) {
+      if (target.closest('[data-no-drag="true"]')) {
+        return;
+      }
       // Let interactive buttons/links/inputs work 100% natively (only allow dragging over photo stage)
       const interactive = target.closest('button, a, input, select, textarea');
       if (interactive && !interactive.hasAttribute('data-allow-drag')) {
@@ -200,7 +204,7 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
   const scrollByCards = (dir: -1 | 1) => {
     const el = scrollerRef.current;
     if (!el) return;
-    el.scrollBy({ left: dir * 410, behavior: 'smooth' });
+    el.scrollBy({ left: dir * 510, behavior: 'smooth' });
   };
 
   return (
@@ -447,8 +451,11 @@ export default function Zinc75StoryboardClient() {
   // Scroll-aware active Scene for animated sticky top bar
   const [visibleSceneId, setVisibleSceneId] = useState<string | null>(null);
 
-  // Storyboard layout: Horizontal Drag Carousel (default) OR 3-Column Grid
+  // Storyboard layout: Horizontal Drag Carousel (default) OR 2/3-Column Grid
   const [storyboardLayout, setStoryboardLayout] = useState<'timeline' | 'grid'>('timeline');
+  // Drag-and-drop reorder state for Sequence plano chips
+  const [draggingSeqChip, setDraggingSeqChip] = useState<{ shotId: string; fromIdx: number } | null>(null);
+  const [dragOverSeqChip, setDragOverSeqChip] = useState<{ shotId: string; toIdx: number } | null>(null);
 
   // Reviewer identity: Sara / David / Invitado (asked once, stored locally)
   const [reviewerName, setReviewerName] = useState<string>('');
@@ -1339,6 +1346,73 @@ export default function Zinc75StoryboardClient() {
       }
     },
     [getActiveOption, getActiveSequence, openCatalogPickerForShot, saveShotSequence, showToast]
+  );
+
+  const handleReorderSequence = useCallback(
+    (shot: StoryboardShot, fromIdx: number, toIdx: number) => {
+      if (fromIdx === toIdx) return;
+      const { isSequence, sequenceOptions } = getActiveSequence(shot);
+      if (!isSequence) return;
+      const ids = sequenceOptions.map((o) => o.id);
+      if (fromIdx < 0 || fromIdx >= ids.length || toIdx < 0 || toIdx >= ids.length) return;
+      const [moved] = ids.splice(fromIdx, 1);
+      ids.splice(toIdx, 0, moved);
+      const movedOpt = sequenceOptions[fromIdx];
+      saveShotSequence(
+        shot,
+        ids,
+        `Reordenó secuencia en ${shot.id}: movió "${movedOpt?.label || moved}" al Plano ${toIdx + 1}`,
+        `${shot.id}: movido al Plano ${toIdx + 1}`
+      );
+    },
+    [getActiveSequence, saveShotSequence]
+  );
+
+  const handleRemoveFromSequence = useCallback(
+    (shot: StoryboardShot, optId: string) => {
+      const { isSequence, sequenceOptions } = getActiveSequence(shot);
+      if (!isSequence) return;
+      const remaining = sequenceOptions.map((o) => o.id).filter((id) => id !== optId);
+      if (remaining.length < 2) {
+        const singleIdx = getEffectiveOptions(shot).findIndex((o) => o.id === remaining[0]);
+        saveShotSequence(
+          shot,
+          [],
+          `Dejó ${shot.id} en 1 solo plano`,
+          `${shot.id}: quedó en 1 plano`,
+          singleIdx >= 0 ? singleIdx : 0
+        );
+      } else {
+        saveShotSequence(
+          shot,
+          remaining,
+          `Quitó un plano de la secuencia en ${shot.id} (${remaining.length} planos)`,
+          `Secuencia ${shot.id}: ${remaining.length} planos`
+        );
+      }
+    },
+    [getActiveSequence, getEffectiveOptions, saveShotSequence]
+  );
+
+  const handleAddToSequence = useCallback(
+    (shot: StoryboardShot, opt: EffectiveShotOption) => {
+      const { isSequence, sequenceOptions } = getActiveSequence(shot);
+      if (!isSequence) return;
+      const curIds = sequenceOptions.map((o) => o.id);
+      if (curIds.includes(opt.id)) return;
+      if (curIds.length >= 3) {
+        showToast('Máximo 3 planos por toma · quita uno con × para agregar otro');
+        return;
+      }
+      const nextIds = [...curIds, opt.id];
+      saveShotSequence(
+        shot,
+        nextIds,
+        `Agregó "${opt.label}" como Plano ${nextIds.length} en ${shot.id}`,
+        `${opt.label} agregada como Plano ${nextIds.length}`
+      );
+    },
+    [getActiveSequence, saveShotSequence, showToast]
   );
 
   const handleOptionPillClick = useCallback(
@@ -2369,7 +2443,7 @@ export default function Zinc75StoryboardClient() {
       </section>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 print:py-4">
+      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 print:py-4">
         {/* VIEW 1: STORYBOARD VISUAL */}
         {viewMode === 'storyboard' && (
           <div className="space-y-12 print:space-y-8">
@@ -2518,7 +2592,7 @@ export default function Zinc75StoryboardClient() {
                             key={shot.id}
                             className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#0E1018] transition ${
                               storyboardLayout === 'timeline'
-                                ? 'w-[340px] sm:w-[390px] shrink-0'
+                                ? 'w-[355px] sm:w-[465px] lg:w-[505px] shrink-0'
                                 : ''
                             } ${
                               status === 'approved'
@@ -2528,48 +2602,123 @@ export default function Zinc75StoryboardClient() {
                                   : `border-white/10 ${th.cardHover}`
                             }`}
                           >
-                            {/* Clean 16:9 Frame: Single Shot OR Multi-Plano Sequence Split (2–3 planos) */}
-                            <div className="relative aspect-video w-full overflow-hidden bg-black">
+                            {/* Clean Cinema Frame: Single 16:9 OR Generous 2-Plano Split OR 3-Plano Hero+2 Layout */}
+                            <div
+                              className={`relative w-full overflow-hidden bg-black ${
+                                isSequence && sequenceOptions.length === 3
+                                  ? ''
+                                  : 'aspect-video'
+                              }`}
+                            >
                               {isSequence ? (
-                                <button
-                                  type="button"
-                                  data-allow-drag="true"
-                                  onClick={() => setLightboxIdx(lbIndex)}
-                                  className={`grid h-full w-full gap-[2px] bg-black text-left cursor-zoom-in ${
-                                    sequenceOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-                                  }`}
-                                  title="Secuencia multi-plano — clic para ampliar"
-                                >
-                                  {sequenceOptions.map((seqOpt, seqIdx) => {
-                                    const seqBlocked =
-                                      isOptionExcludedHere(shot.id, seqOpt) ||
-                                      isOptionCatalogVetoed(seqOpt);
-                                    return (
-                                      <div
-                                        key={seqOpt.id}
-                                        className="relative h-full w-full overflow-hidden bg-black"
-                                      >
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img
-                                          src={seqOpt.src}
-                                          alt={`${shot.id} Plano ${seqIdx + 1}`}
-                                          draggable={false}
-                                          className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
-                                            seqBlocked ? 'grayscale opacity-30' : ''
-                                          }`}
-                                        />
-                                        <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-[#FFC557] backdrop-blur">
-                                          <span>{seqIdx + 1}</span>
-                                          {seqOpt.catalogId && (
-                                            <span className="font-normal text-zinc-300">
-                                              #{seqOpt.catalogId}
+                                sequenceOptions.length === 3 ? (
+                                  /* 3-Plano Cinema Layout: Plano 1 large full-width top + Planos 2 & 3 crisp 16:9 side-by-side below! */
+                                  <button
+                                    type="button"
+                                    data-allow-drag="true"
+                                    onClick={() => setLightboxIdx(lbIndex)}
+                                    className="flex w-full flex-col gap-[3px] bg-black text-left cursor-zoom-in"
+                                    title="Secuencia de 3 planos — clic para ampliar"
+                                  >
+                                    {(() => {
+                                      const p1 = sequenceOptions[0];
+                                      const p1Blocked =
+                                        isOptionExcludedHere(shot.id, p1) ||
+                                        isOptionCatalogVetoed(p1);
+                                      return (
+                                        <div className="relative aspect-[16/8.6] w-full overflow-hidden bg-black">
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={p1.src}
+                                            alt={`${shot.id} Plano 1`}
+                                            draggable={false}
+                                            className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.02] ${
+                                              p1Blocked ? 'grayscale opacity-30' : ''
+                                            }`}
+                                          />
+                                          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur">
+                                            <span>1</span>
+                                            {p1.catalogId && (
+                                              <span className="font-normal text-zinc-200">
+                                                #{p1.catalogId}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </div>
+                                      );
+                                    })()}
+                                    <div className="grid grid-cols-2 gap-[3px]">
+                                      {sequenceOptions.slice(1, 3).map((seqOpt, idx2) => {
+                                        const seqBlocked =
+                                          isOptionExcludedHere(shot.id, seqOpt) ||
+                                          isOptionCatalogVetoed(seqOpt);
+                                        return (
+                                          <div
+                                            key={seqOpt.id}
+                                            className="relative aspect-video w-full overflow-hidden bg-black"
+                                          >
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                              src={seqOpt.src}
+                                              alt={`${shot.id} Plano ${idx2 + 2}`}
+                                              draggable={false}
+                                              className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
+                                                seqBlocked ? 'grayscale opacity-30' : ''
+                                              }`}
+                                            />
+                                            <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-black/82 px-1.5 py-0.5 text-[10.5px] font-bold text-[#FFC557] backdrop-blur">
+                                              <span>{idx2 + 2}</span>
+                                              {seqOpt.catalogId && (
+                                                <span className="font-normal text-zinc-200">
+                                                  #{seqOpt.catalogId}
+                                                </span>
+                                              )}
                                             </span>
-                                          )}
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
-                                </button>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </button>
+                                ) : (
+                                  /* 2-Plano Side-by-Side Split */
+                                  <button
+                                    type="button"
+                                    data-allow-drag="true"
+                                    onClick={() => setLightboxIdx(lbIndex)}
+                                    className="grid h-full w-full grid-cols-2 gap-[3px] bg-black text-left cursor-zoom-in"
+                                    title="Secuencia de 2 planos — clic para ampliar"
+                                  >
+                                    {sequenceOptions.map((seqOpt, seqIdx) => {
+                                      const seqBlocked =
+                                        isOptionExcludedHere(shot.id, seqOpt) ||
+                                        isOptionCatalogVetoed(seqOpt);
+                                      return (
+                                        <div
+                                          key={seqOpt.id}
+                                          className="relative h-full w-full overflow-hidden bg-black"
+                                        >
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={seqOpt.src}
+                                            alt={`${shot.id} Plano ${seqIdx + 1}`}
+                                            draggable={false}
+                                            className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
+                                              seqBlocked ? 'grayscale opacity-30' : ''
+                                            }`}
+                                          />
+                                          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur">
+                                            <span>{seqIdx + 1}</span>
+                                            {seqOpt.catalogId && (
+                                              <span className="font-normal text-zinc-200">
+                                                #{seqOpt.catalogId}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </button>
+                                )
                               ) : (
                                 <button
                                   type="button"
@@ -2682,92 +2831,214 @@ export default function Zinc75StoryboardClient() {
                               )}
                             </div>
 
-                            {/* Persistent Visual Options Selector Strip + "+" Catalog Picker + Secuencia Toggle */}
-                            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                  {isSequence ? 'Planos:' : 'Opciones:'}
-                                </span>
-                                {allOptions.map((opt, idx) => {
-                                  const seqOrder = isSequence
-                                    ? sequenceOptions.findIndex((so) => so.id === opt.id)
-                                    : -1;
-                                  const isSelected = isSequence ? seqOrder >= 0 : idx === activeOptIdx;
-                                  const optExcluded = isOptionExcludedHere(shot.id, opt);
-                                  const optVetoed = isOptionCatalogVetoed(opt);
-                                  const optOff = optExcluded || optVetoed;
-                                  const shortPill = opt.isConcept
-                                    ? 'Concepto'
-                                    : opt.catalogId
-                                      ? `#${opt.catalogId}`
-                                      : `Opción ${idx + 1}`;
-                                  return (
-                                    <button
-                                      key={opt.id}
-                                      type="button"
-                                      onClick={() => handleOptionPillClick(shot, opt, idx)}
-                                      title={
-                                        isSequence
-                                          ? seqOrder >= 0
-                                            ? `Plano ${seqOrder + 1} de la secuencia · clic para quitar`
-                                            : `Clic para incluir "${opt.label}" en la secuencia`
-                                          : optVetoed
-                                            ? `${opt.label} (Quitada del catálogo)`
-                                            : optExcluded
-                                              ? `${opt.label} (No usar en esta toma)`
-                                              : opt.label
-                                      }
-                                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                                        optVetoed
-                                          ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
-                                          : optExcluded
-                                            ? 'border border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-75'
-                                            : isSelected
-                                              ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
-                                              : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white'
-                                      }`}
-                                    >
-                                      {isSequence && seqOrder >= 0 && (
-                                        <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#111428] text-[9px] font-bold text-[#FFC557]">
-                                          {seqOrder + 1}
-                                        </span>
-                                      )}
-                                      {!isSequence && isSelected && !optOff && (
-                                        <Check className="h-3 w-3" />
-                                      )}
-                                      {optVetoed && <Ban className="h-2.5 w-2.5" />}
-                                      {!optVetoed && optExcluded && <X className="h-2.5 w-2.5" />}
-                                      <span>{shortPill}</span>
-                                    </button>
-                                  );
-                                })}
-                                <button
-                                  type="button"
-                                  onClick={() => openCatalogPickerForShot(shot)}
-                                  title="Abrir catálogo en ventana para elegir y agregar otra toma aquí"
-                                  className="inline-flex items-center gap-0.5 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[11px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                </button>
-                              </div>
+                            {/* Clean Separated Options & Drag-to-Reorder Sequence Controls */}
+                            <div
+                              data-no-drag="true"
+                              className="space-y-2 border-b border-white/[0.07] bg-white/[0.025] px-3.5 py-2.5"
+                            >
+                              {isSequence ? (
+                                <>
+                                  {/* Row 1: Draggable Sequence Order (drag chip 3 to 1 effortlessly!) */}
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#FFC557]">
+                                        Orden (arrastra):
+                                      </span>
+                                      {sequenceOptions.map((seqOpt, seqIdx) => {
+                                        const isBeingDragged =
+                                          draggingSeqChip?.shotId === shot.id &&
+                                          draggingSeqChip.fromIdx === seqIdx;
+                                        const isDropTarget =
+                                          dragOverSeqChip?.shotId === shot.id &&
+                                          dragOverSeqChip.toIdx === seqIdx &&
+                                          draggingSeqChip?.fromIdx !== seqIdx;
+                                        const shortLabel = seqOpt.isConcept
+                                          ? 'Concepto'
+                                          : seqOpt.catalogId
+                                            ? `#${seqOpt.catalogId}`
+                                            : seqOpt.label;
 
-                              <button
-                                type="button"
-                                onClick={() => handleToggleSequenceMode(shot)}
-                                title={
-                                  isSequence
-                                    ? 'Cambiar esta toma a 1 solo plano'
-                                    : 'Activar Modo Secuencia para combinar 2 o 3 planos dentro de esta misma toma'
-                                }
-                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                                  isSequence
-                                    ? 'border-[#FF6F57]/55 bg-[#FF6F57]/20 text-[#FFB4A6] hover:bg-[#FF6F57]/30'
-                                    : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-[#FFC557]/45 hover:text-[#FFE09A]'
-                                }`}
-                              >
-                                <Layers className="h-3 w-3" />
-                                <span>{isSequence ? 'Secuencia ON' : 'Secuencia'}</span>
-                              </button>
+                                        return (
+                                          <div
+                                            key={seqOpt.id}
+                                            draggable
+                                            onDragStart={(e) => {
+                                              e.dataTransfer.effectAllowed = 'move';
+                                              e.dataTransfer.setData('text/plain', String(seqIdx));
+                                              setDraggingSeqChip({ shotId: shot.id, fromIdx: seqIdx });
+                                            }}
+                                            onDragOver={(e) => {
+                                              e.preventDefault();
+                                              e.dataTransfer.dropEffect = 'move';
+                                              if (
+                                                draggingSeqChip?.shotId === shot.id &&
+                                                dragOverSeqChip?.toIdx !== seqIdx
+                                              ) {
+                                                setDragOverSeqChip({ shotId: shot.id, toIdx: seqIdx });
+                                              }
+                                            }}
+                                            onDrop={(e) => {
+                                              e.preventDefault();
+                                              if (draggingSeqChip?.shotId === shot.id) {
+                                                handleReorderSequence(
+                                                  shot,
+                                                  draggingSeqChip.fromIdx,
+                                                  seqIdx
+                                                );
+                                              }
+                                              setDraggingSeqChip(null);
+                                              setDragOverSeqChip(null);
+                                            }}
+                                            onDragEnd={() => {
+                                              setDraggingSeqChip(null);
+                                              setDragOverSeqChip(null);
+                                            }}
+                                            title="Arrastra hacia izquierda o derecha para cambiar el orden"
+                                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold transition cursor-grab active:cursor-grabbing ${
+                                              isBeingDragged
+                                                ? 'opacity-45 bg-[#FFC557] text-[#0B0D14]'
+                                                : isDropTarget
+                                                  ? 'bg-[#FF6F57] text-white ring-2 ring-[#FFC557] scale-105'
+                                                  : 'bg-[#FFC557] text-[#0B0D14] shadow-sm hover:brightness-105'
+                                            }`}
+                                          >
+                                            <GripVertical className="h-3 w-3 opacity-65" />
+                                            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#111428] text-[9.5px] font-bold text-[#FFC557]">
+                                              {seqIdx + 1}
+                                            </span>
+                                            <span>{shortLabel}</span>
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleRemoveFromSequence(shot, seqOpt.id);
+                                              }}
+                                              title="Quitar este plano de la secuencia"
+                                              className="ml-0.5 rounded-full p-0.5 text-[#111428]/70 hover:bg-black/20 hover:text-[#111428] cursor-pointer"
+                                            >
+                                              <X className="h-2.5 w-2.5" />
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleSequenceMode(shot)}
+                                      title="Volver a modo 1 solo plano"
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#FF6F57]/55 bg-[#FF6F57]/20 px-2 py-0.5 text-[10px] font-semibold text-[#FFB4A6] transition hover:bg-[#FF6F57]/30 cursor-pointer"
+                                    >
+                                      <Layers className="h-3 w-3" />
+                                      <span>1 plano</span>
+                                    </button>
+                                  </div>
+
+                                  {/* Row 2: Available extra options to add into the sequence + "+" Catalog button */}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-medium text-zinc-500">
+                                      Agregar plano:
+                                    </span>
+                                    {allOptions
+                                      .filter(
+                                        (o) => !sequenceOptions.some((so) => so.id === o.id)
+                                      )
+                                      .map((opt) => {
+                                        const shortPill = opt.isConcept
+                                          ? 'Concepto'
+                                          : opt.catalogId
+                                            ? `#${opt.catalogId}`
+                                            : opt.label;
+                                        return (
+                                          <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => handleAddToSequence(shot, opt)}
+                                            title={`Agregar "${opt.label}" a la secuencia`}
+                                            className="inline-flex items-center gap-0.5 rounded-md border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition hover:border-[#FFC557]/50 hover:text-white cursor-pointer"
+                                          >
+                                            <Plus className="h-2.5 w-2.5 text-[#FFC557]" />
+                                            <span>{shortPill}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    <button
+                                      type="button"
+                                      onClick={() => openCatalogPickerForShot(shot)}
+                                      title="Elegir foto del catálogo para esta toma"
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[10.5px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                      <span>Catálogo</span>
+                                    </button>
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                                      Opciones:
+                                    </span>
+                                    {allOptions.map((opt, idx) => {
+                                      const isSelected = idx === activeOptIdx;
+                                      const optExcluded = isOptionExcludedHere(shot.id, opt);
+                                      const optVetoed = isOptionCatalogVetoed(opt);
+                                      const optOff = optExcluded || optVetoed;
+                                      const shortPill = opt.isConcept
+                                        ? 'Concepto'
+                                        : opt.catalogId
+                                          ? `#${opt.catalogId}`
+                                          : `Opción ${idx + 1}`;
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() => handleOptionPillClick(shot, opt, idx)}
+                                          title={
+                                            optVetoed
+                                              ? `${opt.label} (Quitada del catálogo)`
+                                              : optExcluded
+                                                ? `${opt.label} (No usar en esta toma)`
+                                                : opt.label
+                                          }
+                                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                                            optVetoed
+                                              ? 'border border-rose-500/40 bg-rose-500/10 text-rose-300 line-through opacity-75'
+                                              : optExcluded
+                                                ? 'border border-amber-500/35 bg-amber-500/10 text-amber-300/80 line-through opacity-75'
+                                                : isSelected
+                                                  ? 'bg-[#FFC557] text-[#0B0D14] font-semibold shadow-sm'
+                                                  : 'border border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/30 hover:text-white'
+                                          }`}
+                                        >
+                                          {isSelected && !optOff && <Check className="h-3 w-3" />}
+                                          {optVetoed && <Ban className="h-2.5 w-2.5" />}
+                                          {!optVetoed && optExcluded && <X className="h-2.5 w-2.5" />}
+                                          <span>{shortPill}</span>
+                                        </button>
+                                      );
+                                    })}
+                                    <button
+                                      type="button"
+                                      onClick={() => openCatalogPickerForShot(shot)}
+                                      title="Abrir catálogo en ventana para elegir y agregar otra toma aquí"
+                                      className="inline-flex items-center gap-0.5 rounded-md border border-[#FFC557]/45 bg-[#FFC557]/12 px-2 py-0.5 text-[11px] font-bold text-[#FFE09A] transition hover:bg-[#FFC557] hover:text-[#111428] cursor-pointer"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </button>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleSequenceMode(shot)}
+                                    title="Activar Modo Secuencia para combinar 2 o 3 planos dentro de esta misma toma"
+                                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-zinc-400 transition hover:border-[#FFC557]/45 hover:text-[#FFE09A] cursor-pointer"
+                                  >
+                                    <Layers className="h-3 w-3" />
+                                    <span>Secuencia</span>
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
                             {/* Card Body */}
@@ -2904,7 +3175,7 @@ export default function Zinc75StoryboardClient() {
                       return storyboardLayout === 'timeline' ? (
                         <DragCarousel>{sceneShots.map(renderShotCard)}</DragCarousel>
                       ) : (
-                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-3">
                           {sceneShots.map(renderShotCard)}
                         </div>
                       );
@@ -3473,12 +3744,40 @@ export default function Zinc75StoryboardClient() {
               {(() => {
                 const { isSequence, sequenceOptions } = getActiveSequence(currentLb.shot);
                 if (isSequence) {
+                  if (sequenceOptions.length === 3) {
+                    return (
+                      <div className="mx-auto flex max-w-4xl flex-col gap-1.5 bg-black p-2.5">
+                        <div className="relative overflow-hidden rounded-lg bg-black">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={sequenceOptions[0].src}
+                            alt={`${currentLb.shot.id} Plano 1`}
+                            className="max-h-[34vh] w-full object-cover"
+                          />
+                          <span className="absolute bottom-2 left-2 rounded-md bg-black/82 px-2 py-0.5 text-xs font-bold text-[#FFC557] backdrop-blur">
+                            Plano 1 · {sequenceOptions[0].label}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {sequenceOptions.slice(1, 3).map((sq, idx2) => (
+                            <div key={sq.id} className="relative overflow-hidden rounded-lg bg-black">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={sq.src}
+                                alt={`${currentLb.shot.id} Plano ${idx2 + 2}`}
+                                className="max-h-[26vh] w-full object-cover"
+                              />
+                              <span className="absolute bottom-2 left-2 rounded-md bg-black/82 px-2 py-0.5 text-xs font-bold text-[#FFC557] backdrop-blur">
+                                Plano {idx2 + 2} · {sq.label}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
-                    <div
-                      className={`grid gap-1 bg-black p-2 ${
-                        sequenceOptions.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
-                      }`}
-                    >
+                    <div className="grid grid-cols-1 gap-1.5 bg-black p-2.5 sm:grid-cols-2">
                       {sequenceOptions.map((sq, sqIdx) => (
                         <div key={sq.id} className="relative overflow-hidden rounded-lg bg-black">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3487,7 +3786,7 @@ export default function Zinc75StoryboardClient() {
                             alt={`${currentLb.shot.id} Plano ${sqIdx + 1}`}
                             className="aspect-video w-full object-cover"
                           />
-                          <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-xs font-bold text-[#FFC557] backdrop-blur">
+                          <span className="absolute bottom-2 left-2 rounded-md bg-black/82 px-2 py-0.5 text-xs font-bold text-[#FFC557] backdrop-blur">
                             Plano {sqIdx + 1} · {sq.label}
                           </span>
                         </div>
@@ -4467,33 +4766,60 @@ export default function Zinc75StoryboardClient() {
                             key={shot.id}
                             className="print-keep-together flex flex-col overflow-hidden rounded-xl border border-zinc-300 bg-white"
                           >
-                            <div className="relative aspect-video w-full overflow-hidden bg-zinc-900">
+                            <div className="relative w-full overflow-hidden bg-zinc-900">
                               {isSequence ? (
-                                <div
-                                  className={`grid h-full w-full gap-[2px] bg-black ${
-                                    sequenceOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-                                  }`}
-                                >
-                                  {sequenceOptions.map((sq, sqIdx) => (
-                                    <div key={sq.id} className="relative h-full w-full overflow-hidden">
+                                sequenceOptions.length === 3 ? (
+                                  <div className="flex flex-col gap-[2px] bg-black">
+                                    <div className="relative aspect-[16/8.2] w-full overflow-hidden">
                                       {/* eslint-disable-next-line @next/next/no-img-element */}
                                       <img
-                                        src={sq.src}
-                                        alt={`${shot.id}-${sqIdx + 1}`}
+                                        src={sequenceOptions[0].src}
+                                        alt={`${shot.id}-1`}
                                         className="h-full w-full object-cover"
                                       />
                                       <span className="absolute bottom-1 left-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
-                                        {sqIdx + 1}
+                                        1
                                       </span>
                                     </div>
-                                  ))}
-                                </div>
+                                    <div className="grid grid-cols-2 gap-[2px]">
+                                      {sequenceOptions.slice(1, 3).map((sq, idx2) => (
+                                        <div key={sq.id} className="relative aspect-video w-full overflow-hidden">
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={sq.src}
+                                            alt={`${shot.id}-${idx2 + 2}`}
+                                            className="h-full w-full object-cover"
+                                          />
+                                          <span className="absolute bottom-1 left-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
+                                            {idx2 + 2}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="grid aspect-video h-full w-full grid-cols-2 gap-[2px] bg-black">
+                                    {sequenceOptions.map((sq, sqIdx) => (
+                                      <div key={sq.id} className="relative h-full w-full overflow-hidden">
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={sq.src}
+                                          alt={`${shot.id}-${sqIdx + 1}`}
+                                          className="h-full w-full object-cover"
+                                        />
+                                        <span className="absolute bottom-1 left-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#FFC557]">
+                                          {sqIdx + 1}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )
                               ) : (
                                 /* eslint-disable-next-line @next/next/no-img-element */
                                 <img
                                   src={option?.src || ''}
                                   alt={shot.id}
-                                  className="h-full w-full object-cover"
+                                  className="aspect-video h-full w-full object-cover"
                                 />
                               )}
                               <span className="absolute left-2 top-2 rounded-md bg-black/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
