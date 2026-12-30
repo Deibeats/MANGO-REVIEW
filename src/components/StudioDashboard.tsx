@@ -556,7 +556,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           <div className="mb-7 space-y-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-6 w-auto" />
-            <p className="text-sm text-[#FFC557] font-semibold">MANGOAMARGO Studio · Acceso Privado</p>
+            <p className="text-sm text-[#FFC557] font-semibold">Mango Review · Studio Privado</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -609,7 +609,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
           <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
-            MANGOAMARGO Studio · Privado
+            Mango Review · Studio
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -1328,7 +1328,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                       <div
                         key={proj.id}
                         onClick={() => loadProjectDetail(proj.id)}
-                        className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between"
+                        className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between gap-4"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2 mb-3">
@@ -1363,14 +1363,66 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                           {proj.description && (
                             <p className="text-sm text-zinc-400 mt-1 line-clamp-2">{proj.description}</p>
                           )}
+                          <div className="mt-3 flex items-center justify-between text-xs text-zinc-400">
+                            <span>{proj.asset_count ?? 0} archivo(s)</span>
+                            <span className="flex items-center gap-1 text-amber-300/90 font-medium">
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              {proj.open_comments_count ?? 0} abiertos
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="mt-5 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
-                          <span>{proj.asset_count ?? 0} archivo(s)</span>
-                          <span className="flex items-center gap-1 text-amber-300/90 font-medium">
-                            <MessageSquare className="w-3.5 h-3.5" />
-                            {proj.open_comments_count ?? 0} abiertos
-                          </span>
+                        {/* Direct 1-click viewer & link actions right from Studio overview */}
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="pt-3 border-t border-white/10 flex items-center gap-2"
+                        >
+                          {proj.latest_asset_token ? (
+                            <>
+                              <Link
+                                href={`/r/${proj.latest_asset_token}`}
+                                title={
+                                  proj.latest_asset_title
+                                    ? `Abrir visor directo: ${proj.latest_asset_title}`
+                                    : 'Abrir visor directamente'
+                                }
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-3 py-2 text-xs transition"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Abrir visor
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyLink(
+                                    (proj.asset_count ?? 0) > 1
+                                      ? `/p/${proj.share_token}`
+                                      : `/r/${proj.latest_asset_token}`,
+                                    'Enlace para Cliente / Editor'
+                                  )
+                                }
+                                title="Copiar enlace para Cliente / Editor"
+                                className="p-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-200 hover:text-[#FFC557] transition cursor-pointer"
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => loadProjectDetail(proj.id)}
+                                title="Ver archivos y subir versiones"
+                                className="inline-flex items-center gap-1 rounded-xl bg-white/5 hover:bg-white/12 border border-white/10 text-zinc-300 hover:text-white px-2.5 py-2 text-xs font-medium transition cursor-pointer"
+                              >
+                                <Folder className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => loadProjectDetail(proj.id)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-200 font-medium px-3 py-2 text-xs transition cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5 text-[#FFC557]" /> Subir primer video
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1447,12 +1499,12 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               </div>
             </div>
 
-            {/* DRAG & DROP ZONE / LIVE UPLOAD PROGRESS CARD */}
-            {uploadingAsset && uploadProgress ? (
-              <div className="mb-6 rounded-2xl border border-[#FF6F57]/50 bg-[#1B1F3B] p-6 shadow-xl shadow-[#FF6F57]/10">
+            {/* LIVE UPLOAD PROGRESS CARD (only while uploading) */}
+            {uploadingAsset && uploadProgress && (
+              <div className="mb-5 rounded-2xl border border-[#FF6F57]/50 bg-[#1B1F3B] p-5 shadow-xl shadow-[#FF6F57]/10">
                 <div className="flex items-center justify-between gap-4 mb-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2.5 shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2 shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain animate-pulse" />
                     </div>
@@ -1474,14 +1526,17 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                     {uploadProgress.percent}%
                   </div>
                 </div>
-                <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] transition-all duration-200"
                     style={{ width: `${Math.max(4, uploadProgress.percent)}%` }}
                   />
                 </div>
               </div>
-            ) : (
+            )}
+
+            {/* ASSETS LIST FIRST (your videos/deliverables front & center — upload zone sits cleanly below or only when empty) */}
+            {assets.length === 0 ? (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1495,26 +1550,19 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                   if (dropped.length) handleUploadFiles(dropped);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`mb-6 rounded-2xl border-2 border-dashed p-7 text-center transition cursor-pointer ${
+                className={`rounded-2xl border-2 border-dashed p-10 text-center transition cursor-pointer ${
                   dragOver
                     ? 'border-[#FF6F57] bg-[#FF6F57]/15'
-                    : 'border-white/15 hover:border-[#FF6F57]/50 bg-[#1B1F3B]/70'
+                    : 'border-white/15 hover:border-[#FF6F57]/50 bg-[#1B1F3B]/55'
                 }`}
               >
-                <Upload className="w-7 h-7 text-[#FF6F57] mx-auto mb-2" />
+                <Upload className="w-8 h-8 text-[#FF6F57] mx-auto mb-2.5" />
                 <p className="text-base font-medium text-zinc-100">
-                  Arrastra aquí tus videos (MP4/MOV), imágenes (JPG/PNG) o PDFs
+                  Arrastra aquí tu primer video (MP4/MOV), imagen o PDF
                 </p>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Se creará automáticamente la V1 con su enlace privado solo para este cliente
+                  Se creará automáticamente la V1 con su enlace privado para revisión
                 </p>
-              </div>
-            )}
-
-            {/* ASSETS LIST */}
-            {assets.length === 0 ? (
-              <div className="text-center py-10 text-sm text-zinc-500">
-                Aún no hay archivos en este proyecto. Sube el primero arriba.
               </div>
             ) : (
               <div className="space-y-3">
@@ -1524,10 +1572,10 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                   return (
                     <div
                       key={asset.id}
-                      className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/20 p-5 flex flex-wrap items-center justify-between gap-4 transition"
+                      className="rounded-2xl bg-[#131620] border border-white/10 hover:border-white/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 transition"
                     >
                       <div className="flex items-center gap-4 min-w-0 flex-1">
-                        <div className="w-13 h-13 rounded-xl bg-[#0B0D12] border border-white/10 flex items-center justify-center shrink-0">
+                        <div className="w-12 h-12 rounded-xl bg-[#0B0D12] border border-white/10 flex items-center justify-center shrink-0">
                           <MediaIcon type={asset.media_type} />
                         </div>
                         <div className="min-w-0">
@@ -1584,10 +1632,11 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                           <ExternalLink className="w-4 h-4" /> Abrir visor
                         </Link>
                         <button
-                          onClick={() => copyLink(`/r/${asset.share_token}`, 'Link para cliente')}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3.5 py-2.5 text-sm text-zinc-200 transition cursor-pointer"
+                          onClick={() => copyLink(`/r/${asset.share_token}`, 'Enlace para Cliente / Editor')}
+                          title="Copiar enlace para Cliente y Editor"
+                          className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 hover:text-[#FFC557] transition cursor-pointer"
                         >
-                          <Copy className="w-4 h-4" /> Copiar link
+                          <Link2 className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => {
@@ -1624,6 +1673,32 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                     </div>
                   );
                 })}
+
+                {/* Compact subtle drop strip BELOW existing files (never dominates the screen) */}
+                {!uploadingAsset && (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      const dropped = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+                      if (dropped.length) handleUploadFiles(dropped);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`mt-2 rounded-xl border border-dashed px-4 py-3 flex items-center justify-center gap-2 text-xs transition cursor-pointer ${
+                      dragOver
+                        ? 'border-[#FF6F57] bg-[#FF6F57]/15 text-white'
+                        : 'border-white/12 hover:border-[#FF6F57]/45 bg-white/[0.02] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#FF6F57]" />
+                    <span>Arrastra más archivos aquí o haz clic para añadir otra entrega</span>
+                  </div>
+                )}
               </div>
             )}
           </div>

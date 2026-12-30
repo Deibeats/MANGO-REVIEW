@@ -10,9 +10,9 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: 'MANGOAMARGO Review — Revisión de Video, Imagen y PDF',
+  title: 'Mango Review — Revisión de Video, Imagen y PDF',
   description:
-    'Plataforma de revisión y aprobación audiovisual de MANGOAMARGO. Comentarios con timecode, anotaciones sobre cuadro, versiones y exportación a Premiere Pro.',
+    'Mango Review · Plataforma de revisión y aprobación audiovisual de MANGOAMARGO. Comentarios con timecode, anotaciones sobre cuadro, versiones y Mango AI.',
   icons: {
     icon: '/favicon.png',
   },

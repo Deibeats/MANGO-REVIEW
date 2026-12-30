@@ -463,10 +463,12 @@ export async function listProjects(clientId?: string): Promise<Project[]> {
   const sql = `
     SELECT p.*, c.name as client_name, c.color as client_color,
       (SELECT COUNT(*) FROM assets a WHERE a.project_id = p.id) as asset_count,
+      (SELECT a.share_token FROM assets a WHERE a.project_id = p.id ORDER BY a.created_at DESC LIMIT 1) as latest_asset_token,
+      (SELECT a.title FROM assets a WHERE a.project_id = p.id ORDER BY a.created_at DESC LIMIT 1) as latest_asset_title,
       (SELECT COUNT(*) FROM comments cm
          JOIN asset_versions av ON cm.version_id = av.id
          JOIN assets a ON av.asset_id = a.id
-        WHERE a.project_id = p.id AND cm.parent_id IS NULL AND cm.resolved = 0) as open_comments_count
+        WHERE a.project_id = p.id AND cm.parent_id IS NULL AND cm.resolved = 0 AND COALESCE(cm.is_ai_draft, 0) = 0) as open_comments_count
     FROM projects p
     JOIN clients c ON c.id = p.client_id
     ${clientId ? 'WHERE p.client_id = ?' : ''}
@@ -486,6 +488,8 @@ export async function listProjects(clientId?: string): Promise<Project[]> {
     created_at: String(r.created_at),
     asset_count: Number(r.asset_count ?? 0),
     open_comments_count: Number(r.open_comments_count ?? 0),
+    latest_asset_token: r.latest_asset_token != null ? String(r.latest_asset_token) : null,
+    latest_asset_title: r.latest_asset_title != null ? String(r.latest_asset_title) : null,
   }));
 }
 
@@ -914,12 +918,14 @@ export async function listCommentsByVersion(
         annotations = [];
       }
     }
+    const cleanDisplayName = (raw: string) =>
+      raw.replace(/\s*\(\s*MANGO\s*AMARGO\s*\)\s*/gi, '').trim() || raw;
     return {
       id: String(r.id),
       version_id: String(r.version_id),
       parent_id: r.parent_id != null ? String(r.parent_id) : null,
       pin_number: r.pin_number != null ? Number(r.pin_number) : null,
-      author_name: String(r.author_name),
+      author_name: cleanDisplayName(String(r.author_name)),
       author_role: (String(r.author_role) === 'studio' ? 'studio' : 'reviewer') as 'reviewer' | 'studio',
       body: String(r.body),
       timestamp_sec: r.timestamp_sec != null ? Number(r.timestamp_sec) : null,
@@ -928,7 +934,7 @@ export async function listCommentsByVersion(
       pin_y: r.pin_y != null ? Number(r.pin_y) : null,
       annotations,
       resolved: Boolean(Number(r.resolved)),
-      resolved_by: r.resolved_by != null ? String(r.resolved_by) : null,
+      resolved_by: r.resolved_by != null ? cleanDisplayName(String(r.resolved_by)) : null,
       resolved_at: r.resolved_at != null ? String(r.resolved_at) : null,
       is_ai_draft: Boolean(Number(r.is_ai_draft ?? 0)),
       ai_category: r.ai_category != null ? String(r.ai_category) : null,

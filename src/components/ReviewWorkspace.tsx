@@ -236,6 +236,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function cleanAuthorName(name: string): string {
+  return name.replace(/\s*\(\s*MANGO\s*AMARGO\s*\)\s*/gi, '').trim() || name;
+}
+
 function getInitials(name: string): string {
   return name
     .trim()
@@ -284,8 +288,8 @@ export default function ReviewWorkspace({
   useEffect(() => {
     const stored = window.localStorage.getItem('mango_reviewer_name');
     if (stored) {
-      // Clean legacy "David (MANGOAMARGO)" -> "David"
-      const normalized = stored.trim() === 'David (MANGOAMARGO)' ? 'David' : stored;
+      // Clean any legacy "(MANGOAMARGO)" or "(MANGO AMARGO)" suffix
+      const normalized = cleanAuthorName(stored);
       if (normalized !== stored) {
         window.localStorage.setItem('mango_reviewer_name', normalized);
       }
@@ -1734,7 +1738,7 @@ export default function ReviewWorkspace({
             className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-200 cursor-pointer shrink-0"
           >
             <User className="w-3.5 h-3.5 text-amber-400" />
-            <span className="max-w-[85px] truncate">{reviewerName || 'Nombre'}</span>
+            <span className="max-w-[85px] truncate">{cleanAuthorName(reviewerName) || 'Nombre'}</span>
           </button>
         </div>
 
@@ -2023,7 +2027,7 @@ export default function ReviewWorkspace({
             className="hidden md:inline-flex items-center gap-2 px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs lg:text-sm text-zinc-200 cursor-pointer shrink-0"
           >
             <User className="w-4 h-4 text-amber-400" />
-            <span className="max-w-[100px] lg:max-w-[130px] truncate">{reviewerName || 'Tu nombre'}</span>
+            <span className="max-w-[100px] lg:max-w-[130px] truncate">{cleanAuthorName(reviewerName) || 'Tu nombre'}</span>
           </button>
         </div>
       </header>
@@ -2751,7 +2755,7 @@ export default function ReviewWorkspace({
                               </span>
                               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                 <span className="text-sm font-semibold text-white truncate">
-                                  {comment.author_name}
+                                  {cleanAuthorName(comment.author_name)}
                                 </span>
                                 {comment.author_role === 'studio' && (
                                   <span className="text-[9.5px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
@@ -3008,7 +3012,7 @@ export default function ReviewWorkspace({
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-semibold text-white truncate">
-                                {comment.author_name}
+                                {cleanAuthorName(comment.author_name)}
                               </span>
                               {comment.author_role === 'studio' && (
                                 <span className="text-[9.5px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
