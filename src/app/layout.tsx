@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Poppins } from 'next/font/google';
 import GlobalPrivacyGate from '@/components/GlobalPrivacyGate';
+import GlobalFullscreenControl from '@/components/GlobalFullscreenControl';
 import './globals.css';
 
 const poppins = Poppins({
@@ -27,6 +28,7 @@ export default function RootLayout({
     <html lang="es" className={`${poppins.variable} dark`}>
       <body className={`${poppins.className} min-h-screen bg-[#111428] text-white font-sans antialiased selection:bg-[#FF6F57]/30 selection:text-[#FFC557]`}>
         <GlobalPrivacyGate />
+        <GlobalFullscreenControl />
         {children}
       </body>
     </html>
