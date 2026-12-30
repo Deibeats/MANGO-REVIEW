@@ -111,7 +111,20 @@ export interface ReviewComment {
   resolved: boolean;
   resolved_by: string | null;
   resolved_at: string | null;
+  is_ai_draft?: boolean;
+  ai_category?: string | null;
   created_at: string;
   attachments: CommentAttachment[];
   replies?: ReviewComment[];
+}
+
+export interface AiReviewRule {
+  id: string;
+  client_id: string | null;
+  client_name?: string | null;
+  category: string;
+  rule_text: string;
+  source_comment_id: string | null;
+  created_by: string;
+  created_at: string;
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
 import type {
+  AiReviewRule,
   AnnotationShape,
   Asset,
   AssetStatus,
@@ -211,6 +212,15 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (storyboard_slug, shot_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS ai_review_rules (
+    id TEXT PRIMARY KEY,
+    client_id TEXT REFERENCES clients(id) ON DELETE CASCADE,
+    category TEXT NOT NULL DEFAULT 'General',
+    rule_text TEXT NOT NULL,
+    source_comment_id TEXT,
+    created_by TEXT NOT NULL DEFAULT 'David (MANGOAMARGO)',
+    created_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id)`,
   `CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_asset ON asset_versions(asset_id)`,
@@ -218,6 +228,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_attachments_comment ON comment_attachments(comment_id)`,
   `CREATE INDEX IF NOT EXISTS idx_sb_comments_slug ON storyboard_comments(storyboard_slug, shot_id)`,
   `CREATE INDEX IF NOT EXISTS idx_sb_activity_slug ON storyboard_activity_log(storyboard_slug, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_rules_client ON ai_review_rules(client_id)`,
 ];
 
 async function initAdapter(): Promise<SqlAdapter> {
@@ -294,6 +305,25 @@ async function initAdapter(): Promise<SqlAdapter> {
 
   for (const stmt of SCHEMA_STATEMENTS) {
     await adapter.exec(stmt);
+  }
+
+  // Idempotent migrations for AI draft comments on existing databases
+  const commentAlterStatements =
+    adapter.driver === 'postgres'
+      ? [
+          `ALTER TABLE comments ADD COLUMN IF NOT EXISTS is_ai_draft INTEGER NOT NULL DEFAULT 0`,
+          `ALTER TABLE comments ADD COLUMN IF NOT EXISTS ai_category TEXT`,
+        ]
+      : [
+          `ALTER TABLE comments ADD COLUMN is_ai_draft INTEGER NOT NULL DEFAULT 0`,
+          `ALTER TABLE comments ADD COLUMN ai_category TEXT`,
+        ];
+  for (const alterSql of commentAlterStatements) {
+    try {
+      await adapter.exec(alterSql);
+    } catch {
+      // Column already exists (SQLite)
+    }
   }
 
   await seedInitialClientsIfEmpty(adapter);
@@ -825,12 +855,20 @@ export async function updateVersionMetadata(
 
 // ==================== COMMENTS & ATTACHMENTS ====================
 
-export async function listCommentsByVersion(versionId: string): Promise<ReviewComment[]> {
+export async function listCommentsByVersion(
+  versionId: string,
+  options?: { includeAiDrafts?: boolean }
+): Promise<ReviewComment[]> {
   const db = await getDb();
+  const includeDrafts = Boolean(options?.includeAiDrafts);
   const rows = await db.all(
-    `SELECT * FROM comments
-     WHERE version_id = ?
-     ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`,
+    includeDrafts
+      ? `SELECT * FROM comments
+         WHERE version_id = ?
+         ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`
+      : `SELECT * FROM comments
+         WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 0
+         ORDER BY COALESCE(timestamp_sec, 999999) ASC, COALESCE(page_number, 999999) ASC, created_at ASC`,
     [versionId]
   );
 
@@ -892,6 +930,8 @@ export async function listCommentsByVersion(versionId: string): Promise<ReviewCo
       resolved: Boolean(Number(r.resolved)),
       resolved_by: r.resolved_by != null ? String(r.resolved_by) : null,
       resolved_at: r.resolved_at != null ? String(r.resolved_at) : null,
+      is_ai_draft: Boolean(Number(r.is_ai_draft ?? 0)),
+      ai_category: r.ai_category != null ? String(r.ai_category) : null,
       created_at: String(r.created_at),
       attachments: attachmentsMap.get(String(r.id)) ?? [],
       replies: [],
@@ -930,6 +970,8 @@ export async function createComment(input: {
   pin_x?: number | null;
   pin_y?: number | null;
   annotations?: AnnotationShape[];
+  is_ai_draft?: boolean;
+  ai_category?: string | null;
   attachments?: Array<{
     original_filename: string;
     mime_type: string;
@@ -957,8 +999,8 @@ export async function createComment(input: {
 
   await db.run(
     `INSERT INTO comments
-      (id, version_id, parent_id, pin_number, author_name, author_role, body, timestamp_sec, page_number, pin_x, pin_y, annotation_json, resolved, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      (id, version_id, parent_id, pin_number, author_name, author_role, body, timestamp_sec, page_number, pin_x, pin_y, annotation_json, resolved, is_ai_draft, ai_category, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
     [
       id,
       input.version_id,
@@ -972,6 +1014,8 @@ export async function createComment(input: {
       input.pin_x ?? null,
       input.pin_y ?? null,
       annotationJson,
+      input.is_ai_draft ? 1 : 0,
+      input.ai_category?.trim() || null,
       now,
     ]
   );
@@ -997,7 +1041,7 @@ export async function createComment(input: {
     }
   }
 
-  const all = await listCommentsByVersion(input.version_id);
+  const all = await listCommentsByVersion(input.version_id, { includeAiDrafts: true });
   const findComment = (list: ReviewComment[]): ReviewComment | undefined => {
     for (const c of list) {
       if (c.id === id) return c;
@@ -1035,6 +1079,162 @@ export async function toggleCommentResolved(
 export async function deleteComment(commentId: string): Promise<void> {
   const db = await getDb();
   await db.run('DELETE FROM comments WHERE id = ?', [commentId]);
+}
+
+// ==================== AI VIDEO REVIEW DRAFTS & LEARNING RULES ====================
+
+export async function publishAiDraftComment(
+  commentId: string,
+  options?: { body?: string; authorName?: string }
+): Promise<boolean> {
+  const db = await getDb();
+  const existing = await db.get('SELECT id, body FROM comments WHERE id = ?', [commentId]);
+  if (!existing) return false;
+  const nextBody = options?.body?.trim() ? options.body.trim() : String(existing.body);
+  const nextAuthor = options?.authorName?.trim() || 'David (MANGOAMARGO)';
+  await db.run(
+    `UPDATE comments SET is_ai_draft = 0, body = ?, author_name = ?, author_role = 'studio' WHERE id = ?`,
+    [nextBody, nextAuthor, commentId]
+  );
+  return true;
+}
+
+export async function publishAllAiDraftsForVersion(
+  versionId: string,
+  authorName = 'David (MANGOAMARGO)'
+): Promise<number> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT id FROM comments WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 1`,
+    [versionId]
+  );
+  if (rows.length === 0) return 0;
+  await db.run(
+    `UPDATE comments SET is_ai_draft = 0, author_name = ?, author_role = 'studio'
+     WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 1`,
+    [authorName.trim() || 'David (MANGOAMARGO)', versionId]
+  );
+  return rows.length;
+}
+
+export async function deleteAllAiDraftsForVersion(versionId: string): Promise<number> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT id FROM comments WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 1`,
+    [versionId]
+  );
+  if (rows.length === 0) return 0;
+  await db.run(
+    `DELETE FROM comments WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 1`,
+    [versionId]
+  );
+  return rows.length;
+}
+
+export async function listAiReviewRules(clientId?: string | null): Promise<AiReviewRule[]> {
+  const db = await getDb();
+  const rows = clientId
+    ? await db.all(
+        `SELECT r.*, c.name AS client_name
+         FROM ai_review_rules r
+         LEFT JOIN clients c ON c.id = r.client_id
+         WHERE r.client_id IS NULL OR r.client_id = ?
+         ORDER BY CASE WHEN r.client_id IS NULL THEN 0 ELSE 1 END ASC, r.created_at DESC`,
+        [clientId]
+      )
+    : await db.all(
+        `SELECT r.*, c.name AS client_name
+         FROM ai_review_rules r
+         LEFT JOIN clients c ON c.id = r.client_id
+         ORDER BY CASE WHEN r.client_id IS NULL THEN 0 ELSE 1 END ASC, r.created_at DESC`
+      );
+
+  return rows.map((r) => ({
+    id: String(r.id),
+    client_id: r.client_id != null ? String(r.client_id) : null,
+    client_name: r.client_name != null ? String(r.client_name) : null,
+    category: String(r.category || 'General'),
+    rule_text: String(r.rule_text),
+    source_comment_id: r.source_comment_id != null ? String(r.source_comment_id) : null,
+    created_by: String(r.created_by || 'David (MANGOAMARGO)'),
+    created_at: String(r.created_at),
+  }));
+}
+
+export async function createAiReviewRule(input: {
+  client_id?: string | null;
+  category?: string;
+  rule_text: string;
+  source_comment_id?: string | null;
+  created_by?: string;
+}): Promise<AiReviewRule> {
+  const db = await getDb();
+  const id = generateId('airule');
+  const now = new Date().toISOString();
+  const clientId = input.client_id?.trim() || null;
+  const category = input.category?.trim() || 'General';
+  const ruleText = input.rule_text.trim();
+  const createdBy = input.created_by?.trim() || 'David (MANGOAMARGO)';
+
+  await db.run(
+    `INSERT INTO ai_review_rules (id, client_id, category, rule_text, source_comment_id, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, clientId, category, ruleText, input.source_comment_id || null, createdBy, now]
+  );
+
+  const row = (await db.get(
+    `SELECT r.*, c.name AS client_name
+     FROM ai_review_rules r
+     LEFT JOIN clients c ON c.id = r.client_id
+     WHERE r.id = ?`,
+    [id]
+  ))!;
+
+  return {
+    id: String(row.id),
+    client_id: row.client_id != null ? String(row.client_id) : null,
+    client_name: row.client_name != null ? String(row.client_name) : null,
+    category: String(row.category || 'General'),
+    rule_text: String(row.rule_text),
+    source_comment_id: row.source_comment_id != null ? String(row.source_comment_id) : null,
+    created_by: String(row.created_by),
+    created_at: String(row.created_at),
+  };
+}
+
+export async function deleteAiReviewRule(ruleId: string): Promise<void> {
+  const db = await getDb();
+  await db.run('DELETE FROM ai_review_rules WHERE id = ?', [ruleId]);
+}
+
+export async function listRecentStudioCalibrationComments(
+  clientId?: string | null,
+  limit = 14
+): Promise<Array<{ client_name: string; asset_title: string; timestamp_sec: number | null; body: string }>> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT c.body, c.timestamp_sec, a.title AS asset_title, cl.name AS client_name,
+            CASE WHEN p.client_id = ? THEN 0 ELSE 1 END AS client_priority
+     FROM comments c
+     INNER JOIN asset_versions v ON v.id = c.version_id
+     INNER JOIN assets a ON a.id = v.asset_id
+     INNER JOIN projects p ON p.id = a.project_id
+     INNER JOIN clients cl ON cl.id = p.client_id
+     WHERE c.parent_id IS NULL
+       AND COALESCE(c.is_ai_draft, 0) = 0
+       AND c.author_role = 'studio'
+       AND LENGTH(TRIM(c.body)) >= 12
+     ORDER BY client_priority ASC, c.created_at DESC
+     LIMIT ?`,
+    [clientId || '', limit]
+  );
+
+  return rows.map((r) => ({
+    client_name: String(r.client_name || ''),
+    asset_title: String(r.asset_title || ''),
+    timestamp_sec: r.timestamp_sec != null ? Number(r.timestamp_sec) : null,
+    body: String(r.body),
+  }));
 }
 
 export async function getAttachmentById(attachmentId: string): Promise<CommentAttachment | null> {

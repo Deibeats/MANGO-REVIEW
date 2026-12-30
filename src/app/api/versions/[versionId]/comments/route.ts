@@ -34,7 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ versionId: str
     return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
-  const comments = await listCommentsByVersion(versionId);
+  const comments = await listCommentsByVersion(versionId, { includeAiDrafts: access.isStudio });
   return NextResponse.json({ comments });
 }
 
