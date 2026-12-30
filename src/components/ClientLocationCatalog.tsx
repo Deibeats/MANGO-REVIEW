@@ -43,6 +43,7 @@ import {
   ENVIRONMENT_TYPES,
   LIGHTING_TYPES,
   SHOT_TYPES,
+  shotHasPeople,
   type CatalogGroup,
   type CatalogLocation,
   type CatalogShot,
@@ -50,6 +51,7 @@ import {
   type EnvironmentType,
   type LightingType,
   type OrientationType,
+  type PeopleFilterType,
   type ShotMetaOverride,
   type ShotType,
 } from '@/lib/catalogs/types';
@@ -165,6 +167,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
   const [activeTier, setActiveTier] = useState<string>('all');
   const [activeGroupFilter, setActiveGroupFilter] = useState<string>('all');
   const [activeOrientation, setActiveOrientation] = useState<OrientationType | 'all'>('all');
+  const [activePeopleFilter, setActivePeopleFilter] = useState<PeopleFilterType>('all');
   const [activeEnv, setActiveEnv] = useState<EnvironmentType | 'all'>('all');
   const [activeShotTypeFilter, setActiveShotTypeFilter] = useState<ShotType | 'all'>('all');
   const [activeLighting, setActiveLighting] = useState<LightingType | 'all'>('all');
@@ -498,6 +501,11 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
           if (shot.doNotUse && !(organizeMode && showDoNotUseShots)) return false;
           const sType = getShotType(shot);
           if (activeOrientation !== 'all' && shot.orientation !== activeOrientation) return false;
+          if (activePeopleFilter !== 'all') {
+            const hasPeople = shotHasPeople(shot, shot.tags);
+            if (activePeopleFilter === 'with_people' && !hasPeople) return false;
+            if (activePeopleFilter === 'without_people' && hasPeople) return false;
+          }
           if (activeEnv !== 'all' && shot.environment !== activeEnv) return false;
           if (activeShotTypeFilter !== 'all' && sType !== activeShotTypeFilter) return false;
           if (activeLighting !== 'all' && shot.lighting !== activeLighting) return false;
@@ -530,6 +538,7 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
     activeTier,
     activeGroupFilter,
     activeOrientation,
+    activePeopleFilter,
     activeEnv,
     activeShotTypeFilter,
     activeLighting,
@@ -1180,6 +1189,44 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
                     <span>9:16 ({orientationCounts.v})</span>
                   </button>
                 )}
+              </div>
+
+              <span className="h-4 w-px shrink-0 bg-white/12" />
+
+              {/* People switch: Con personas (incl. manos/trabajo) vs Sin personas (B-roll/producto/dron) */}
+              <div className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-black/40 p-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePeopleFilter(
+                      activePeopleFilter === 'with_people' ? 'all' : 'with_people'
+                    )
+                  }
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                    activePeopleFilter === 'with_people'
+                      ? 'bg-[#FFC557] text-[#111428]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                  title="Tomas con personas, rostros, manos o colaboradores trabajando"
+                >
+                  Con personas
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePeopleFilter(
+                      activePeopleFilter === 'without_people' ? 'all' : 'without_people'
+                    )
+                  }
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                    activePeopleFilter === 'without_people'
+                      ? 'bg-sky-400 text-[#0A0A0D]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                  title="Solo B-rolls, producto, instalaciones, maquinaria y tomas de dron sin personas"
+                >
+                  Sin personas
+                </button>
               </div>
 
               <span className="h-4 w-px shrink-0 bg-white/12" />

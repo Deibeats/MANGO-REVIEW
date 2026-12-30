@@ -6,6 +6,7 @@ import {
   verifyPassword,
 } from '@/lib/auth';
 import { getAssetWithVersions, getProjectById, updateAssetStatus } from '@/lib/db';
+import { notifyDavidOfExternalChange } from '@/lib/notify-email';
 import type { AssetStatus } from '@/lib/types';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
@@ -86,5 +87,17 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ token: string
   const actor = body.author_name?.trim() || 'Revisor';
   const updated = await updateAssetStatus(asset.id, body.status, actor);
   const project = await getProjectById(asset.project_id);
+  const statusLabels: Record<AssetStatus, string> = {
+    approved: 'Aprobó la entrega ✓',
+    changes_requested: 'Marcó la entrega como "Requiere cambios"',
+    in_review: 'Dejó la entrega "En revisión"',
+  };
+  void notifyDavidOfExternalChange({
+    actor,
+    source: 'Mango Review',
+    title: `${asset.title}${project?.name ? ` · ${project.name}` : ''}`,
+    actionSummary: statusLabels[body.status],
+    url: `https://app.mangoamargo.mx/r/${encodeURIComponent(token)}`,
+  });
   return NextResponse.json({ asset: updated, project_name: project?.name });
 }

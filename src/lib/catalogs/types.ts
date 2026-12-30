@@ -69,3 +69,29 @@ export interface CatalogLocation {
   lightEpp: string;
   shots: CatalogShot[];
 }
+
+export type PeopleFilterType = 'all' | 'with_people' | 'without_people';
+
+const PEOPLE_TAG_REGEX =
+  /persona|colaborador|operari|ingenier|equipo|entrevista|rostro|mano|brazo|comunidad|niñ|familia|delfin|brigad|cliente|usuario|trabaj|epp completo/i;
+const PEOPLE_CONTEXT_REGEX =
+  /entrevista|homenaje|delfin|colaborador|operario|equipo|mano|escuela|comunidad|familia|voluntario|evento|brigad|personal/i;
+
+/**
+ * Classifies whether a catalog shot includes people (full body, faces, interviews, OR close-ups
+ * of hands/arms working). Drone aerials and empty B-roll/product/machinery shots return false.
+ */
+export function shotHasPeople(
+  shot: Pick<CatalogShot, 'defaultShotType' | 'tags' | 'file' | 'subfolder' | 'subArea'>,
+  effectiveTags?: string[]
+): boolean {
+  const tags = effectiveTags || shot.tags || [];
+  const hasExplicitPeopleTag = tags.some((t) => PEOPLE_TAG_REGEX.test(t));
+  if (hasExplicitPeopleTag) return true;
+  // Over-the-shoulder shots always include a person's shoulder/head/hands
+  if (shot.defaultShotType === 'OTS') return true;
+  // Drone aerials without explicit people/community tags count as without people
+  if (shot.defaultShotType === 'Aérea') return false;
+  const meta = `${shot.file || ''} ${shot.subfolder || ''} ${shot.subArea || ''}`;
+  return PEOPLE_CONTEXT_REGEX.test(meta);
+}

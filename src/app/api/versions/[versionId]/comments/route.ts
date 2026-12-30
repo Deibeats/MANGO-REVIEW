@@ -7,6 +7,7 @@ import {
   listCommentsByVersion,
 } from '@/lib/db';
 import { saveAttachmentFile } from '@/lib/storage';
+import { notifyDavidOfExternalChange } from '@/lib/notify-email';
 import type { AnnotationShape, StorageDriver } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -167,6 +168,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
     annotations,
     attachments: uploadedAttachments,
   });
+
+  if (!isAiDraft) {
+    const tc =
+      Number.isFinite(timestampSec as number) && timestampSec != null
+        ? ` en ${Math.floor((timestampSec as number) / 60)}:${String(Math.floor((timestampSec as number) % 60)).padStart(2, '0')}`
+        : ' (comentario general)';
+    void notifyDavidOfExternalChange({
+      actor: authorName,
+      source: 'Mango Review',
+      title: `${access.asset.title} (${access.version.label})`,
+      actionSummary: parentId ? `Respondió a un comentario${tc}` : `Dejó un comentario${tc}`,
+      detailText: comment.body,
+      url: `https://app.mangoamargo.mx/r/${encodeURIComponent(access.asset.share_token)}`,
+    });
+  }
 
   return NextResponse.json({ comment }, { status: 201 });
 }

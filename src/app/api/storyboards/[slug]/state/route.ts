@@ -12,6 +12,7 @@ import {
   type StoryboardApprovalStatus,
 } from '@/lib/db';
 import { isStudioAuthenticated } from '@/lib/auth';
+import { notifyDavidOfExternalChange } from '@/lib/notify-email';
 
 const ALLOWED_SLUGS = new Set(['zinc-nacional-75']);
 
@@ -100,6 +101,13 @@ export async function PATCH(
           ? body.extraActionSummary.trim()
           : `Actualizó opciones de imagen en ${shotId}`;
       const logEntry = await logStoryboardActivity(slug, shotId, actor, 'options', summary);
+      void notifyDavidOfExternalChange({
+        actor,
+        source: 'Storyboard Zinc Nacional',
+        title: `75 Años Zinc Nacional · ${shotId}`,
+        actionSummary: summary,
+        url: `https://app.mangoamargo.mx/storyboard/${encodeURIComponent(slug)}`,
+      });
       return NextResponse.json({ ok: true, shotId, extras: extrasRecord, logEntry });
     }
 
@@ -122,6 +130,13 @@ export async function PATCH(
         'text_edit',
         `Editó textos y gráficos en ${shotId}`
       );
+      void notifyDavidOfExternalChange({
+        actor,
+        source: 'Storyboard Zinc Nacional',
+        title: `75 Años Zinc Nacional · ${shotId}`,
+        actionSummary: `Editó textos y gráficos en ${shotId}`,
+        url: `https://app.mangoamargo.mx/storyboard/${encodeURIComponent(slug)}`,
+      });
       return NextResponse.json({
         ok: true,
         shotId,
@@ -172,6 +187,13 @@ export async function PATCH(
             : `Dejó ${targetName} como pendiente`;
     }
     const logEntry = await logStoryboardActivity(slug, shotId, actor, actionType, summary);
+    void notifyDavidOfExternalChange({
+      actor,
+      source: 'Storyboard Zinc Nacional',
+      title: `75 Años Zinc Nacional · ${shotId === '__GLOBAL__' ? 'General' : shotId}`,
+      actionSummary: summary,
+      url: `https://app.mangoamargo.mx/storyboard/${encodeURIComponent(slug)}`,
+    });
 
     return NextResponse.json({ ok: true, shotId, record, logEntry });
   } catch (err) {
@@ -209,6 +231,14 @@ export async function POST(
       'comment',
       `Comentó en ${targetName}: "${comment.body.slice(0, 140)}"`
     );
+    void notifyDavidOfExternalChange({
+      actor: comment.authorName,
+      source: 'Storyboard Zinc Nacional',
+      title: `75 Años Zinc Nacional · ${targetName}`,
+      actionSummary: `Dejó un comentario en ${targetName}`,
+      detailText: comment.body,
+      url: `https://app.mangoamargo.mx/storyboard/${encodeURIComponent(slug)}`,
+    });
     return NextResponse.json({ ok: true, comment, logEntry });
   } catch (err) {
     console.error('[storyboard POST]', err);

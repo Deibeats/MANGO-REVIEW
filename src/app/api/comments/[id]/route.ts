@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isStudioAuthenticated } from '@/lib/auth';
 import { deleteComment, toggleCommentResolved, updateCommentBody } from '@/lib/db';
+import { notifyDavidOfExternalChange } from '@/lib/notify-email';
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -37,6 +38,15 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!updated) {
     return NextResponse.json({ error: 'Comentario no encontrado' }, { status: 404 });
   }
+  void notifyDavidOfExternalChange({
+    actor,
+    source: 'Mango Review',
+    title: 'Estado de comentario actualizado',
+    actionSummary: body.resolved
+      ? 'Marcó un comentario como resuelto ✓'
+      : 'Reabrió un comentario en revisión',
+    url: 'https://app.mangoamargo.mx/studio',
+  });
   return NextResponse.json({ comment: updated });
 }
 

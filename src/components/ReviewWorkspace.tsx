@@ -215,7 +215,7 @@ const DRAW_COLORS = [
   { name: 'Blanco', value: '#FFFFFF' },
 ];
 
-const SPEEDS = [0.5, 1, 1.5, 2];
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
 
 function formatBitrate(bps: number | null | undefined): string {
   if (!bps || bps <= 0) return '—';
@@ -2254,11 +2254,11 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* CANVAS VIEWPORT */}
-          <div className="relative flex items-center justify-center overflow-hidden sm:overflow-auto p-2 sm:p-3 lg:p-4 lg:flex-1 lg:min-h-0">
+          {/* CANVAS VIEWPORT (Zero micro-scroll on desktop: video always auto-fits exact available height/width!) */}
+          <div className="relative flex items-center justify-center overflow-hidden p-2 sm:p-3 lg:p-3 lg:flex-1 lg:min-h-0">
             {currentVersion && asset.media_type === 'video' && (
               <div
-                className={`relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black ${
+                className={`relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black lg:max-h-full ${
                   !videoDimensions || videoDimensions.w >= videoDimensions.h
                     ? 'w-full md:w-auto max-w-full'
                     : 'w-auto max-w-full'
@@ -2301,10 +2301,10 @@ export default function ReviewWorkspace({
                   onEnded={() => setIsPlaying(false)}
                   className={`block object-contain ${
                     !videoDimensions
-                      ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-265px)]'
+                      ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-290px)]'
                       : videoDimensions.w >= videoDimensions.h
-                        ? 'w-full md:w-auto h-auto max-w-full max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-265px)]'
-                        : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[68dvh] lg:max-h-[calc(100vh-265px)]'
+                        ? 'w-full md:w-auto h-auto max-w-full max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-290px)]'
+                        : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-290px)]'
                   }`}
                 />
                 <AnnotationOverlay
@@ -2385,10 +2385,10 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Draggable Magnetic Scrubber with Zero-Overlap Radial Cluster Bubbles + Scrub-to-Pick Fan */}
-                <div className="relative pt-11 md:pt-10 pb-2.5 select-none">
+                {/* Draggable Magnetic Scrubber with Larger Zero-Overlap Radial Cluster Bubbles + Scrub-to-Pick Fan */}
+                <div className="relative pt-12 md:pt-11 pb-2.5 select-none">
                   {/* Single Clean Marker Lane ABOVE the track — nearby pins group into a radial bubble that fans open! */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-9 md:h-8">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-10 md:h-9">
                     {timelineClusters.map((cluster) => {
                       // CASE 1: Standalone Pin (no neighbors close by)
                       if (cluster.items.length === 1) {
@@ -2420,24 +2420,24 @@ export default function ReviewWorkspace({
                             }`}
                           >
                             <span
-                              className={`flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-md text-[10.5px] md:text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
+                              className={`flex items-center justify-center w-7 h-7 md:w-6.5 md:h-6.5 rounded-lg text-xs font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.7)] transition ${
                                 isActive
                                   ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
                                   : isDraftMarker
                                     ? 'bg-[#12162A] text-[#FFC557] border border-[#FFC557]/80'
                                     : c.resolved
                                       ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/60'
-                                      : 'bg-[#FF6F57] text-white border border-white/50'
+                                      : 'bg-[#FF6F57] text-white border border-white/60'
                               }`}
                             >
                               {isDraftMarker ? (
-                                <Clapperboard className="w-3 h-3" />
+                                <Clapperboard className="w-3.5 h-3.5" />
                               ) : c.resolved ? (
-                                <Check className="w-3 h-3 stroke-[3]" />
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
                               ) : chronoNum != null ? (
                                 chronoNum
                               ) : (
-                                <MessageSquare className="w-2.5 h-2.5" />
+                                <MessageSquare className="w-3 h-3" />
                               )}
                             </span>
                             <svg
@@ -2609,7 +2609,7 @@ export default function ReviewWorkspace({
                             </svg>
 
                             <span
-                              className={`relative flex items-center justify-center w-6 h-6 md:w-5.5 md:h-5.5 rounded-full text-[10.5px] font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.75)] transition ${
+                              className={`relative flex items-center justify-center w-7 h-7 md:w-6.5 md:h-6.5 rounded-full text-xs font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.75)] transition ${
                                 isOpen || activeItemInCluster
                                   ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110'
                                   : hasOnlyResolved

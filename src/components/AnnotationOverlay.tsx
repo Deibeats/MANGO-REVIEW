@@ -254,11 +254,11 @@ export default function AnnotationOverlay({
                 onSelectComment(comment);
               }}
               title={`#${displayNum ?? ''} ${comment.author_name}: ${cleanCaption}`}
-              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-bold shadow-xl border-2 transition cursor-pointer ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sm sm:text-base font-extrabold shadow-xl border-2 transition cursor-pointer ${
                 isActive
                   ? 'bg-[#FFC557] text-[#14172E] border-white scale-110 ring-4 ring-[#FF6F57]/50'
                   : comment.resolved
-                    ? 'bg-emerald-500/85 text-[#14172E] border-white/85 opacity-80 hover:opacity-100'
+                    ? 'bg-emerald-500/85 text-[#14172E] border-white/85 opacity-85 hover:opacity-100'
                     : 'bg-[#FF6F57] text-white border-white hover:scale-110'
               }`}
             >

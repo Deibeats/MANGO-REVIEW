@@ -53,6 +53,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  shotHasPeople,
+  type PeopleFilterType,
+} from '@/lib/catalogs/types';
+import {
   ENVIRONMENT_TYPES,
   LIGHTING_TYPES,
   PRODUCTION_TAGS,
@@ -646,6 +650,9 @@ export default function Zinc75StoryboardClient() {
   const [pickerJumpSectionId, setPickerJumpSectionId] = useState<string>('');
   const [pickerTier, setPickerTier] = useState<'ALL' | TierId>('ALL');
   const [pickerOrientation, setPickerOrientation] = useState<'ALL' | OrientationType>('ALL');
+  const [pickerPeople, setPickerPeople] = useState<PeopleFilterType>('all');
+  const [generatingAiStill, setGeneratingAiStill] = useState(false);
+  const [aiStillNotice, setAiStillNotice] = useState<string | null>(null);
   const [pickerEnv, setPickerEnv] = useState<'ALL' | EnvironmentType>('ALL');
   const [pickerShotType, setPickerShotType] = useState<'ALL' | ShotType>('ALL');
   const [pickerLighting, setPickerLighting] = useState<'ALL' | LightingType>('ALL');
@@ -889,7 +896,6 @@ export default function Zinc75StoryboardClient() {
     (shot: StoryboardShot): EffectiveShotOption[] => {
       const base: EffectiveShotOption[] = [...shot.options];
       const addedIds = shotExtras[shot.id]?.addedCatalogIds || [];
-      if (addedIds.length === 0) return base;
       const existingCatIds = new Set(base.map((o) => o.catalogId).filter(Boolean));
       for (const cid of addedIds) {
         if (existingCatIds.has(cid)) continue;
@@ -904,6 +910,23 @@ export default function Zinc75StoryboardClient() {
           catalogShotKey: found.shotKey,
           isCustomAdded: true,
         });
+      }
+      // Also resolve any AI-recreated cinematic video stills stored in sequenceOptionIds ("ai-still::<url>")
+      const savedSeq = shotExtras[shot.id]?.sequenceOptionIds || [];
+      const existingIds = new Set(base.map((o) => o.id));
+      let aiCounter = 1;
+      for (const seqId of savedSeq) {
+        if (seqId.startsWith('ai-still::') && !existingIds.has(seqId)) {
+          const url = seqId.slice('ai-still::'.length);
+          if (!url) continue;
+          existingIds.add(seqId);
+          base.push({
+            id: seqId,
+            label: `Recreación IA · Still ${aiCounter++}`,
+            src: url,
+            isCustomAdded: true,
+          });
+        }
       }
       return base;
     },
@@ -1226,12 +1249,12 @@ export default function Zinc75StoryboardClient() {
             ? nextStatus === 'approved'
               ? 'Storyboard aprobado por ' + author
               : nextStatus === 'changes'
-                ? 'Storyboard marcado con ajustes'
+                ? 'Avisaremos al equipo de MANGOAMARGO que el storyboard requiere ajustes'
                 : 'Estado general reiniciado'
             : nextStatus === 'approved'
               ? `${shotId} aprobada ✓`
               : nextStatus === 'changes'
-                ? `${shotId} marcada con ajuste`
+                ? `Avisaremos al equipo de MANGOAMARGO que ${shotId} requiere ajustes`
                 : `${shotId} pendiente`;
         showToast(label);
 
@@ -1679,6 +1702,8 @@ export default function Zinc75StoryboardClient() {
       setPickerJumpSectionId(eff.catalogSectionId || '');
       setPickerTier('ALL');
       setPickerOrientation('ALL');
+      setPickerPeople('all');
+      setAiStillNotice(null);
       setPickerEnv('ALL');
       setPickerShotType('ALL');
       setPickerLighting('ALL');
@@ -1686,6 +1711,112 @@ export default function Zinc75StoryboardClient() {
       setPickerAdvancedOpen(false);
     },
     [getEffectiveEditorNote, getEffectiveShot]
+  );
+
+  // Recreate a realistic 16:9 cinema video still with Gemini AI (text-only context, NO source still sent!)
+  const handleRecreateShotWithAi = useCallback(
+    async (shot: StoryboardShot) => {
+      if (generatingAiStill) return;
+      const eff = getEffectiveShot(shot);
+      const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === shot.sceneId);
+      const edNote = getEffectiveEditorNote(shot);
+
+      setGeneratingAiStill(true);
+      setAiStillNotice('Creando still cinematográfico de video con IA (10–25 s)…');
+
+      try {
+        const res = await fetch(
+          `/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/generate-still`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              shotId: shot.id,
+              title: eff.title,
+              sceneTitle: parentScene ? `${parentScene.number}: ${parentScene.chapterName}` : '',
+              scriptLine: eff.scriptLine,
+              visualAction: eff.visualAction,
+              locationName: eff.locationName,
+              visualRole: shot.visualRole,
+              editorNote: edNote || '',
+            }),
+          }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          optionId?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.optionId) {
+          setAiStillNotice(data.error || 'No se pudo recrear la toma con IA.');
+          return;
+        }
+
+        const newOptId = data.optionId;
+        pushUndoSnapshot(shot.id, `Recreación IA en ${shot.id}`);
+
+        const author = reviewerName || 'David';
+        const now = new Date().toISOString();
+        const { activePlanos } = getActiveSequence(shot);
+        const currentIds = activePlanos.map((p) => p.id);
+        const nextSeq =
+          currentIds.length < 3
+            ? [...currentIds, newOptId]
+            : [newOptId, ...currentIds.slice(1, 3)];
+
+        const curExtra = shotExtras[shot.id] || {
+          addedCatalogIds: [],
+          excludedOptionIds: [],
+          updatedBy: author,
+          updatedAt: now,
+        };
+        const nextExtrasMap = {
+          ...shotExtras,
+          [shot.id]: {
+            ...curExtra,
+            sequenceOptionIds: nextSeq,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotExtras(nextExtrasMap);
+        persistLocalCache(shotStates, commentsByShot, undefined, undefined, nextExtrasMap);
+        setAiStillNotice(null);
+        showToast(`Still de video recreado con IA y añadido a ${shot.id} ✓`);
+
+        await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shotId: shot.id,
+            addedCatalogIds: curExtra.addedCatalogIds || [],
+            excludedOptionIds: curExtra.excludedOptionIds || [],
+            sequenceOptionIds: nextSeq,
+            extraActionSummary: `Recreó toma de video con IA en ${shot.id}`,
+            updatedBy: author,
+          }),
+        }).catch(() => {});
+      } catch (err) {
+        setAiStillNotice(
+          err instanceof Error ? err.message : 'Error de conexión al recrear imagen con IA.'
+        );
+      } finally {
+        setGeneratingAiStill(false);
+      }
+    },
+    [
+      commentsByShot,
+      generatingAiStill,
+      getActiveSequence,
+      getEffectiveEditorNote,
+      getEffectiveShot,
+      persistLocalCache,
+      pushUndoSnapshot,
+      reviewerName,
+      shotExtras,
+      shotStates,
+      showToast,
+    ]
   );
 
   const handleSaveUnifiedShotTexts = useCallback(
@@ -3995,7 +4126,7 @@ export default function Zinc75StoryboardClient() {
                                   type="button"
                                   onClick={() => openCatalogPickerForShot(rawShot, 'planos')}
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-[#FFC557]/55 hover:bg-[#FFC557]/12 hover:text-white cursor-pointer"
-                                  title="Abrir Take Editor: cambiar fotos/planos del catálogo, ficha, gráficos y comentarios"
+                                  title="Abrir Editor de Multitoma: cambiar fotos/planos del catálogo, ficha, gráficos y comentarios"
                                 >
                                   <Pencil className="h-3.5 w-3.5 text-[#FFC557]" />
                                   <span>Editar</span>
@@ -5193,9 +5324,9 @@ export default function Zinc75StoryboardClient() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[94dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:h-[92vh] md:flex-row"
+            className="flex h-[94dvh] w-full max-w-[94vw] xl:max-w-[1440px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:h-[90vh] md:flex-row"
           >
-            {/* ==================== LEFT SIDEBAR: UNIFIED TOMA EDITOR (Desktop Split-Screen; Mobile Full-Height Tabbed) ==================== */}
+            {/* ==================== LEFT SIDEBAR: COMPACT MULTITOMA EDITOR (Restored compact dock width!) ==================== */}
             {(() => {
               const effPickerShot = getEffectiveShot(activePickerShot);
               const { activePlanos } = getActiveSequence(activePickerShot);
@@ -5207,16 +5338,16 @@ export default function Zinc75StoryboardClient() {
 
               return (
                 <aside
-                  className={`animate-mango-slide-left w-full shrink-0 flex-col bg-[#0F1320] md:flex md:w-[390px] md:border-r md:border-white/12 lg:w-[445px] ${
+                  className={`animate-mango-slide-left w-full shrink-0 flex-col bg-[#0F1320] md:flex md:w-[320px] md:border-r md:border-white/12 lg:w-[355px] ${
                     studioTab === 'catalogo' ? 'hidden md:flex' : 'flex flex-1 min-h-0'
                   }`}
                 >
-                  {/* Take Editor Compact Single-Row Header: Escena + Toma | Icons (✓, ⚑, ↶ Undo, ‹ ›) */}
-                  <div className="border-b border-white/10 bg-[#14192A] px-4 py-3">
+                  {/* Editor de Multitoma Header */}
+                  <div className="border-b border-white/10 bg-[#14192A] px-3.5 py-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-zinc-400">
-                          Take Editor
+                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-300">
+                          Editor de Multitoma
                         </span>
                         <span className="text-white/20">·</span>
                         <span
@@ -5229,36 +5360,8 @@ export default function Zinc75StoryboardClient() {
                         </span>
                       </div>
 
-                      {/* Clean Icon-Only Action Strip: Approve (✓), Flag Notice (⚑), Undo (↶), Prev/Next */}
+                      {/* Undo + Prev/Next compact strip */}
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
-                          title={curApproval === 'approved' ? 'Toma aprobada (clic para quitar)' : 'Marcar como aprobada'}
-                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 cursor-pointer ${
-                            curApproval === 'approved'
-                              ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
-                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-emerald-400/50 hover:text-emerald-200'
-                          }`}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
-                          title={
-                            curApproval === 'changes'
-                              ? 'Aviso de ajuste activo (clic para quitar)'
-                              : 'Marcar aviso: requiere ajuste'
-                          }
-                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-95 cursor-pointer ${
-                            curApproval === 'changes'
-                              ? 'border-[#FFC557]/70 bg-[#FFC557]/25 text-[#FFC557]'
-                              : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:border-[#FFC557]/50 hover:text-[#FFE09A]'
-                          }`}
-                        >
-                          <Flag className="h-3.5 w-3.5" />
-                        </button>
                         <button
                           type="button"
                           onClick={handleUndoStep}
@@ -5281,7 +5384,6 @@ export default function Zinc75StoryboardClient() {
                             </span>
                           )}
                         </button>
-                        <span className="mx-0.5 h-4 w-px bg-white/12" />
                         <button
                           type="button"
                           onClick={() => {
@@ -5316,6 +5418,39 @@ export default function Zinc75StoryboardClient() {
                     <h3 className="mt-2 truncate text-sm font-bold text-white" title={effPickerShot.title}>
                       {effPickerShot.title}
                     </h3>
+
+                    {/* Clear Approve + Prominent "Requiere ajuste" row */}
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition active:scale-95 cursor-pointer ${
+                          curApproval === 'approved'
+                            ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
+                            : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{curApproval === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11.5px] font-bold transition active:scale-95 cursor-pointer ${
+                          curApproval === 'changes'
+                            ? 'border-[#FFC557] bg-[#FFC557]/25 text-[#FFE09A] shadow-sm'
+                            : 'border-[#FFC557]/35 bg-[#FFC557]/10 text-[#FFE09A] hover:border-[#FFC557] hover:bg-[#FFC557]/20'
+                        }`}
+                      >
+                        <Flag className="h-3.5 w-3.5 text-[#FFC557]" />
+                        <span>{curApproval === 'changes' ? 'Requiere ajuste ✓' : 'Requiere ajuste'}</span>
+                      </button>
+                    </div>
+                    {curApproval === 'changes' && (
+                      <p className="mt-1.5 rounded-lg border border-[#FFC557]/30 bg-[#FFC557]/10 px-2.5 py-1 text-[11px] text-[#FFE6AC] leading-snug">
+                        Avisaremos al equipo de MANGOAMARGO que esta toma requiere ajustes.
+                      </p>
+                    )}
 
                     {/* Unified Editor Tabs: Mobile has 4 full-screen tabs (Planos | Catálogo | Ficha | Notas); Desktop uses 3 tabs + right split-screen */}
                     <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl bg-black/35 p-1 md:grid-cols-3 md:gap-1.5">
@@ -5370,15 +5505,15 @@ export default function Zinc75StoryboardClient() {
                     </div>
                   </div>
 
-                  {/* TAB 1: PLANOS (1–3) — Drag ANY photo onto Plano 1 to replace a single shot, or Plano 2/3 to build sequence! */}
+                  {/* TAB 1: PLANOS (1–3) — Slightly larger script + Recrear con IA (video still) */}
                   {studioTab === 'planos' && (
-                    <div className="flex-1 space-y-3 overflow-y-auto p-4">
-                      <div className="rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-2.5 py-1.5 text-xs italic leading-snug text-[#FFE6AC]">
+                    <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+                      <div className="rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3 py-2 text-[13.5px] sm:text-sm italic leading-relaxed text-[#FFE6AC]">
                         {effPickerShot.scriptBeats && effPickerShot.scriptBeats.length > 1 ? (
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             {effPickerShot.scriptBeats.map((b, bi) => (
-                              <div key={bi} className="flex items-start gap-1.5">
-                                <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[9px] font-bold not-italic text-[#111428]">
+                              <div key={bi} className="flex items-start gap-2">
+                                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[10px] font-bold not-italic text-[#111428]">
                                   {bi + 1}
                                 </span>
                                 <span>{b}</span>
@@ -5390,14 +5525,26 @@ export default function Zinc75StoryboardClient() {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px]">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold uppercase tracking-wider text-[#FFC557]">
                           Imágenes de {activePickerShot.id} ({activePlanos.length}/3)
                         </span>
-                        <span className="text-[10.5px] text-zinc-400">
-                          Arrastra sobre Plano 1 para reemplazar
-                        </span>
+                        <button
+                          type="button"
+                          disabled={generatingAiStill}
+                          onClick={() => handleRecreateShotWithAi(activePickerShot)}
+                          title="Reinventa esta toma con IA como un still realista de video (sin copiar la foto actual)"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#FFC557]/45 bg-[#151A30] hover:bg-[#1E2544] px-2.5 py-1 text-[11px] font-bold text-[#FFC557] transition cursor-pointer disabled:opacity-50"
+                        >
+                          <Sparkles className={`h-3 w-3 ${generatingAiStill ? 'animate-spin' : ''}`} />
+                          <span>{generatingAiStill ? 'Creando…' : 'Recrear con IA'}</span>
+                        </button>
                       </div>
+                      {aiStillNotice && (
+                        <div className="rounded-lg border border-[#FFC557]/30 bg-[#14192C] px-2.5 py-1.5 text-[11px] text-[#FFE6AC]">
+                          {aiStillNotice}
+                        </div>
+                      )}
 
                       {[0, 1, 2].map((slotIdx) => {
                         const plano = activePlanos[slotIdx];
@@ -5584,10 +5731,10 @@ export default function Zinc75StoryboardClient() {
                             Guion / Voz en off
                           </label>
                           <textarea
-                            rows={2}
+                            rows={3}
                             value={draftScript}
                             onChange={(e) => setDraftScript(e.target.value)}
-                            className="w-full resize-none rounded-xl border border-[#FFC557]/30 bg-[#FFC557]/[0.06] px-3 py-2 text-xs italic text-[#FFE6AC] focus:border-[#FFC557] focus:outline-none"
+                            className="w-full resize-none rounded-xl border border-[#FFC557]/30 bg-[#FFC557]/[0.06] px-3 py-2 text-sm italic leading-relaxed text-[#FFE6AC] focus:border-[#FFC557] focus:outline-none"
                           />
                         </div>
 
@@ -5897,6 +6044,39 @@ export default function Zinc75StoryboardClient() {
                     </div>
 
                     <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickerPeople(pickerPeople === 'with_people' ? 'all' : 'with_people')
+                        }
+                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          pickerPeople === 'with_people'
+                            ? 'bg-[#FFC557] text-[#111428]'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                        title="Tomas con personas, rostros, manos o brazos trabajando"
+                      >
+                        Con personas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickerPeople(
+                            pickerPeople === 'without_people' ? 'all' : 'without_people'
+                          )
+                        }
+                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          pickerPeople === 'without_people'
+                            ? 'bg-sky-400 text-[#0A0A0D]'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                        title="B-rolls, producto, maquinaria y dron sin personas"
+                      >
+                        Sin personas
+                      </button>
+                    </div>
+
+                    <div className="inline-flex items-center rounded-full border border-white/12 bg-white/[0.03] p-0.5">
                       {ENVIRONMENT_TYPES.map((env) => (
                         <button
                           key={env}
@@ -5955,6 +6135,7 @@ export default function Zinc75StoryboardClient() {
                     {(pickerSearch ||
                       pickerTier !== 'ALL' ||
                       pickerOrientation !== 'ALL' ||
+                      pickerPeople !== 'all' ||
                       pickerEnv !== 'ALL' ||
                       pickerShotType !== 'ALL' ||
                       pickerLighting !== 'ALL' ||
@@ -6045,6 +6226,11 @@ export default function Zinc75StoryboardClient() {
                         if (catalogShotMeta[sk]?.doNotUse) return false;
                         if (pickerOrientation !== 'ALL' && s.orientation !== pickerOrientation)
                           return false;
+                        if (pickerPeople !== 'all') {
+                          const hasPeople = shotHasPeople(s, s.tags);
+                          if (pickerPeople === 'with_people' && !hasPeople) return false;
+                          if (pickerPeople === 'without_people' && hasPeople) return false;
+                        }
                         if (pickerEnv !== 'ALL' && s.environment !== pickerEnv) return false;
                         if (pickerShotType !== 'ALL' && s.defaultShotType !== pickerShotType)
                           return false;
@@ -6084,6 +6270,7 @@ export default function Zinc75StoryboardClient() {
                             setPickerSearch('');
                             setPickerTier('ALL');
                             setPickerOrientation('ALL');
+                            setPickerPeople('all');
                             setPickerEnv('ALL');
                             setPickerShotType('ALL');
                             setPickerLighting('ALL');
@@ -6584,14 +6771,14 @@ export default function Zinc75StoryboardClient() {
                           status === 'changes' ? 'pending' : 'changes'
                         )
                       }
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
                         status === 'changes'
-                          ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                          : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
+                          ? 'border-[#FFC557] bg-[#FFC557]/25 text-[#FFE09A]'
+                          : 'border-[#FFC557]/40 bg-[#FFC557]/10 text-[#FFE09A] hover:border-[#FFC557] hover:bg-[#FFC557]/20'
                       }`}
                     >
-                      <Flag className="h-3.5 w-3.5" />
-                      <span>{status === 'changes' ? 'Con ajuste' : 'Marcar ajuste'}</span>
+                      <Flag className="h-3.5 w-3.5 text-[#FFC557]" />
+                      <span>{status === 'changes' ? 'Requiere ajuste ✓' : 'Requiere ajuste'}</span>
                     </button>
                   </div>
 
@@ -6608,7 +6795,7 @@ export default function Zinc75StoryboardClient() {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-bold text-[#111428] shadow transition hover:brightness-105 cursor-pointer"
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    <span>Take Editor</span>
+                    <span>Editor de Multitoma</span>
                   </button>
                 </div>
               </div>
