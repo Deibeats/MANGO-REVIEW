@@ -41,12 +41,8 @@ export default function ReviewAssetPage() {
   }, [load]);
 
   useEffect(() => {
-    if (asset?.title) {
-      document.title = `${asset.title} · Mango Review`;
-    } else {
-      document.title = 'Mango Review — MANGOAMARGO';
-    }
-  }, [asset?.title]);
+    document.title = 'Mango Review';
+  }, []);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();

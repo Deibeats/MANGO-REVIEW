@@ -3,10 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Columns2,
+  Eraser,
   GitCompareArrows,
   Layers,
   MessageSquare,
+  MousePointerClick,
   Pause,
+  Pencil,
   Play,
   Rows2,
   Send,
@@ -17,10 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { formatTimecode } from '@/lib/premiere-export';
-import type { AssetVersion, ReviewComment } from '@/lib/types';
+import type { AnnotationPoint, AnnotationShape, AssetVersion, ReviewComment } from '@/lib/types';
 
 type CompareLayout = 'side' | 'wipe' | 'stack';
 type AudioSource = 'a' | 'b' | 'mute';
+type DrawMode = 'pin' | 'freehand';
 
 interface VersionCompareModalProps {
   versions: AssetVersion[];
@@ -37,6 +41,35 @@ function cleanAuthor(name: string): string {
   return name.replace(/\s*\(\s*MANGO\s*AMARGO\s*\)\s*/gi, '').trim() || name;
 }
 
+function renderShapesSvg(shapes: AnnotationShape[]) {
+  return shapes.map((shape) => {
+    if (shape.points.length < 2) return null;
+    if (shape.tool === 'freehand') {
+      const d = shape.points
+        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(p.x * 1000).toFixed(1)} ${(p.y * 1000).toFixed(1)}`)
+        .join(' ');
+      return (
+        <path
+          key={shape.id}
+          d={d}
+          fill="none"
+          stroke={shape.color}
+          strokeWidth={shape.strokeWidth || 6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      );
+    }
+    return null;
+  });
+}
+
+// Color psychology requested by David:
+// A (older / missing items) = Red/Coral (#FF6F57)
+// B (newer / updated)       = Sky Blue (#38BDF8)
+const COLOR_A = '#FF6F57';
+const COLOR_B = '#38BDF8';
+
 export default function VersionCompareModal({
   versions,
   initialRightVersionId,
@@ -47,7 +80,6 @@ export default function VersionCompareModal({
   onCommentCreated,
   onClose,
 }: VersionCompareModalProps) {
-  // Default: A = previous (older) version on left; B = current/latest (newer) version on right
   const sorted = useMemo(
     () => [...versions].sort((a, b) => a.version_number - b.version_number),
     [versions]
@@ -65,6 +97,15 @@ export default function VersionCompareModal({
   const [wipePct, setWipePct] = useState<number>(50);
   const [audioSource, setAudioSource] = useState<AudioSource>('b');
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [showComments, setShowComments] = useState(true);
+
+  // Quick annotation tools right inside the comparator (Señalar default + Lápiz)
+  const [drawMode, setDrawMode] = useState<DrawMode>('pin');
+  const [activeSide, setActiveSide] = useState<'a' | 'b'>('b');
+  const [draftPin, setDraftPin] = useState<{ side: 'a' | 'b'; pt: AnnotationPoint } | null>(null);
+  const [draftShapesA, setDraftShapesA] = useState<AnnotationShape[]>([]);
+  const [draftShapesB, setDraftShapesB] = useState<AnnotationShape[]>([]);
+  const [drawing, setDrawing] = useState<{ side: 'a' | 'b'; shape: AnnotationShape } | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -73,10 +114,9 @@ export default function VersionCompareModal({
   const [commentsA, setCommentsA] = useState<ReviewComment[]>([]);
   const [commentsB, setCommentsB] = useState<ReviewComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
-  const [composerTarget, setComposerTarget] = useState<'a' | 'b'>('b');
-  const [composerText, setComposerText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [showComments, setShowComments] = useState(true);
+  const [composerTextA, setComposerTextA] = useState('');
+  const [composerTextB, setComposerTextB] = useState('');
+  const [submittingSide, setSubmittingSide] = useState<'a' | 'b' | null>(null);
 
   const videoARef = useRef<HTMLVideoElement | null>(null);
   const videoBRef = useRef<HTMLVideoElement | null>(null);
@@ -88,7 +128,6 @@ export default function VersionCompareModal({
   const versionA = sorted.find((v) => v.id === versionAId) || sorted[0];
   const versionB = sorted.find((v) => v.id === versionBId) || sorted[sorted.length - 1];
 
-  // Lock background page scroll while comparison modal is open
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -97,7 +136,6 @@ export default function VersionCompareModal({
     };
   }, []);
 
-  // Load comments for both A and B
   const fetchCommentsFor = useCallback(async (vid: string): Promise<ReviewComment[]> => {
     if (!vid) return [];
     const res = await fetch(`/api/versions/${encodeURIComponent(vid)}/comments`, {
@@ -125,7 +163,6 @@ export default function VersionCompareModal({
     };
   }, [versionAId, versionBId, fetchCommentsFor]);
 
-  // Apply mute state & playback rate whenever changed
   useEffect(() => {
     const va = videoARef.current;
     const vb = videoBRef.current;
@@ -151,20 +188,20 @@ export default function VersionCompareModal({
     [duration]
   );
 
+  const pauseBoth = useCallback(() => {
+    videoARef.current?.pause();
+    videoBRef.current?.pause();
+    setIsPlaying(false);
+  }, []);
+
   const togglePlayBoth = useCallback(() => {
     const va = videoARef.current;
     const vb = videoBRef.current;
     if (!va && !vb) return;
-
-    const currentlyPlaying = Boolean((va && !va.paused) || (vb && !vb.paused));
-    if (currentlyPlaying) {
-      va?.pause();
-      vb?.pause();
-      setIsPlaying(false);
+    if ((va && !va.paused) || (vb && !vb.paused)) {
+      pauseBoth();
       return;
     }
-
-    // Align B to A before starting playback so they stay frame-synced
     const syncTime = Math.max(0, currentTime);
     if (va) {
       va.currentTime = Math.min(va.duration || syncTime, syncTime);
@@ -179,26 +216,22 @@ export default function VersionCompareModal({
     Promise.all([va?.play().catch(() => {}), vb?.play().catch(() => {})]).finally(() => {
       setIsPlaying(true);
     });
-  }, [audioSource, currentTime, playbackRate]);
+  }, [audioSource, currentTime, pauseBoth, playbackRate]);
 
   const stepBoth = useCallback(
     (dir: -1 | 1) => {
-      videoARef.current?.pause();
-      videoBRef.current?.pause();
-      setIsPlaying(false);
+      pauseBoth();
       seekBoth(currentTime + dir / Math.max(1, fps));
     },
-    [currentTime, fps, seekBoth]
+    [currentTime, fps, pauseBoth, seekBoth]
   );
 
-  // Keyboard shortcuts (Space = Play/Pause, ArrowLeft/Right = 1 frame, Esc = Close)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.code === 'Space') {
+      if (e.key === 'Escape') onClose();
+      else if (e.code === 'Space') {
         e.preventDefault();
         togglePlayBoth();
       } else if (e.code === 'ArrowLeft') {
@@ -213,18 +246,14 @@ export default function VersionCompareModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, togglePlayBoth, stepBoth]);
 
-  // Keep master time updated and gently correct drift between A and B during playback
   const handleTimeSync = () => {
     const va = videoARef.current;
     const vb = videoBRef.current;
     const master = vb || va;
     if (!master) return;
     setCurrentTime(master.currentTime);
-    if (va && vb && !va.paused && !vb.paused) {
-      const drift = Math.abs(va.currentTime - vb.currentTime);
-      if (drift > 0.14) {
-        va.currentTime = Math.min(va.duration || vb.currentTime, vb.currentTime);
-      }
+    if (va && vb && !va.paused && !vb.paused && Math.abs(va.currentTime - vb.currentTime) > 0.14) {
+      va.currentTime = Math.min(va.duration || vb.currentTime, vb.currentTime);
     }
   };
 
@@ -246,56 +275,119 @@ export default function VersionCompareModal({
     const el = wipeContainerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const rel = Math.max(4, Math.min(96, ((clientX - rect.left) / rect.width) * 100));
-    setWipePct(rel);
+    setWipePct(Math.max(4, Math.min(96, ((clientX - rect.left) / rect.width) * 100)));
   };
 
-  const handleSubmitCompareComment = (e: React.FormEvent) => {
+  // Spatial annotation overlay pointer handlers for Video A or Video B
+  const handleStagePointerDown = (side: 'a' | 'b', e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    pauseBoth();
+    setActiveSide(side);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pt: AnnotationPoint = {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+    };
+    setDraftPin({ side, pt });
+    if (drawMode === 'freehand') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrawing({
+        side,
+        shape: {
+          id: `cmp_shp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          tool: 'freehand',
+          color: side === 'a' ? COLOR_A : COLOR_B,
+          strokeWidth: 7,
+          points: [pt, pt],
+        },
+      });
+    }
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drawing) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pt: AnnotationPoint = {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+    };
+    setDrawing((prev) => {
+      if (!prev) return null;
+      const last = prev.shape.points[prev.shape.points.length - 1];
+      if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.004) return prev;
+      return { ...prev, shape: { ...prev.shape, points: [...prev.shape.points, pt] } };
+    });
+  };
+
+  const handleStagePointerUp = () => {
+    if (!drawing) return;
+    if (drawing.shape.points.length > 2) {
+      if (drawing.side === 'a') setDraftShapesA((p) => [...p, drawing.shape]);
+      else setDraftShapesB((p) => [...p, drawing.shape]);
+    }
+    setDrawing(null);
+  };
+
+  const submitForSide = (side: 'a' | 'b', e: React.FormEvent) => {
     e.preventDefault();
-    const text = composerText.trim();
-    if (!text || submitting) return;
-    const targetVersionId = composerTarget === 'a' ? versionA?.id : versionB?.id;
+    const rawText = (side === 'a' ? composerTextA : composerTextB).trim();
+    const shapes = side === 'a' ? draftShapesA : draftShapesB;
+    const pin = draftPin?.side === side ? draftPin.pt : null;
+    if ((!rawText && shapes.length === 0) || submittingSide) return;
+    const targetVersionId = side === 'a' ? versionA?.id : versionB?.id;
     if (!targetVersionId) return;
 
     onEnsureAuthor(async (author) => {
-      setSubmitting(true);
+      setSubmittingSide(side);
       try {
         const res = await fetch(`/api/versions/${encodeURIComponent(targetVersionId)}/comments`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             author_name: author,
-            body: text,
+            body: rawText || (shapes.length > 0 ? 'Ver anotación en pantalla' : ''),
             timestamp_sec: Number(currentTime.toFixed(2)),
+            pin_x: pin ? Number(pin.x.toFixed(4)) : null,
+            pin_y: pin ? Number(pin.y.toFixed(4)) : null,
+            annotations: shapes,
           }),
         });
         if (res.ok) {
-          setComposerText('');
+          if (side === 'a') {
+            setComposerTextA('');
+            setDraftShapesA([]);
+          } else {
+            setComposerTextB('');
+            setDraftShapesB([]);
+          }
+          if (draftPin?.side === side) setDraftPin(null);
           const refreshed = await fetchCommentsFor(targetVersionId);
-          if (composerTarget === 'a') setCommentsA(refreshed);
+          if (side === 'a') setCommentsA(refreshed);
           else setCommentsB(refreshed);
           onCommentCreated(targetVersionId);
         }
       } finally {
-        setSubmitting(false);
+        setSubmittingSide(null);
       }
     });
   };
 
-  const timedCommentsA = useMemo(
+  const timedA = useMemo(
     () =>
       commentsA
         .filter((c) => c.timestamp_sec != null)
         .sort((x, y) => (x.timestamp_sec ?? 0) - (y.timestamp_sec ?? 0)),
     [commentsA]
   );
-  const timedCommentsB = useMemo(
+  const timedB = useMemo(
     () =>
       commentsB
         .filter((c) => c.timestamp_sec != null)
         .sort((x, y) => (x.timestamp_sec ?? 0) - (y.timestamp_sec ?? 0)),
     [commentsB]
   );
+
+  const hasDraftShapes = draftShapesA.length > 0 || draftShapesB.length > 0;
 
   return (
     <div
@@ -306,19 +398,19 @@ export default function VersionCompareModal({
     >
       {/* HEADER */}
       <header className="shrink-0 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/12 bg-[#111529] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-bold text-[#FFE09A]">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-bold text-[#FFE09A]">
             <GitCompareArrows className="w-4 h-4 text-[#FFC557]" />
             <span>Comparativa A / B</span>
           </div>
 
-          {/* Version A Selector */}
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 text-xs">
-            <span className="font-extrabold text-sky-300">A</span>
+          {/* Version A Selector (Red/Coral — older) */}
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#FF6F57]/50 bg-[#FF6F57]/12 px-2.5 py-1 text-xs">
+            <span className="font-extrabold text-[#FF6F57]">A</span>
             <select
               value={versionAId}
               onChange={(e) => {
-                setIsPlaying(false);
+                pauseBoth();
                 setVersionAId(e.target.value);
               }}
               className="bg-transparent font-semibold text-white focus:outline-none cursor-pointer"
@@ -333,13 +425,13 @@ export default function VersionCompareModal({
 
           <span className="text-zinc-500 text-xs font-bold">vs</span>
 
-          {/* Version B Selector */}
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#FF6F57]/45 bg-[#FF6F57]/12 px-2.5 py-1 text-xs">
-            <span className="font-extrabold text-[#FF6F57]">B</span>
+          {/* Version B Selector (Sky Blue — newer) */}
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/12 px-2.5 py-1 text-xs">
+            <span className="font-extrabold text-sky-300">B</span>
             <select
               value={versionBId}
               onChange={(e) => {
-                setIsPlaying(false);
+                pauseBoth();
                 setVersionBId(e.target.value);
               }}
               className="bg-transparent font-semibold text-white focus:outline-none cursor-pointer"
@@ -353,13 +445,53 @@ export default function VersionCompareModal({
           </label>
         </div>
 
-        {/* Layout Mode Switcher + Comments toggle + Close */}
+        {/* Layout Mode + Mini Annotation Tools + Comments toggle + Close */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Compact annotation tools: Señalar (default) + Lápiz */}
+          <div className="hidden md:inline-flex items-center rounded-xl border border-white/12 bg-black/35 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setDrawMode('pin')}
+              title="Señalar (1 clic sobre A o B)"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                drawMode === 'pin' ? 'bg-[#FFC557] text-[#111428] font-bold' : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              <MousePointerClick className="w-3.5 h-3.5" />
+              <span>Señalar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawMode('freehand')}
+              title="Lápiz para rayar directo sobre A o B"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                drawMode === 'freehand' ? 'bg-[#FFC557] text-[#111428] font-bold' : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Lápiz</span>
+            </button>
+            {hasDraftShapes && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftShapesA([]);
+                  setDraftShapesB([]);
+                  setDraftPin(null);
+                }}
+                title="Limpiar trazos"
+                className="inline-flex items-center px-2 py-1 rounded-lg text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <Eraser className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
           <div className="inline-flex items-center rounded-xl border border-white/12 bg-black/35 p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setLayout('side')}
-              title="Lado a lado (ideal para videos verticales 9:16)"
+              title="Lado a lado (ideal para verticales 9:16)"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
                 layout === 'side' ? 'bg-white/18 text-white' : 'text-zinc-400 hover:text-white'
               }`}
@@ -370,9 +502,9 @@ export default function VersionCompareModal({
             <button
               type="button"
               onClick={() => setLayout('wipe')}
-              title="Cortina deslizable A / B (ideal para videos horizontales 16:9)"
+              title="Cortina deslizable (ideal para horizontales 16:9)"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                layout === 'wipe' ? 'bg-[#FFC557] text-[#111428] font-semibold' : 'text-zinc-400 hover:text-white'
+                layout === 'wipe' ? 'bg-sky-400 text-[#07131d] font-semibold' : 'text-zinc-400 hover:text-white'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -396,12 +528,11 @@ export default function VersionCompareModal({
             onClick={() => setShowComments((v) => !v)}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               showComments
-                ? 'border-[#FFC557]/40 bg-[#FFC557]/12 text-[#FFE09A]'
-                : 'border-white/12 bg-white/5 text-zinc-300 hover:text-white'
+                ? 'border-white/25 bg-white/10 text-white'
+                : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Comentarios</span>
           </button>
 
           <button
@@ -415,13 +546,80 @@ export default function VersionCompareModal({
         </div>
       </header>
 
-      {/* BODY: SYNCED DUAL VIDEO STAGE + OPTIONAL A/B COMMENTS PANEL */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* VIDEO COMPARISON STAGE */}
+      {/* BODY: [Comments A (LEFT)]  [VIDEO A  |  VIDEO B]  [Comments B (RIGHT)] */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* LEFT SIDEBAR: COMMENTS FOR CLIP A (RED/CORAL) */}
+        {showComments && (
+          <aside className="hidden lg:flex w-[275px] xl:w-[305px] shrink-0 flex-col border-r border-white/10 bg-[#111220] min-h-0">
+            <div className="px-3.5 py-2.5 border-b border-white/10 bg-[#FF6F57]/10 flex items-center justify-between text-xs font-bold text-[#FF907D]">
+              <span>Clip A · {versionA?.label}</span>
+              <span className="font-mono text-[11px] opacity-85">{commentsA.length}</span>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+              {loadingComments ? (
+                <p className="text-xs text-zinc-500 text-center py-6">Cargando…</p>
+              ) : commentsA.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-6">Sin comentarios en A.</p>
+              ) : (
+                commentsA.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (c.timestamp_sec != null) seekBoth(c.timestamp_sec);
+                    }}
+                    className="w-full text-left rounded-xl border border-[#FF6F57]/25 bg-[#FF6F57]/[0.05] hover:border-[#FF6F57]/60 p-2.5 space-y-1 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                      <span className="font-semibold text-zinc-200 truncate">
+                        {cleanAuthor(c.author_name)}
+                      </span>
+                      <span className="font-mono font-bold text-[#FF8872] shrink-0">
+                        {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-200 leading-snug">{c.body}</p>
+                  </button>
+                ))
+              )}
+            </div>
+            <form
+              onSubmit={(e) => submitForSide('a', e)}
+              className={`p-2.5 border-t border-white/10 bg-[#0B0D18] space-y-1.5 ${
+                activeSide === 'a' ? 'ring-1 ring-inset ring-[#FF6F57]/50' : ''
+              }`}
+            >
+              <div className="flex items-center justify-between text-[10.5px] text-[#FF8872]">
+                <span className="font-semibold">
+                  Nota en A {draftPin?.side === 'a' ? '· Pin puesto ✓' : ''}
+                </span>
+                <span className="font-mono">{formatTimecode(currentTime)}</span>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={composerTextA}
+                  onFocus={() => setActiveSide('a')}
+                  onChange={(e) => setComposerTextA(e.target.value)}
+                  placeholder="Comentar en A…"
+                  className="flex-1 min-w-0 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#FF6F57]"
+                />
+                <button
+                  type="submit"
+                  disabled={(!composerTextA.trim() && draftShapesA.length === 0) || submittingSide === 'a'}
+                  className="rounded-lg bg-[#FF6F57] hover:bg-[#ff826d] px-2.5 text-white cursor-pointer disabled:opacity-40"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </form>
+          </aside>
+        )}
+
+        {/* CENTER VIDEO COMPARISON STAGE */}
         <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#06070C]">
-          <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
+          <div className="flex-1 min-h-0 flex items-center justify-center p-2.5 sm:p-3 overflow-hidden">
             {layout === 'wipe' ? (
-              /* INTERACTIVE SPLIT-SCREEN WIPE (Pro Frame.io style — best for horizontal 16:9!) */
               <div
                 ref={wipeContainerRef}
                 onPointerDown={(e) => {
@@ -438,7 +636,6 @@ export default function VersionCompareModal({
                 }}
                 className="relative w-full max-w-5xl max-h-full aspect-video rounded-2xl overflow-hidden bg-black border border-white/12 shadow-2xl cursor-ew-resize select-none touch-none"
               >
-                {/* Bottom layer: Version B (Newer) */}
                 <video
                   ref={videoBRef}
                   src={versionB?.media_url}
@@ -448,8 +645,6 @@ export default function VersionCompareModal({
                   onEnded={() => setIsPlaying(false)}
                   className="absolute inset-0 w-full h-full object-contain bg-black"
                 />
-
-                {/* Top clipped layer: Version A (Older) */}
                 <div
                   style={{ clipPath: `inset(0 ${100 - wipePct}% 0 0)` }}
                   className="absolute inset-0"
@@ -462,8 +657,6 @@ export default function VersionCompareModal({
                     className="w-full h-full object-contain bg-black"
                   />
                 </div>
-
-                {/* Vertical draggable wipe divider line */}
                 <div
                   style={{ left: `${wipePct}%` }}
                   className="pointer-events-none absolute inset-y-0 -translate-x-1/2 w-[2px] bg-[#FFC557] shadow-[0_0_16px_rgba(255,197,87,0.9)] flex items-center justify-center"
@@ -472,49 +665,92 @@ export default function VersionCompareModal({
                     ⇔
                   </span>
                 </div>
-
-                {/* Labels */}
-                <span className="pointer-events-none absolute top-3 left-3 rounded-lg bg-sky-500/85 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-[#07131d] shadow">
+                <span className="pointer-events-none absolute top-3 left-3 rounded-lg bg-[#FF6F57]/92 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white shadow">
                   A · {versionA?.label} (Anterior)
                 </span>
-                <span className="pointer-events-none absolute top-3 right-3 rounded-lg bg-[#FF6F57]/90 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white shadow">
+                <span className="pointer-events-none absolute top-3 right-3 rounded-lg bg-sky-500/92 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-[#07131d] shadow">
                   B · {versionB?.label} (Nueva)
                 </span>
               </div>
             ) : (
-              /* SIDE-BY-SIDE (Vertical 9:16 default) OR STACKED */
               <div
-                className={`w-full h-full flex items-center justify-center gap-3 min-h-0 ${
+                className={`w-full h-full flex items-center justify-center gap-2.5 min-h-0 ${
                   layout === 'stack' ? 'flex-col' : 'flex-row'
                 }`}
               >
-                {/* CLIP A (Older — Left / Top) */}
-                <div className="relative flex-1 min-w-0 min-h-0 h-full max-h-full flex flex-col items-center justify-center rounded-2xl border border-sky-400/35 bg-black overflow-hidden shadow-xl">
-                  <video
-                    ref={videoARef}
-                    src={versionA?.media_url}
-                    playsInline
-                    onLoadedMetadata={handleLoadedMeta}
-                    className="max-w-full max-h-full w-auto h-full object-contain"
-                  />
-                  <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-lg bg-sky-500/90 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-[#07131d] shadow">
+                {/* CLIP A (Older — RED/CORAL) */}
+                <div className="relative flex-1 min-w-0 min-h-0 h-full max-h-full flex items-center justify-center rounded-2xl border border-[#FF6F57]/50 bg-black overflow-hidden shadow-xl">
+                  <div className="relative inline-flex max-w-full max-h-full h-full items-center justify-center">
+                    <video
+                      ref={videoARef}
+                      src={versionA?.media_url}
+                      playsInline
+                      onLoadedMetadata={handleLoadedMeta}
+                      className="max-w-full max-h-full w-auto h-full object-contain"
+                    />
+                    <div
+                      onPointerDown={(e) => handleStagePointerDown('a', e)}
+                      onPointerMove={handleStagePointerMove}
+                      onPointerUp={handleStagePointerUp}
+                      className="absolute inset-0 z-10 cursor-crosshair touch-none"
+                    >
+                      <svg
+                        viewBox="0 0 1000 1000"
+                        preserveAspectRatio="none"
+                        className="w-full h-full pointer-events-none"
+                      >
+                        {renderShapesSvg(draftShapesA)}
+                        {drawing?.side === 'a' && renderShapesSvg([drawing.shape])}
+                      </svg>
+                      {draftPin?.side === 'a' && (
+                        <span
+                          style={{ left: `${draftPin.pt.x * 100}%`, top: `${draftPin.pt.y * 100}%` }}
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#FF6F57] border-2 border-white shadow-lg ring-4 ring-[#FF6F57]/30"
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <span className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg bg-[#FF6F57]/92 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white shadow">
                     <span>A · {versionA?.label}</span>
                     {audioSource === 'a' && <Volume2 className="w-3.5 h-3.5" />}
                   </span>
                 </div>
 
-                {/* CLIP B (Newer — Right / Bottom) */}
-                <div className="relative flex-1 min-w-0 min-h-0 h-full max-h-full flex flex-col items-center justify-center rounded-2xl border border-[#FF6F57]/45 bg-black overflow-hidden shadow-xl">
-                  <video
-                    ref={videoBRef}
-                    src={versionB?.media_url}
-                    playsInline
-                    onLoadedMetadata={handleLoadedMeta}
-                    onTimeUpdate={handleTimeSync}
-                    onEnded={() => setIsPlaying(false)}
-                    className="max-w-full max-h-full w-auto h-full object-contain"
-                  />
-                  <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FF6F57]/92 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-white shadow">
+                {/* CLIP B (Newer — SKY BLUE) */}
+                <div className="relative flex-1 min-w-0 min-h-0 h-full max-h-full flex items-center justify-center rounded-2xl border border-sky-400/50 bg-black overflow-hidden shadow-xl">
+                  <div className="relative inline-flex max-w-full max-h-full h-full items-center justify-center">
+                    <video
+                      ref={videoBRef}
+                      src={versionB?.media_url}
+                      playsInline
+                      onLoadedMetadata={handleLoadedMeta}
+                      onTimeUpdate={handleTimeSync}
+                      onEnded={() => setIsPlaying(false)}
+                      className="max-w-full max-h-full w-auto h-full object-contain"
+                    />
+                    <div
+                      onPointerDown={(e) => handleStagePointerDown('b', e)}
+                      onPointerMove={handleStagePointerMove}
+                      onPointerUp={handleStagePointerUp}
+                      className="absolute inset-0 z-10 cursor-crosshair touch-none"
+                    >
+                      <svg
+                        viewBox="0 0 1000 1000"
+                        preserveAspectRatio="none"
+                        className="w-full h-full pointer-events-none"
+                      >
+                        {renderShapesSvg(draftShapesB)}
+                        {drawing?.side === 'b' && renderShapesSvg([drawing.shape])}
+                      </svg>
+                      {draftPin?.side === 'b' && (
+                        <span
+                          style={{ left: `${draftPin.pt.x * 100}%`, top: `${draftPin.pt.y * 100}%` }}
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-sky-400 border-2 border-white shadow-lg ring-4 ring-sky-400/30"
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <span className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg bg-sky-500/92 backdrop-blur px-2.5 py-1 text-[11px] font-bold text-[#07131d] shadow">
                     <span>B · {versionB?.label}</span>
                     {audioSource === 'b' && <Volume2 className="w-3.5 h-3.5" />}
                   </span>
@@ -523,41 +759,51 @@ export default function VersionCompareModal({
             )}
           </div>
 
-          {/* SINGLE SHARED TIMELINE WITH DUAL-COLOR MARKERS (A = Sky Blue, B = Coral) */}
+          {/* SHARED TIMELINE WITH DUAL-COLOR NUMBERED SQUARE PINS ("CUADRO SINÓPTICO" STYLE) */}
           <div className="shrink-0 border-t border-white/10 bg-[#14172E] px-4 sm:px-6 py-3 space-y-2.5">
-            <div className="relative pt-6 pb-2 select-none">
-              {/* Top lane: Clip A markers (sky blue) */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-3">
+            <div className="relative pt-14 pb-2 select-none">
+              {/* Top Lane: Clip A numbered squares (Red/Coral #FF6F57) */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-7">
                 {duration > 0 &&
-                  timedCommentsA.map((c) => {
+                  timedA.map((c, idx) => {
                     const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
                     return (
                       <button
-                        key={`cmpA-${c.id}`}
+                        key={`pinA-${c.id}`}
                         type="button"
                         onClick={() => seekBoth(c.timestamp_sec as number)}
                         style={{ left: `${pct}%` }}
-                        title={`[A · ${versionA?.label}] ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
-                        className="pointer-events-auto absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-sky-400 border border-[#07131d] shadow hover:scale-125 transition cursor-pointer"
-                      />
+                        title={`[A · ${versionA?.label}] #${idx + 1} · ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
+                        className="pointer-events-auto absolute top-0 -translate-x-1/2 flex flex-col items-center cursor-pointer group"
+                      >
+                        <span className="w-5 h-5 rounded-[5px] bg-[#FF6F57] text-white text-[10px] font-extrabold flex items-center justify-center shadow border border-white/40 group-hover:scale-115 transition">
+                          {idx + 1}
+                        </span>
+                        <span className="w-px h-2 bg-[#FF6F57]/70" />
+                      </button>
                     );
                   })}
               </div>
 
-              {/* Bottom lane: Clip B markers (coral) */}
-              <div className="pointer-events-none absolute inset-x-0 top-3 h-3">
+              {/* Second Lane: Clip B numbered squares (Sky Blue #38BDF8) */}
+              <div className="pointer-events-none absolute inset-x-0 top-7 h-7">
                 {duration > 0 &&
-                  timedCommentsB.map((c) => {
+                  timedB.map((c, idx) => {
                     const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
                     return (
                       <button
-                        key={`cmpB-${c.id}`}
+                        key={`pinB-${c.id}`}
                         type="button"
                         onClick={() => seekBoth(c.timestamp_sec as number)}
                         style={{ left: `${pct}%` }}
-                        title={`[B · ${versionB?.label}] ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
-                        className="pointer-events-auto absolute top-0 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-[#FF6F57] border border-white/60 shadow hover:scale-125 transition cursor-pointer"
-                      />
+                        title={`[B · ${versionB?.label}] #${idx + 1} · ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
+                        className="pointer-events-auto absolute top-0 -translate-x-1/2 flex flex-col items-center cursor-pointer group"
+                      >
+                        <span className="w-5 h-5 rounded-[5px] bg-sky-400 text-[#07131d] text-[10px] font-extrabold flex items-center justify-center shadow border border-white/50 group-hover:scale-115 transition">
+                          {idx + 1}
+                        </span>
+                        <span className="w-px h-2 bg-sky-400/75" />
+                      </button>
                     );
                   })}
               </div>
@@ -582,7 +828,7 @@ export default function VersionCompareModal({
                 <div className="relative h-2.5 rounded-full bg-[#2A2F56]">
                   <div
                     style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
-                    className="h-full rounded-full bg-gradient-to-r from-sky-400 via-[#FFC557] to-[#FF6F57]"
+                    className="h-full rounded-full bg-gradient-to-r from-[#FF6F57] via-[#FFC557] to-sky-400"
                   />
                   <span
                     style={{ left: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
@@ -592,22 +838,14 @@ export default function VersionCompareModal({
               </div>
             </div>
 
-            {/* SHARED TRANSPORT + AUDIO SOURCE SELECTOR */}
+            {/* SHARED TRANSPORT (Clean larger timecode digits, zero dots!) */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-white">
-                  {formatTimecode(currentTime)}{' '}
-                  <span className="text-zinc-400 font-normal">/ {formatTimecode(duration)}</span>
+              <span className="font-mono text-base sm:text-lg font-bold tabular-nums tracking-tight text-white">
+                {formatTimecode(currentTime)}{' '}
+                <span className="text-zinc-400 font-medium text-xs sm:text-sm">
+                  / {formatTimecode(duration)}
                 </span>
-                <div className="hidden sm:flex items-center gap-2 text-[10.5px] text-zinc-400">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-sky-400" /> A ({timedCommentsA.length})
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-[#FF6F57]" /> B ({timedCommentsB.length})
-                  </span>
-                </div>
-              </div>
+              </span>
 
               <div className="flex items-center gap-2">
                 <button
@@ -636,7 +874,6 @@ export default function VersionCompareModal({
                 </button>
               </div>
 
-              {/* AUDIO SOURCE TOGGLE: A | B | Mute */}
               <div className="flex items-center gap-2">
                 <div className="inline-flex items-center rounded-xl border border-white/12 bg-[#0D1020] p-0.5 text-xs">
                   <button
@@ -644,7 +881,7 @@ export default function VersionCompareModal({
                     onClick={() => setAudioSource('a')}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
                       audioSource === 'a'
-                        ? 'bg-sky-400 text-[#07131d]'
+                        ? 'bg-[#FF6F57] text-white'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -655,7 +892,7 @@ export default function VersionCompareModal({
                     onClick={() => setAudioSource('b')}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
                       audioSource === 'b'
-                        ? 'bg-[#FF6F57] text-white'
+                        ? 'bg-sky-400 text-[#07131d]'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -690,132 +927,66 @@ export default function VersionCompareModal({
           </div>
         </section>
 
-        {/* DUAL-COLUMN COMMENTS SIDEBAR (Clip A left | Clip B right) + Quick Composer */}
+        {/* RIGHT SIDEBAR: COMMENTS FOR CLIP B (SKY BLUE) */}
         {showComments && (
-          <aside className="w-full lg:w-[440px] xl:w-[480px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/12 bg-[#101326] flex flex-col max-h-[42vh] lg:max-h-none min-h-0">
-            <div className="grid grid-cols-2 border-b border-white/10 text-xs font-bold shrink-0">
-              <div className="px-3 py-2.5 border-r border-white/10 flex items-center justify-between text-sky-300 bg-sky-500/[0.06]">
-                <span>Clip A · {versionA?.label}</span>
-                <span className="font-mono text-[11px] opacity-80">{commentsA.length}</span>
-              </div>
-              <div className="px-3 py-2.5 flex items-center justify-between text-[#FF8C78] bg-[#FF6F57]/[0.06]">
-                <span>Clip B · {versionB?.label}</span>
-                <span className="font-mono text-[11px] opacity-80">{commentsB.length}</span>
-              </div>
+          <aside className="hidden lg:flex w-[275px] xl:w-[305px] shrink-0 flex-col border-l border-white/10 bg-[#0F1524] min-h-0">
+            <div className="px-3.5 py-2.5 border-b border-white/10 bg-sky-500/12 flex items-center justify-between text-xs font-bold text-sky-300">
+              <span>Clip B · {versionB?.label}</span>
+              <span className="font-mono text-[11px] opacity-85">{commentsB.length}</span>
             </div>
-
-            <div className="flex-1 min-h-0 grid grid-cols-2 divide-x divide-white/10 overflow-y-auto">
-              {/* Column A */}
-              <div className="p-2.5 space-y-2 overflow-y-auto">
-                {loadingComments ? (
-                  <p className="text-[11px] text-zinc-500 text-center py-4">Cargando…</p>
-                ) : commentsA.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500 text-center py-4">Sin comentarios en A.</p>
-                ) : (
-                  commentsA.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        if (c.timestamp_sec != null) seekBoth(c.timestamp_sec);
-                      }}
-                      className="w-full text-left rounded-xl border border-sky-400/20 bg-sky-500/[0.05] hover:border-sky-400/50 p-2.5 space-y-1 transition cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="font-semibold text-zinc-200 truncate">
-                          {cleanAuthor(c.author_name)}
-                        </span>
-                        <span className="font-mono font-bold text-sky-300 shrink-0">
-                          {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
-                        </span>
-                      </div>
-                      <p className="text-[11.5px] text-zinc-200 leading-snug line-clamp-4">
-                        {c.body}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </div>
-
-              {/* Column B */}
-              <div className="p-2.5 space-y-2 overflow-y-auto">
-                {loadingComments ? (
-                  <p className="text-[11px] text-zinc-500 text-center py-4">Cargando…</p>
-                ) : commentsB.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500 text-center py-4">Sin comentarios en B.</p>
-                ) : (
-                  commentsB.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        if (c.timestamp_sec != null) seekBoth(c.timestamp_sec);
-                      }}
-                      className="w-full text-left rounded-xl border border-[#FF6F57]/25 bg-[#FF6F57]/[0.06] hover:border-[#FF6F57]/55 p-2.5 space-y-1 transition cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="font-semibold text-zinc-200 truncate">
-                          {cleanAuthor(c.author_name)}
-                        </span>
-                        <span className="font-mono font-bold text-[#FF8C78] shrink-0">
-                          {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
-                        </span>
-                      </div>
-                      <p className="text-[11.5px] text-zinc-200 leading-snug line-clamp-4">
-                        {c.body}
-                      </p>
-                    </button>
-                  ))
-                )}
-              </div>
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+              {loadingComments ? (
+                <p className="text-xs text-zinc-500 text-center py-6">Cargando…</p>
+              ) : commentsB.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-6">Sin comentarios en B.</p>
+              ) : (
+                commentsB.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (c.timestamp_sec != null) seekBoth(c.timestamp_sec);
+                    }}
+                    className="w-full text-left rounded-xl border border-sky-400/25 bg-sky-500/[0.06] hover:border-sky-400/60 p-2.5 space-y-1 transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                      <span className="font-semibold text-zinc-200 truncate">
+                        {cleanAuthor(c.author_name)}
+                      </span>
+                      <span className="font-mono font-bold text-sky-300 shrink-0">
+                        {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-200 leading-snug">{c.body}</p>
+                  </button>
+                ))
+              )}
             </div>
-
-            {/* QUICK COMPOSER TARGETING A OR B AT CURRENT SYNCED TIMECODE */}
             <form
-              onSubmit={handleSubmitCompareComment}
-              className="shrink-0 border-t border-white/10 bg-[#0B0E1D] p-3 space-y-2"
+              onSubmit={(e) => submitForSide('b', e)}
+              className={`p-2.5 border-t border-white/10 bg-[#0B0D18] space-y-1.5 ${
+                activeSide === 'b' ? 'ring-1 ring-inset ring-sky-400/50' : ''
+              }`}
             >
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <div className="inline-flex items-center rounded-lg border border-white/12 bg-black/35 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setComposerTarget('a')}
-                    className={`px-2 py-0.5 rounded font-semibold transition cursor-pointer ${
-                      composerTarget === 'a'
-                        ? 'bg-sky-400 text-[#07131d]'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    En A ({versionA?.label})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setComposerTarget('b')}
-                    className={`px-2 py-0.5 rounded font-semibold transition cursor-pointer ${
-                      composerTarget === 'b'
-                        ? 'bg-[#FF6F57] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    En B ({versionB?.label})
-                  </button>
-                </div>
-                <span className="font-mono text-[#FFC557]">
-                  {formatTimecode(currentTime)}
+              <div className="flex items-center justify-between text-[10.5px] text-sky-300">
+                <span className="font-semibold">
+                  Nota en B {draftPin?.side === 'b' ? '· Pin puesto ✓' : ''}
                 </span>
+                <span className="font-mono">{formatTimecode(currentTime)}</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5">
                 <input
                   type="text"
-                  value={composerText}
-                  onChange={(e) => setComposerText(e.target.value)}
-                  placeholder={`Nota rápida como ${cleanAuthor(reviewerName || 'David')}…`}
-                  className="flex-1 min-w-0 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#FFC557]"
+                  value={composerTextB}
+                  onFocus={() => setActiveSide('b')}
+                  onChange={(e) => setComposerTextB(e.target.value)}
+                  placeholder="Comentar en B…"
+                  className="flex-1 min-w-0 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-sky-400"
                 />
                 <button
                   type="submit"
-                  disabled={!composerText.trim() || submitting}
-                  className="inline-flex items-center justify-center rounded-xl bg-[#FFC557] hover:bg-[#ffd075] px-3 text-[#111428] cursor-pointer disabled:opacity-40"
+                  disabled={(!composerTextB.trim() && draftShapesB.length === 0) || submittingSide === 'b'}
+                  className="rounded-lg bg-sky-400 hover:bg-sky-300 px-2.5 text-[#07131d] cursor-pointer disabled:opacity-40"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>

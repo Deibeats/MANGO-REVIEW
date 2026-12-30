@@ -271,7 +271,13 @@ export default function ReviewWorkspace({
   shareToken: string;
 }) {
   const [asset, setAsset] = useState<Asset>(initialAsset);
-  const versions = asset.versions || [];
+  const versions = useMemo(
+    () =>
+      [...(asset.versions || [])].sort(
+        (a, b) => a.version_number - b.version_number
+      ),
+    [asset.versions]
+  );
   const [selectedVersionId, setSelectedVersionId] = useState<string>(
     versions[versions.length - 1]?.id || ''
   );
@@ -279,6 +285,18 @@ export default function ReviewWorkspace({
     () => versions.find((v) => v.id === selectedVersionId) || versions[versions.length - 1],
     [versions, selectedVersionId]
   );
+  const [videoLoadError, setVideoLoadError] = useState(false);
+
+  // Always default to the newest version whenever asset loads or updates
+  useEffect(() => {
+    if (versions.length > 0 && !versions.some((v) => v.id === selectedVersionId)) {
+      setSelectedVersionId(versions[versions.length - 1].id);
+    }
+  }, [versions, selectedVersionId]);
+
+  useEffect(() => {
+    setVideoLoadError(false);
+  }, [currentVersion?.media_url]);
 
   // Admin preview mode: lets David see EXACTLY what his client sees (no Studio link, no Premiere, no delete)
   const [clientPreviewMode, setClientPreviewMode] = useState(false);
@@ -943,6 +961,25 @@ export default function ReviewWorkspace({
   const [learnRuleText, setLearnRuleText] = useState('');
   const [learnRuleCategory, setLearnRuleCategory] = useState('General');
   const [learnRuleScope, setLearnRuleScope] = useState<'global' | 'client'>('client');
+
+  // Soft live background polling so comments from clients/editors appear automatically without reloading!
+  useEffect(() => {
+    const versionId = currentVersion?.id;
+    if (!versionId) return;
+    const interval = window.setInterval(() => {
+      if (document.hidden || aiRunning || showCompareModal) return;
+      if (editingCommentId || editingDraftId) return;
+      fetch(`/api/versions/${encodeURIComponent(versionId)}/comments`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { comments?: ReviewComment[] } | null) => {
+          if (data?.comments && Array.isArray(data.comments)) {
+            setComments(data.comments);
+          }
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [currentVersion?.id, aiRunning, showCompareModal, editingCommentId, editingDraftId]);
 
   const loadAiRules = useCallback(async () => {
     if (!isStudio) return;
@@ -2569,6 +2606,8 @@ export default function ReviewWorkspace({
                   }}
                   onPause={() => setIsPlaying(false)}
                   onEnded={() => setIsPlaying(false)}
+                  onError={() => setVideoLoadError(true)}
+                  onCanPlay={() => setVideoLoadError(false)}
                   className={`block object-contain rounded-lg ${
                     !videoDimensions
                       ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-285px)]'
@@ -2577,6 +2616,27 @@ export default function ReviewWorkspace({
                         : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-285px)]'
                   }`}
                 />
+                {videoLoadError && (
+                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-lg bg-[#0B0E1D]/95 p-5 text-center border border-[#FFC557]/30">
+                    <AlertCircle className="w-8 h-8 text-[#FFC557] mb-2" />
+                    <p className="text-sm font-bold text-white">
+                      No se pudo cargar el video en esta red
+                    </p>
+                    <p className="mt-1 max-w-sm text-xs text-zinc-300 leading-relaxed">
+                      El firewall de tu empresa puede estar bloqueando el servidor externo de video. Prueba abriéndolo en datos móviles / red externa o pídele a MANGOAMARGO el enlace espejo.
+                    </p>
+                    {currentVersion?.media_url && (
+                      <a
+                        href={currentVersion.media_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] px-3.5 py-1.5 text-xs font-semibold text-white"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Abrir archivo directo
+                      </a>
+                    )}
+                  </div>
+                )}
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
@@ -2905,9 +2965,9 @@ export default function ReviewWorkspace({
                 <div className="flex items-center justify-between gap-2 md:grid md:grid-cols-3 md:gap-2.5">
                   {/* LEFT: Time (+ Frame Counter & FPS on md+ only to keep mobile ultra clean) */}
                   <div className="flex items-center gap-1.5 sm:gap-2 md:order-1 min-w-0">
-                    <span className="font-mono text-xs sm:text-sm md:text-base font-semibold text-white tabular-nums whitespace-nowrap">
+                    <span className="font-mono text-sm sm:text-base md:text-lg font-bold text-white tabular-nums whitespace-nowrap tracking-tight">
                       {formatTimecode(currentTime)}
-                      <span className="text-zinc-400 font-normal">
+                      <span className="text-zinc-400 font-medium text-xs sm:text-sm md:text-base">
                         {' '}/ {formatTimecode(duration)}
                       </span>
                     </span>
@@ -3274,8 +3334,14 @@ export default function ReviewWorkspace({
           </div>
         </section>
 
-        {/* RIGHT SIDEBAR: Expanded room for dense adjustment lists on desktop (lg+) */}
-        <aside className="w-full lg:w-[450px] xl:w-[500px] 2xl:w-[540px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0">
+        {/* RIGHT SIDEBAR: Adaptive width — narrower for horizontal 16:9 videos (more player room!), roomier for vertical 9:16 */}
+        <aside
+          className={`w-full shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0 transition-[width] duration-300 ${
+            asset.media_type === 'video' && videoDimensions && videoDimensions.w > videoDimensions.h
+              ? 'lg:w-[345px] xl:w-[375px] 2xl:w-[400px]'
+              : 'lg:w-[440px] xl:w-[485px] 2xl:w-[520px]'
+          }`}
+        >
           {/* Compact, integrated filter tabs (no parentheses, no search bar) */}
           <div className="px-3 py-2 border-b border-white/10 shrink-0">
             <div className="grid grid-cols-3 gap-1 bg-[#101326] p-0.5 rounded-lg border border-white/[0.08] text-xs">
