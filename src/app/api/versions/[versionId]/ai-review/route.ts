@@ -19,7 +19,7 @@ export const maxDuration = 300;
 export async function POST(req: Request, ctx: { params: Promise<{ versionId: string }> }) {
   if (!(await isStudioAuthenticated())) {
     return NextResponse.json(
-      { error: 'Solo el equipo MANGOAMARGO (Studio) puede ejecutar Director QC.' },
+      { error: 'Solo el equipo MANGOAMARGO (Studio) puede ejecutar Director AI.' },
       { status: 403 }
     );
   }
@@ -88,19 +88,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
           await deleteAllAiDraftsForVersion(versionId);
         }
 
-        const severityPrefix: Record<string, string> = {
-          alta: '[Prioridad alta] ',
-          media: '',
-          baja: '[Sugerencia] ',
-        };
-
         for (const f of result.findings) {
-          const prefix = severityPrefix[f.severity] || '';
+          const cleanComment = f.comment.replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '').trim();
           await createComment({
             version_id: versionId,
-            author_name: 'Director QC · Borrador',
+            author_name: 'Director AI',
             author_role: 'studio',
-            body: `${prefix}${f.comment}`,
+            body: cleanComment || f.comment,
             timestamp_sec: f.timestamp_sec,
             page_number: f.page_number ?? null,
             is_ai_draft: true,

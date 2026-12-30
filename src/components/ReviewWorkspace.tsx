@@ -77,24 +77,35 @@ import type {
 } from '@/lib/types';
 
 const AI_FOCUS_PRESETS = [
-  'Guion y locución',
-  'Audio y música',
+  'Encuadre y rostros',
+  'Acción y valor de toma',
+  'Cámara, foco y movimiento',
+  'Ritmo y cortes',
+  'Audio y locución',
   'Color / S-Log3',
-  'Foco y estabilidad',
   'Marca, logos y EPP',
   'Ortografía en textos',
-  'Ritmo y cortes',
 ];
 
 const AI_RULE_CATEGORIES = [
   'General',
+  'Encuadre / Rostros',
+  'Acción / Toma',
+  'Cámara / Foco',
+  'Ritmo / Corte',
   'Audio',
-  'Guion',
-  'Color / Imagen',
+  'Color / S-Log3',
   'Marca / EPP',
   'Gráficos / Texto',
-  'Ritmo',
 ];
+
+function stripLegacySeverityPrefix(text: string): { clean: string; highPriority: boolean } {
+  const highPriority = /^\[Prioridad alta\]\s*/i.test(text);
+  const clean = text
+    .replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '')
+    .trim();
+  return { clean: clean || text, highPriority };
+}
 
 const DRAW_COLORS = [
   { name: 'Coral Mango', value: '#FF6F57' },
@@ -476,17 +487,27 @@ export default function ReviewWorkspace({
     return pool;
   }, [comments, filterTab, asset.media_type, activeCommentId, currentTime, pdfPage]);
 
-  // AI Video QA Review & Learning Criteria Memory (Studio only)
+  // Director AI Video Review & Learning Criteria Memory (Studio only)
   const [showAiModal, setShowAiModal] = useState(false);
   const [aiModalTab, setAiModalTab] = useState<'analyze' | 'rules'>('analyze');
+  const [showDpGuide, setShowDpGuide] = useState(false);
   const [aiFocusAreas, setAiFocusAreas] = useState<string[]>([
-    'Guion y locución',
-    'Audio y música',
+    'Encuadre y rostros',
+    'Acción y valor de toma',
+    'Cámara, foco y movimiento',
+    'Ritmo y cortes',
+    'Audio y locución',
     'Color / S-Log3',
-    'Foco y estabilidad',
-    'Marca, logos y EPP',
-    'Ortografía en textos',
   ]);
+  // In-app MANGOAMARGO confirmation dialog (replaces native browser confirm())
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'amber';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [aiScriptText, setAiScriptText] = useState('');
   const [aiCustomInstruction, setAiCustomInstruction] = useState('');
   const [aiRunning, setAiRunning] = useState(false);
@@ -539,7 +560,7 @@ export default function ReviewWorkspace({
     }
   }, [isStudio, loadAiRules]);
 
-  // Lock navigation / warn before closing tab + live elapsed timer while Director QC is running
+  // Lock navigation / warn before closing tab + live elapsed timer while Director AI is running
   useEffect(() => {
     if (!aiRunning) {
       setAiElapsedSec(0);
@@ -571,8 +592,8 @@ export default function ReviewWorkspace({
       phase: 'downloading',
       step: 1,
       totalSteps: 5,
-      label: 'Conectando con Director QC',
-      detail: 'Preparando sesión segura y cargando tu memoria de criterio…',
+      label: 'Conectando con Director AI',
+      detail: 'Preparando sesión segura y cargando tu criterio cinematográfico…',
       percent: 6,
     });
 
@@ -598,7 +619,7 @@ export default function ReviewWorkspace({
 
       if (!res.ok || !contentType.includes('application/x-ndjson') || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setAiError(data.error || `No se pudo iniciar Director QC (código ${res.status}).`);
+        setAiError(data.error || `No se pudo iniciar Director AI (código ${res.status}).`);
         failed = true;
         return;
       }
@@ -648,14 +669,14 @@ export default function ReviewWorkspace({
           );
           setFilterTab('open');
           showToast(
-            `Director QC generó ${Number(event.findingsCount ?? 0)} borrador(es) privados para tu visto bueno`
+            `Director AI generó ${Number(event.findingsCount ?? 0)} borrador(es) privados para tu visto bueno`
           );
         } else if (event.type === 'error') {
           failed = true;
           setAiError(
             typeof event.error === 'string' && event.error
               ? event.error
-              : 'Error inesperado durante el análisis de Director QC.'
+              : 'Error inesperado durante el análisis de Director AI.'
           );
         }
       };
@@ -678,11 +699,11 @@ export default function ReviewWorkspace({
         // Connection closed early; refresh comments in case drafts finished saving on server
         await loadComments(currentVersion.id);
         setAiError(
-          'La conexión se cerró antes de recibir el resumen final. Recargamos el timeline por si los borradores ya se guardaron; si no aparecen, vuelve a ejecutar Director QC.'
+          'La conexión se cerró antes de recibir el resumen final. Recargamos el timeline por si los borradores ya se guardaron; si no aparecen, vuelve a ejecutar Director AI.'
         );
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Director QC.');
+      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Director AI.');
     } finally {
       setAiRunning(false);
     }
@@ -726,17 +747,24 @@ export default function ReviewWorkspace({
     }
   };
 
-  const handleDiscardAllAiDrafts = async () => {
+  const handleDiscardAllAiDrafts = () => {
     if (!currentVersion) return;
-    if (!confirm('¿Descartar todos los borradores privados de IA de esta versión?')) return;
-    const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/ai-review`, {
-      method: 'DELETE',
+    setConfirmDialog({
+      title: '¿Descartar todos los borradores?',
+      message: `Se eliminarán los ${aiDraftCount} borrador(es) privados de Director AI en ${currentVersion.label}. Tus comentarios publicados no se tocan.`,
+      confirmLabel: 'Sí, descartar todos',
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/ai-review`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { comments?: ReviewComment[] };
+          if (Array.isArray(data.comments)) setComments(data.comments);
+          showToast('Borradores de Director AI descartados');
+        }
+      },
     });
-    if (res.ok) {
-      const data = (await res.json()) as { comments?: ReviewComment[] };
-      if (Array.isArray(data.comments)) setComments(data.comments);
-      showToast('Borradores de IA descartados');
-    }
   };
 
   const handleAddAiRule = async (e: React.FormEvent) => {
@@ -1002,14 +1030,25 @@ export default function ReviewWorkspace({
     }
   };
 
-  const handleDeleteComment = async (comment: ReviewComment) => {
-    if (!confirm('¿Eliminar este comentario permanentemente?')) return;
-    const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
-    if (res.ok && currentVersion) {
-      if (activeCommentId === comment.id) setActiveCommentId(null);
-      await loadComments(currentVersion.id);
-      showToast('Comentario eliminado');
-    }
+  const handleDeleteComment = (comment: ReviewComment) => {
+    const isDraft = Boolean(comment.is_ai_draft);
+    const tc = comment.timestamp_sec != null ? ` (${formatTimecode(comment.timestamp_sec)})` : '';
+    setConfirmDialog({
+      title: isDraft ? '¿Descartar este borrador?' : '¿Eliminar este comentario?',
+      message: isDraft
+        ? `Esta nota privada de Director AI${tc} se quitará de tu lista de revisión.`
+        : `Se eliminará permanentemente el comentario de ${comment.author_name}${tc}.`,
+      confirmLabel: isDraft ? 'Sí, descartar' : 'Sí, eliminar',
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
+        if (res.ok && currentVersion) {
+          if (activeCommentId === comment.id) setActiveCommentId(null);
+          await loadComments(currentVersion.id);
+          showToast(isDraft ? 'Borrador descartado' : 'Comentario eliminado');
+        }
+      },
+    });
   };
 
   const handleStatusChange = (status: AssetStatus) => {
@@ -1373,7 +1412,7 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* Director QC (Studio only — NEVER shown in client view) */}
+          {/* Director AI (Studio only — NEVER shown in client view) */}
           {effectiveStudio && currentVersion && (
             <button
               type="button"
@@ -1383,7 +1422,7 @@ export default function ReviewWorkspace({
                 setShowAiModal(true);
                 loadAiRules();
               }}
-              title="Director QC · Revisión audiovisual automatizada con tu memoria de criterio MANGOAMARGO"
+              title="Director AI · Revisión cinematográfica automatizada con tu memoria de criterio MANGOAMARGO"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-[#12162A] hover:bg-[#1A203B] border border-[#FFC557]/45 hover:border-[#FFC557] text-xs sm:text-sm font-semibold text-white shadow-sm transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {aiRunning ? (
@@ -1391,7 +1430,7 @@ export default function ReviewWorkspace({
               ) : (
                 <Clapperboard className="w-4 h-4 text-[#FFC557]" />
               )}
-              <span className="tracking-tight">{aiRunning ? 'Director QC…' : 'Director QC'}</span>
+              <span className="tracking-tight">{aiRunning ? 'Director AI…' : 'Director AI'}</span>
               {aiDraftCount > 0 && (
                 <span className="rounded-full bg-[#FFC557] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#111428]">
                   {aiDraftCount}
@@ -1593,24 +1632,23 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Scrubber with Comment Marker Pins */}
-                <div className="relative py-2">
-                  <div
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                      seekTo(ratio * (duration || 0));
-                    }}
-                    className="relative h-3 bg-[#2A2F56] rounded-full cursor-pointer group"
-                  >
-                    <div
-                      className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
-                      style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
-                    />
-                    {comments.map((c) => {
+                {/* Scrubber with Persistent Above-Track Comment Pointer Markers */}
+                <div className="relative pt-6 pb-2">
+                  {/* Dedicated Marker Lane ABOVE the progress bar — never hidden by the gradient fill */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-6">
+                    {visibleComments.map((c) => {
                       if (c.timestamp_sec == null || duration <= 0) return null;
                       const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
                       const isActive = c.id === activeCommentId;
+                      const isDraftMarker = Boolean(c.is_ai_draft);
+                      const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
+                      const pinColor = isActive
+                        ? '#FFFFFF'
+                        : c.resolved
+                          ? '#34D399'
+                          : isDraftMarker
+                            ? '#FFC557'
+                            : '#FF6F57';
                       return (
                         <button
                           key={c.id}
@@ -1620,17 +1658,71 @@ export default function ReviewWorkspace({
                             handleSelectComment(c);
                           }}
                           style={{ left: `${pct}%` }}
-                          title={`#${c.pin_number ?? ''} (${formatTimecode(c.timestamp_sec)}) ${c.author_name}: ${c.body}`}
-                          className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full border-2 border-[#14172E] transition cursor-pointer ${
-                            isActive
-                              ? 'w-5 h-5 bg-white ring-2 ring-[#FF6F57] z-20'
-                              : c.resolved
-                                ? 'w-3.5 h-3.5 bg-emerald-400/80 hover:scale-135 z-10'
-                                : 'w-4 h-4 bg-[#FFC557] hover:scale-135 z-10'
+                          title={`${formatTimecode(c.timestamp_sec)} · ${isDraftMarker ? 'Director AI' : c.author_name}: ${cleanTitle}`}
+                          className={`pointer-events-auto group/pin absolute bottom-0 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
+                            isActive ? 'z-30 scale-125' : 'z-20 hover:z-30 hover:scale-125'
+                          }`}
+                        >
+                          {/* Downward crisp pointer badge sitting cleanly above the bar */}
+                          <span
+                            className={`flex items-center justify-center rounded-full shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition ${
+                              isActive
+                                ? 'w-3.5 h-3.5 bg-white ring-2 ring-[#FF6F57]'
+                                : isDraftMarker
+                                  ? 'w-2.5 h-2.5 bg-[#FFC557] ring-1 ring-[#0B0D18]'
+                                  : c.resolved
+                                    ? 'w-2.5 h-2.5 bg-emerald-400 ring-1 ring-[#0B0D18]'
+                                    : 'w-3 h-3 bg-[#FF6F57] ring-1 ring-white/80'
+                            }`}
+                          />
+                          <svg
+                            width="9"
+                            height="6"
+                            viewBox="0 0 9 6"
+                            className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+                          >
+                            <path d="M4.5 6L0.5 0H8.5L4.5 6Z" fill={pinColor} />
+                          </svg>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Main Scrubber Track */}
+                  <div
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                      seekTo(ratio * (duration || 0));
+                    }}
+                    className="relative h-2.5 bg-[#2A2F56] rounded-full cursor-pointer group"
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
+                      style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                    />
+
+                    {/* Subtle vertical tick ticks on the bar itself for exact frame alignment */}
+                    {visibleComments.map((c) => {
+                      if (c.timestamp_sec == null || duration <= 0) return null;
+                      const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
+                      const isActive = c.id === activeCommentId;
+                      return (
+                        <span
+                          key={`tick-${c.id}`}
+                          style={{ left: `${pct}%` }}
+                          className={`pointer-events-none absolute top-0 bottom-0 -translate-x-1/2 ${
+                            isActive ? 'w-[2.5px] bg-white z-20' : 'w-[1.5px] bg-[#0B0D18]/75 z-10'
                           }`}
                         />
                       );
                     })}
+
+                    {/* Bright white playhead knob */}
+                    <span
+                      style={{ left: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                      className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.65)] ring-2 ring-[#1B1F3B] z-20"
+                    />
                   </div>
                 </div>
 
@@ -1895,15 +1987,15 @@ export default function ReviewWorkspace({
 
           {/* COMMENTS FEED */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
-            {/* Private Director QC Drafts Banner (Studio only) */}
+            {/* Private Director AI Drafts Banner (Studio only) */}
             {effectiveStudio && aiDraftCount > 0 && (
-              <div className="rounded-2xl border border-[#FFC557]/35 bg-gradient-to-r from-[#171C33] to-[#12162A] p-3 space-y-2 shadow-sm">
+              <div className="rounded-2xl border border-[#FFC557]/30 bg-[#13172B] px-3.5 py-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
                     <Clapperboard className="w-3.5 h-3.5 text-[#FFC557]" />
-                    {aiDraftCount} borrador(es) Director QC
+                    {aiDraftCount} {aiDraftCount === 1 ? 'nota privada' : 'notas privadas'} · Director AI
                   </span>
-                  <span className="text-[10.5px] text-[#FFC557]/85 font-medium">Solo tú los ves</span>
+                  <span className="text-[10.5px] text-zinc-400">Solo tú las ves</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1911,12 +2003,12 @@ export default function ReviewWorkspace({
                     onClick={handlePublishAllAiDrafts}
                     className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#FFC557] hover:bg-[#ffd075] text-[#111428] text-xs font-bold py-1.5 transition cursor-pointer"
                   >
-                    <Check className="w-3.5 h-3.5" /> Publicar todos
+                    <Check className="w-3.5 h-3.5" /> Publicar todas
                   </button>
                   <button
                     type="button"
                     onClick={handleDiscardAllAiDrafts}
-                    className="px-3 py-1.5 rounded-lg border border-white/15 bg-black/25 hover:bg-rose-500/20 hover:text-rose-200 text-xs text-zinc-300 transition cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-rose-500/15 hover:text-rose-200 text-xs text-zinc-300 transition cursor-pointer"
                   >
                     Descartar
                   </button>
@@ -1944,128 +2036,138 @@ export default function ReviewWorkspace({
                 const isActive = comment.id === activeCommentId;
                 const isDraft = Boolean(comment.is_ai_draft);
                 const isEditingThisDraft = editingDraftId === comment.id;
+                const parsedBody = isDraft
+                  ? stripLegacySeverityPrefix(comment.body)
+                  : { clean: comment.body, highPriority: false };
                 return (
                   <div
                     key={comment.id}
                     onClick={() => handleSelectComment(comment)}
-                    className={`rounded-2xl border p-4 transition cursor-pointer ${
+                    className={`rounded-2xl border p-3.5 transition cursor-pointer ${
                       isDraft
                         ? isActive
                           ? 'bg-[#171D35] border-[#FFC557] shadow-lg shadow-[#FFC557]/10'
-                          : 'bg-[#12162A] border-[#FFC557]/35 hover:border-[#FFC557]/70'
+                          : 'bg-[#111527] border-[#FFC557]/25 hover:border-[#FFC557]/55'
                         : isActive
                           ? 'bg-[#1A1E2B] border-amber-500/70 shadow-lg shadow-amber-500/10'
                           : comment.resolved
-                            ? 'bg-[#11131B]/70 border-white/5 opacity-80 hover:opacity-100'
+                            ? 'bg-[#11131B]/70 border-white/5 opacity-75 hover:opacity-100'
                             : 'bg-[#141722] border-white/10 hover:border-white/20'
                     }`}
                   >
-                    {/* Header row */}
-                    <div className="flex items-start justify-between gap-2 mb-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
-                            isDraft
-                              ? 'bg-[#FFC557]/15 text-[#FFC557] border border-[#FFC557]/50'
-                              : comment.resolved
+                    {/* Clean, Uncluttered Header Row */}
+                    {isDraft ? (
+                      <div className="flex items-center justify-between gap-2 mb-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <Clapperboard className="w-3.5 h-3.5 text-[#FFC557] shrink-0" />
+                          {comment.timestamp_sec != null && (
+                            <span className="inline-flex items-center gap-1 font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[#FFC557]/15 text-[#FFC557]">
+                              {formatTimecode(comment.timestamp_sec)}
+                            </span>
+                          )}
+                          {comment.page_number != null && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300">
+                              Pág. {comment.page_number}
+                            </span>
+                          )}
+                          {comment.ai_category && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.06] text-zinc-300">
+                              {comment.ai_category}
+                            </span>
+                          )}
+                          {parsedBody.highPriority && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                              Clave
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-zinc-500 shrink-0">
+                          Privado
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                              comment.resolved
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                 : 'bg-amber-500 text-black'
-                          }`}
-                        >
-                          {isDraft ? (
-                            <Clapperboard className="w-3.5 h-3.5" />
-                          ) : (
-                            comment.pin_number ?? getInitials(comment.author_name)
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold text-white truncate">
-                              {comment.author_name}
-                            </span>
-                            {isDraft ? (
-                              <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#FFC557]/15 border border-[#FFC557]/35 text-[#FFC557]">
-                                Borrador privado
+                            }`}
+                          >
+                            {comment.pin_number ?? getInitials(comment.author_name)}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-semibold text-white truncate">
+                                {comment.author_name}
                               </span>
-                            ) : (
-                              comment.author_role === 'studio' && (
-                                <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                              {comment.author_role === 'studio' && (
+                                <span className="text-[9.5px] uppercase font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
                                   MANGO
                                 </span>
-                              )
-                            )}
-                            {comment.ai_category && (
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">
-                                {comment.ai_category}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            {comment.timestamp_sec != null && (
-                              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">
-                                <Clock className="w-3 h-3" />
-                                {formatTimecode(comment.timestamp_sec)}
-                              </span>
-                            )}
-                            {comment.page_number != null && (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300">
-                                Pág. {comment.page_number}
-                              </span>
-                            )}
-                            {comment.annotations.length > 0 && (
-                              <span
-                                title="Incluye dibujo sobre el cuadro"
-                                className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300"
-                              >
-                                <Pencil className="w-3 h-3" /> Dibujo
-                              </span>
-                            )}
+                              )}
+                              {comment.timestamp_sec != null && (
+                                <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-white/[0.06] text-[#FFC557]">
+                                  {formatTimecode(comment.timestamp_sec)}
+                                </span>
+                              )}
+                              {comment.page_number != null && (
+                                <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">
+                                  Pág. {comment.page_number}
+                                </span>
+                              )}
+                              {comment.annotations.length > 0 && (
+                                <span
+                                  title="Incluye dibujo sobre el cuadro"
+                                  className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300"
+                                >
+                                  <Pencil className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Resolve check & studio delete */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleResolved(comment);
-                          }}
-                          title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
-                            comment.resolved
-                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
-                              : 'bg-white/5 border-white/10 text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40'
-                          }`}
-                        >
-                          {comment.resolved ? (
-                            <>
-                              <RotateCcw className="w-3.5 h-3.5" /> Reabrir
-                            </>
-                          ) : (
-                            <>
-                              <Check className="w-3.5 h-3.5" /> Listo
-                            </>
-                          )}
-                        </button>
-                        {effectiveStudio && (
+                        {/* Quiet icon controls for published comments */}
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDeleteComment(comment);
+                              handleToggleResolved(comment);
                             }}
-                            title="Eliminar comentario"
-                            className="p-2 rounded-xl bg-white/5 border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                            title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
+                            className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                              comment.resolved
+                                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                                : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-emerald-300 hover:border-emerald-500/40'
+                            }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {comment.resolved ? (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            )}
                           </button>
-                        )}
+                          {effectiveStudio && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteComment(comment);
+                              }}
+                              title="Eliminar comentario"
+                              className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    {/* Comment body (or inline edit box for AI Draft) */}
+                    {/* Comment body (or inline edit box for Director AI Draft) */}
                     {isEditingThisDraft ? (
                       <div onClick={(e) => e.stopPropagation()} className="space-y-2">
                         <textarea
@@ -2096,44 +2198,46 @@ export default function ReviewWorkspace({
                       </div>
                     ) : (
                       <p
-                        className={`text-sm leading-relaxed whitespace-pre-wrap ${
+                        className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${
                           comment.resolved ? 'line-through text-zinc-400' : 'text-zinc-100'
                         }`}
                       >
-                        {comment.body}
+                        {parsedBody.clean}
                       </p>
                     )}
 
-                    {/* Private Director QC Draft Approval Bar */}
+                    {/* Clean Private Director AI Draft Action Bar */}
                     {isDraft && !isEditingThisDraft && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="mt-3 pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-1.5"
+                        className="mt-3 pt-2.5 border-t border-white/[0.07] flex items-center justify-between gap-2"
                       >
                         <button
                           type="button"
-                          onClick={() => handlePublishAiDraft(comment.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition cursor-pointer"
+                          onClick={() => handlePublishAiDraft(comment.id, parsedBody.clean)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120E] text-xs font-bold transition cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" /> Publicar
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingDraftId(comment.id);
-                            setEditingDraftBody(comment.body);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-100 text-xs font-medium transition cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" /> Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteComment(comment)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" /> Descartar
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDraftId(comment.id);
+                              setEditingDraftBody(parsedBody.clean);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/12 text-zinc-200 text-xs font-medium transition cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(comment)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Descartar
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -2241,7 +2345,7 @@ export default function ReviewWorkspace({
                                 setLearnRuleCategory(comment.ai_category || 'General');
                                 setLearnRuleScope(asset.client_id ? 'client' : 'global');
                               }}
-                              title="Guardar este comentario como criterio aprendido para que Director QC revise futuros videos igual que tú"
+                              title="Guardar este comentario como criterio aprendido para que Director AI revise futuros videos igual que tú"
                               className="inline-flex items-center gap-1 text-xs font-medium text-[#FFC557]/80 hover:text-[#FFC557] cursor-pointer"
                             >
                               <Brain className="w-3.5 h-3.5" /> Recordar criterio
@@ -2815,7 +2919,7 @@ export default function ReviewWorkspace({
         </div>
       )}
 
-      {/* MODAL: DIRECTOR QC & LEARNING CRITERIA MEMORY (STUDIO ONLY) */}
+      {/* MODAL: DIRECTOR AI & LEARNING CRITERIA MEMORY (STUDIO ONLY) */}
       {showAiModal && effectiveStudio && currentVersion && (
         <div
           onClick={() => !aiRunning && setShowAiModal(false)}
@@ -2830,13 +2934,13 @@ export default function ReviewWorkspace({
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
                   <Clapperboard className="w-4 h-4 text-[#FF6F57]" />
-                  <span>MANGO Director QC · Revisión Inteligente</span>
+                  <span>MANGO Director AI · Dirección de Fotografía & Montaje</span>
                 </div>
                 <h2 className="text-lg font-bold text-white mt-0.5">
                   {asset.title} · {currentVersion.label}
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Los hallazgos se guardan como <strong>borradores privados</strong> que solo ves tú hasta publicarlos.
+                  Analiza rostros, encuadre, acción real y ritmo de cada toma. Los hallazgos se guardan en <strong>borrador privado</strong>.
                 </p>
               </div>
               <button
@@ -2849,7 +2953,7 @@ export default function ReviewWorkspace({
               </button>
             </div>
 
-            {/* 2 Clean Tabs: Director QC | Memoria de criterio */}
+            {/* 2 Clean Tabs: Director AI | Memoria de criterio */}
             <div className="grid grid-cols-2 gap-1.5 bg-[#0B0E1B] px-5 py-2.5 border-b border-white/10">
               <button
                 type="button"
@@ -2861,7 +2965,7 @@ export default function ReviewWorkspace({
                 }`}
               >
                 <Clapperboard className="w-4 h-4" />
-                <span>Ejecutar QC</span>
+                <span>Ejecutar Director AI</span>
               </button>
               <button
                 type="button"
@@ -2890,21 +2994,39 @@ export default function ReviewWorkspace({
 
               {aiModalTab === 'analyze' ? (
                 <>
-                  {/* Active calibration status */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#15192E] px-3.5 py-2.5 text-xs text-zinc-200">
-                    <span className="inline-flex items-center gap-2">
-                      <Brain className="w-4 h-4 text-[#FFC557] shrink-0" />
-                      <span>
-                        Usará <strong>{aiRules.length} regla(s) aprendidas</strong> (globales + {asset.client_name}) y tus comentarios pasados como calibración.
+                  {/* Active calibration status + Collapsible Cinematographer Prompt Summary */}
+                  <div className="rounded-xl border border-white/10 bg-[#15192E] px-3.5 py-2.5 space-y-2 text-xs text-zinc-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2">
+                        <Brain className="w-4 h-4 text-[#FFC557] shrink-0" />
+                        <span>
+                          Motor DP activo + <strong>{aiRules.length} regla(s)</strong> (globales + {asset.client_name}).
+                        </span>
                       </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setAiModalTab('rules')}
-                      className="text-[#FFC557] font-semibold hover:underline cursor-pointer"
-                    >
-                      Ver reglas →
-                    </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setShowDpGuide((v) => !v)}
+                          className="text-zinc-300 hover:text-white underline-offset-2 hover:underline cursor-pointer"
+                        >
+                          {showDpGuide ? 'Ocultar criterio DP' : 'Ver criterio DP'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAiModalTab('rules')}
+                          className="text-[#FFC557] font-semibold hover:underline cursor-pointer"
+                        >
+                          Ver reglas →
+                        </button>
+                      </div>
+                    </div>
+                    {showDpGuide && (
+                      <div className="pt-2 border-t border-white/10 text-[11.5px] text-zinc-300 space-y-1 leading-relaxed">
+                        <p>• <strong className="text-white">Gente y rostros:</strong> prioriza ver personas claras, sonrisas, miradas y acción real; detecta tomas muertas o cortes antes del momento bueno.</p>
+                        <p>• <strong className="text-white">Encuadre y cámara:</strong> señala cabezas cortadas, aire excesivo, movimientos bruscos de gimbal/paneo y desenfoque evidente.</p>
+                        <p>• <strong className="text-white">Anti-quisquilloso:</strong> ignora encimes breves de texto (&lt;1.5 s), no inventa subexposición leve ni critica transiciones/colores festivos.</p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Focus areas */}
@@ -2947,11 +3069,11 @@ export default function ReviewWorkspace({
                       Guion o brief de referencia (opcional)
                     </label>
                     <textarea
-                      rows={4}
+                      rows={3}
                       disabled={aiRunning}
                       value={aiScriptText}
                       onChange={(e) => setAiScriptText(e.target.value)}
-                      placeholder="Pega aquí el guion aprobado si quieres que Director QC verifique palabra por palabra la locución y textos en pantalla..."
+                      placeholder="Pega aquí el guion aprobado si quieres que Director AI verifique que las tomas acompañen el mensaje..."
                       className="w-full rounded-xl bg-[#090B14] border border-white/12 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#FFC557]"
                     />
                   </div>
@@ -2966,7 +3088,7 @@ export default function ReviewWorkspace({
                       disabled={aiRunning}
                       value={aiCustomInstruction}
                       onChange={(e) => setAiCustomInstruction(e.target.value)}
-                      placeholder="Ej. Pon especial atención al logo de los cascos y al volumen de la entrevista 2..."
+                      placeholder="Ej. Es un recap de aniversario festivo; enfócate en que se vean rostros felices y buenos cortes..."
                       className="w-full rounded-xl bg-[#090B14] border border-white/12 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#FFC557]"
                     />
                   </div>
@@ -2980,7 +3102,7 @@ export default function ReviewWorkspace({
                   {aiSummary && (
                     <div className="rounded-xl border border-emerald-400/35 bg-emerald-500/12 p-3.5 space-y-1.5">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-                        <CheckCircle2 className="w-4 h-4" /> Análisis listo · Resumen ejecutivo
+                        <CheckCircle2 className="w-4 h-4" /> Análisis listo · Resumen de Dirección
                       </div>
                       <p className="text-xs sm:text-sm text-emerald-50 leading-relaxed">{aiSummary}</p>
                       <button
@@ -2988,7 +3110,7 @@ export default function ReviewWorkspace({
                         onClick={() => setShowAiModal(false)}
                         className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black px-3 py-1.5 text-xs font-bold cursor-pointer"
                       >
-                        Revisar borradores en el timeline →
+                        Revisar notas en el timeline →
                       </button>
                     </div>
                   )}
@@ -3009,7 +3131,7 @@ export default function ReviewWorkspace({
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] font-bold text-xs sm:text-sm shadow-lg transition hover:brightness-105 disabled:opacity-60 cursor-pointer"
                     >
                       <Clapperboard className="w-4 h-4" />
-                      <span>Ejecutar Director QC</span>
+                      <span>Ejecutar Director AI</span>
                     </button>
                   </div>
                 </>
@@ -3018,7 +3140,7 @@ export default function ReviewWorkspace({
                 <div className="space-y-4">
                   <form onSubmit={handleAddAiRule} className="rounded-xl border border-white/12 bg-[#090B14] p-4 space-y-3">
                     <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                      Enseñar nueva regla a Director QC
+                      Enseñar nueva regla a Director AI
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
@@ -3113,12 +3235,12 @@ export default function ReviewWorkspace({
         </div>
       )}
 
-      {/* FULL-SCREEN LOCKED OVERLAY WHILE DIRECTOR QC IS RUNNING */}
+      {/* FULL-SCREEN LOCKED OVERLAY WHILE DIRECTOR AI IS RUNNING */}
       {aiRunning && currentVersion && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Director QC analizando entrega"
+          aria-label="Director AI analizando entrega"
           className="fixed inset-0 z-[90] flex items-center justify-center bg-[#060812]/92 backdrop-blur-xl p-4 select-none"
         >
           <div className="w-full max-w-md rounded-3xl border border-[#FFC557]/30 bg-[#0F1326]/95 p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.85)] space-y-6">
@@ -3158,7 +3280,7 @@ export default function ReviewWorkspace({
 
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557]">
-                  MANGO Director QC
+                  MANGO Director AI
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-white mt-0.5">
                   {aiProgress?.label || 'Analizando entrega…'}
@@ -3250,10 +3372,10 @@ export default function ReviewWorkspace({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                  <Brain className="w-4 h-4 text-[#FF6F57]" /> Enseñar criterio a Director QC
+                  <Brain className="w-4 h-4 text-[#FF6F57]" /> Enseñar criterio a Director AI
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Director QC aplicará este criterio automáticamente en futuros videos.
+                  Director AI aplicará este criterio automáticamente en futuros videos.
                 </p>
               </div>
               <button
@@ -3319,6 +3441,67 @@ export default function ReviewWorkspace({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* IN-APP MANGOAMARGO CONFIRMATION MODAL (ZERO NATIVE CHROME POPUPS) */}
+      {confirmDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !confirmBusy && setConfirmDialog(null)}
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-[#060812]/82 backdrop-blur-md p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#12162A] p-5 sm:p-6 shadow-[0_24px_70px_rgba(0,0,0,0.85)] space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 flex items-center justify-center shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-white leading-snug">
+                  {confirmDialog.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-zinc-300 mt-1 leading-relaxed">
+                  {confirmDialog.message}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 rounded-xl border border-white/12 bg-white/[0.03] hover:bg-white/10 text-xs sm:text-sm font-medium text-zinc-200 transition cursor-pointer disabled:opacity-40"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                    setConfirmDialog(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-50 ${
+                  confirmDialog.tone === 'amber'
+                    ? 'bg-[#FFC557] hover:bg-[#ffd075] text-[#111428]'
+                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                }`}
+              >
+                {confirmBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                <span>{confirmDialog.confirmLabel}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

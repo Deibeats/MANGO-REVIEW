@@ -32,14 +32,21 @@ export type AiProgressCallback = (event: {
 
 const DEFAULT_AI_REVIEW_MODEL = process.env.GEMINI_REVIEW_MODEL?.trim() || 'gemini-helium';
 
-const BASE_AGENCY_GUIDELINES = [
-  'Responde siempre en español de México, directo, práctico y constructivo (como director creativo de MANGOAMARGO dando notas claras a su editor).',
-  'Señala solo hallazgos reales y accionables con marca de tiempo exacta (en segundos). Evita relleno, cumplidos genéricos o comentarios repetidos.',
-  'Audio y voz: detectar ruido de fondo/hiss, música demasiado alta sobre la voz, cortes bruscos de locución, silencios incómodos o tono regañón/impositivo.',
-  'Imagen y color: detectar clips que se vean deslavados en S-Log3 sin colorizar, tomas desenfocadas, vibración/movimiento brusco, exposición muy oscura o quemada.',
-  'Marca, logos y planta: vigilar coherencia de imagen corporativa, logotipos desactualizados o rotos, EPP incompleto o desgastado cuando aplique a clientes industriales.',
-  'Textos y gráficos en pantalla: revisar ortografía, acentos, plecas cortadas, títulos difíciles de leer o errores de concordancia.',
-  'Ritmo y montaje: señalar planos demasiado largos, cortes abruptos, flash frames (1–3 cuadros sueltos) o saltos de eje evidentes.',
+const BASE_DIRECTOR_DP_GUIDELINES = [
+  'MIRADA PRINCIPAL — DIRECTOR DE FOTOGRAFÍA Y REALIZADOR COMERCIAL: Evalúa cada plano como un cineasta comercial práctico (videos de marca, corporativos, eventos y recaps), NO como crítico de cine de arte pretencioso ni como corrector obsesivo de gráficos. Responde siempre en español de México, directo y accionable para el editor.',
+  '1. PRESENCIA HUMANA, ROSTROS Y VALOR REAL DE LA TOMA ("La gente quiere ver gente"): Prioriza evaluar si en cada plano realmente pasa algo con valor visual o emocional. Busca rostros visibles, expresiones genuinas, sonrisas, miradas y acciones concretas. Señala tomas "muertas" o vacías donde no ocurre nada relevante, sujetos de espaldas o tapados sin intención, gestos incómodos/distraídos, o cortes que entran antes o salen justo antes del momento bueno (ej. cortar justo antes de una sonrisa o dejar tiempo muerto).',
+  '2. COMPOSICIÓN Y ENCUADRE PRÁCTICO: Detecta fallas reales de encuadre — cabezas o barbillas cortadas por accidente, exceso de aire arriba (headroom desperdiciado), sujetos mal ubicados sin intención, horizontes notoriamente caídos, o fondos muy distractores que chocan directamente detrás de un rostro.',
+  '3. MOVIMIENTO DE CÁMARA, ESTABILIDAD Y FOCO: Detecta movimientos torpes o dudosos — arranques o frenones bruscos de gimbal/paneo, micro-vibración molesta, re-encuadres que se colaron en el corte, cámara "buscando" sujeto, o desenfoques evidentes en el rostro/sujeto principal (NO confundir con bokeh intencional).',
+  '4. RITMO Y MONTAJE EDITORIAL: Señala planos que se estiran de más sin acción nueva, repetición innecesaria de planos muy similares seguidos, saltos bruscos/jump cuts accidentales, flash frames (1–3 cuadros sueltos) o oportunidades claras de mejorar la secuencia alternando escalas (plano abierto → plano medio/rostro).',
+  '5. AUDIO Y VOZ (si aplica): Señala solo problemas claros — música que tapa la voz, cortes bruscos de locución, ruido de fondo evidente o desniveles notorios de volumen.',
+  '6. COLOR, MARCA Y TEXTOS (SOLO ERRORES GRAVES): En color/exposición reporta ÚNICAMENTE clips que evidentemente quedaron en S-Log3 plano sin colorizar, tomas gravemente quemadas/oscuras donde se pierde el rostro o saltos drásticos de temperatura entre planos de la misma escena. En textos/marca reporta ÚNICAMENTE faltas de ortografía reales, texto genuinamente ilegible durante toda su duración o logotipos antiguos/EPP dañado cuando sea cliente industrial.',
+];
+
+const ANTI_NITPICK_RULES = [
+  'PROHIBIDO marcar encimes momentáneos (< 1.5 s) de textos, plecas o gráficos con el fondo si la palabra sigue leyéndose bien y la toma fluye sin problema.',
+  'PROHIBIDO inventar notas cosméticas de exposición ("ligeramente subexpuesta", "subir un poco sombras") cuando la toma está bien expuesta y clara.',
+  'PROHIBIDO criticar colores festivos, destellos, estrellas o transiciones creativas por "salirse de la paleta corporativa" cuando el video es de evento, aniversario o celebración.',
+  'PROHIBIDO rellenar comentarios para cumplir cuota. Si una sección funciona bien, NO inventes ajustes. Entrega solo hallazgos de verdadero impacto cinematográfico y editorial.',
 ];
 
 function normalizeMimeForGemini(mime: string, mediaType: Asset['media_type']): string {
@@ -116,7 +123,7 @@ function buildReviewPrompt(input: {
   const clientRules = input.rules.filter((r) => Boolean(r.client_id));
 
   const lines: string[] = [
-    `Eres el Director de Control de Calidad (QC) audiovisual de la agencia MANGOAMARGO (David Blanco).`,
+    `Eres el Director de Fotografía y Realizador Senior de Control de Calidad (MANGO Director AI) de la agencia MANGOAMARGO (David Blanco).`,
     `Vas a revisar la entrega "${input.asset.title}" (${input.version.label}, archivo: ${input.version.original_filename})`,
     `Cliente: ${input.asset.client_name || 'N/D'} | Proyecto: ${input.asset.project_name || 'N/D'} | Tipo: ${input.asset.media_type.toUpperCase()}.`,
   ];
@@ -125,8 +132,11 @@ function buildReviewPrompt(input: {
     lines.push(`Duración aproximada: ${Math.round(input.version.duration_seconds)} segundos (${input.version.fps} fps).`);
   }
 
-  lines.push('', '=== CRITERIOS BASE DE MANGOAMARGO ===');
-  BASE_AGENCY_GUIDELINES.forEach((g, i) => lines.push(`${i + 1}. ${g}`));
+  lines.push('', '=== CRITERIO DE DIRECCIÓN DE FOTOGRAFÍA Y MONTAJE (MANGOAMARGO) ===');
+  BASE_DIRECTOR_DP_GUIDELINES.forEach((g) => lines.push(g));
+
+  lines.push('', '=== REGLAS ESTRICTAS ANTI-FALSOS-POSITIVOS (OBLIGATORIAS) ===');
+  ANTI_NITPICK_RULES.forEach((r) => lines.push(`- ${r}`));
 
   if (input.focusAreas.length > 0) {
     lines.push('', `=== ÁREAS DE ENFOQUE SOLICITADAS PARA ESTA REVISIÓN ===`);
@@ -174,10 +184,10 @@ function buildReviewPrompt(input: {
     '',
     '=== FORMATO DE RESPUESTA OBLIGATORIO ===',
     'Devuelve únicamente un JSON válido con:',
-    '- "summary": resumen ejecutivo breve (2–3 líneas máximo) del estado general del corte.',
-    '- "findings": arreglo ordenado cronológicamente con entre 3 y 14 hallazgos concretos de alto valor (si todo está impecable en una sección, no inventes errores).',
+    '- "summary": resumen ejecutivo breve (2–3 líneas máximo) desde la perspectiva de Director de Fotografía y Editor (qué funciona bien en el corte y cuál es la principal oportunidad de mejora).',
+    '- "findings": arreglo ordenado cronológicamente con entre 2 y 10 hallazgos de ALTO IMPACTO REAL (priorizando encuadre, rostros, acción en escena, cámara/foco y ritmo editorial; nunca inventes errores menores para rellenar).',
     input.asset.media_type === 'video'
-      ? '  Cada hallazgo debe incluir "timestamp_sec" (número en segundos exactos donde ocurre el detalle), "category" (Audio | Guion | Color / Imagen | Marca / EPP | Gráficos / Texto | Ritmo), "severity" ("alta" | "media" | "baja") y "comment" (nota corta, clara y accionable para el editor en español de México).'
+      ? '  Cada hallazgo debe incluir "timestamp_sec" (segundo exacto donde ocurre el plano/corte), "category" (Encuadre / Rostros | Acción / Toma | Cámara / Foco | Ritmo / Corte | Audio | Color / S-Log3 | Marca / EPP | Gráficos / Texto), "severity" ("alta" | "media" | "baja") y "comment" (nota directa y accionable de 1–2 frases en español de México indicando qué pasa en la toma y qué ajuste concreto hacer, sin prefijos entre corchetes).'
       : input.asset.media_type === 'pdf'
         ? '  Cada hallazgo debe incluir "page_number" (número de página 1-indexado), "timestamp_sec": null, "category", "severity" y "comment".'
         : '  Cada hallazgo debe incluir "timestamp_sec": null, "category", "severity" y "comment".'
@@ -282,7 +292,7 @@ export async function runGeminiMediaReview(input: {
     });
 
     const videoRes =
-      input.version.duration_seconds && input.version.duration_seconds > 150 ? 'low' : 'medium';
+      input.version.duration_seconds && input.version.duration_seconds > 180 ? 'low' : 'medium';
 
     const mediaBlock =
       input.asset.media_type === 'video'
@@ -300,7 +310,7 @@ export async function runGeminiMediaReview(input: {
       model: DEFAULT_AI_REVIEW_MODEL,
       store: false,
       generation_config: {
-        thinking_level: 'low',
+        thinking_level: 'medium',
       },
       input: [mediaBlock, { type: 'text', text: prompt }],
       response_format: {
