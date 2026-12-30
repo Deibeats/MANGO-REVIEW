@@ -1104,7 +1104,7 @@ export async function publishAiDraftComment(
   const existing = await db.get('SELECT id, body FROM comments WHERE id = ?', [commentId]);
   if (!existing) return false;
   const nextBody = options?.body?.trim() ? options.body.trim() : String(existing.body);
-  const nextAuthor = options?.authorName?.trim() || 'David (MANGOAMARGO)';
+  const nextAuthor = options?.authorName?.trim() || 'David';
   await db.run(
     `UPDATE comments SET is_ai_draft = 0, body = ?, author_name = ?, author_role = 'studio' WHERE id = ?`,
     [nextBody, nextAuthor, commentId]
@@ -1114,7 +1114,7 @@ export async function publishAiDraftComment(
 
 export async function publishAllAiDraftsForVersion(
   versionId: string,
-  authorName = 'David (MANGOAMARGO)'
+  authorName = 'David'
 ): Promise<number> {
   const db = await getDb();
   const rows = await db.all(
@@ -1125,7 +1125,7 @@ export async function publishAllAiDraftsForVersion(
   await db.run(
     `UPDATE comments SET is_ai_draft = 0, author_name = ?, author_role = 'studio'
      WHERE version_id = ? AND COALESCE(is_ai_draft, 0) = 1`,
-    [authorName.trim() || 'David (MANGOAMARGO)', versionId]
+    [authorName.trim() || 'David', versionId]
   );
   return rows.length;
 }

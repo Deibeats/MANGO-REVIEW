@@ -602,10 +602,12 @@ export default function Zinc75StoryboardClient() {
 
   useEffect(() => {
     try {
-      const accepted = window.localStorage.getItem(PRIVACY_ACCEPTED_KEY);
+      // Handled globally by GlobalPrivacyGate across the entire MANGOAMARGO app
+      const globalAccepted = window.localStorage.getItem('mango_app_privacy_accepted_v1');
+      const accepted = globalAccepted || window.localStorage.getItem(PRIVACY_ACCEPTED_KEY);
       if (!accepted) {
-        const t = window.setTimeout(() => setPrivacyModalOpen(true), 1950);
-        return () => window.clearTimeout(t);
+        // GlobalPrivacyGate handles the one-time notice; do not stack a duplicate modal
+        setPrivacyModalOpen(false);
       }
     } catch {}
   }, []);

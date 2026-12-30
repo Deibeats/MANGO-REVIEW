@@ -15,7 +15,6 @@ import {
   Clapperboard,
   Clock,
   Cloud,
-  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -26,6 +25,7 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
+  Link2,
   Loader2,
   Lock,
   MapPin,
@@ -40,7 +40,6 @@ import {
   Repeat,
   Reply,
   RotateCcw,
-  Search,
   Send,
   Shield,
   SkipBack,
@@ -285,9 +284,14 @@ export default function ReviewWorkspace({
   useEffect(() => {
     const stored = window.localStorage.getItem('mango_reviewer_name');
     if (stored) {
-      setReviewerName(stored);
+      // Clean legacy "David (MANGOAMARGO)" -> "David"
+      const normalized = stored.trim() === 'David (MANGOAMARGO)' ? 'David' : stored;
+      if (normalized !== stored) {
+        window.localStorage.setItem('mango_reviewer_name', normalized);
+      }
+      setReviewerName(normalized);
     } else if (isStudio) {
-      setReviewerName('David (MANGOAMARGO)');
+      setReviewerName('David');
     }
   }, [isStudio]);
 
@@ -320,8 +324,12 @@ export default function ReviewWorkspace({
   const [comments, setComments] = useState<ReviewComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [filterTab, setFilterTab] = useState<'open' | 'resolved' | 'all'>('open');
-  const [searchQuery, setSearchQuery] = useState('');
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+
+  // Draggable magnetic scrubber state
+  const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [snappedMarkerId, setSnappedMarkerId] = useState<string | null>(null);
 
   // Media player state (Video)
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -889,7 +897,7 @@ export default function ReviewWorkspace({
         action: 'publish',
         commentId,
         body: bodyOverride,
-        authorName: reviewerName || 'David (MANGOAMARGO)',
+        authorName: reviewerName || 'David',
       }),
     });
     if (res.ok) {
@@ -908,7 +916,7 @@ export default function ReviewWorkspace({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'publish_all',
-        authorName: reviewerName || 'David (MANGOAMARGO)',
+        authorName: reviewerName || 'David',
       }),
     });
     if (res.ok) {
@@ -925,7 +933,7 @@ export default function ReviewWorkspace({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          author_name: c.author_name || (c.is_ai_draft ? 'Mango AI' : reviewerName || 'David (MANGOAMARGO)'),
+          author_name: c.author_name || (c.is_ai_draft ? 'Mango AI' : reviewerName || 'David'),
           body: c.body,
           timestamp_sec: c.timestamp_sec,
           page_number: c.page_number,
@@ -1033,7 +1041,7 @@ export default function ReviewWorkspace({
           client_id: newRuleScope === 'client' ? asset.client_id || null : null,
           category: newRuleCategory,
           rule_text: newRuleText.trim(),
-          created_by: reviewerName || 'David (MANGOAMARGO)',
+          created_by: reviewerName || 'David',
         }),
       });
       if (res.ok) {
@@ -1059,7 +1067,7 @@ export default function ReviewWorkspace({
           category: learnRuleCategory,
           rule_text: learnRuleText.trim(),
           source_comment_id: learnModalComment.id,
-          created_by: reviewerName || 'David (MANGOAMARGO)',
+          created_by: reviewerName || 'David',
         }),
       });
       if (res.ok) {
@@ -1096,17 +1104,55 @@ export default function ReviewWorkspace({
     let list = visibleComments;
     if (filterTab === 'open') list = list.filter((c) => !c.resolved);
     if (filterTab === 'resolved') list = list.filter((c) => c.resolved);
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(
-        (c) =>
-          c.body.toLowerCase().includes(q) ||
-          c.author_name.toLowerCase().includes(q) ||
-          c.replies?.some((r) => r.body.toLowerCase().includes(q))
-      );
-    }
     return list;
-  }, [visibleComments, filterTab, searchQuery]);
+  }, [visibleComments, filterTab]);
+
+  // Smooth drag scrubber with gentle, precision-first magnetic snap to comment markers
+  const scrubFromClientX = useCallback(
+    (clientX: number, disableMagnet = false) => {
+      const track = scrubberTrackRef.current;
+      if (!track || duration <= 0) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rawPx = Math.max(0, Math.min(rect.width, clientX - rect.left));
+      let targetSec = (rawPx / rect.width) * duration;
+      let snappedId: string | null = null;
+
+      if (!disableMagnet) {
+        const SNAP_RADIUS_PX = 7;
+        const CROWD_GUARD_PX = 14;
+        const timedMarkers = visibleComments
+          .filter((c) => c.timestamp_sec != null)
+          .map((c) => ({
+            id: c.id,
+            sec: c.timestamp_sec as number,
+            px: (Math.max(0, Math.min(duration, c.timestamp_sec as number)) / duration) * rect.width,
+          }));
+
+        let best: { id: string; sec: number; px: number; dist: number } | null = null;
+        for (const m of timedMarkers) {
+          const dist = Math.abs(m.px - rawPx);
+          if (dist <= SNAP_RADIUS_PX && (!best || dist < best.dist)) {
+            best = { ...m, dist };
+          }
+        }
+        if (best) {
+          // Precision guard: do NOT magnet-snap if another marker sits right next to it
+          const hasCloseNeighbor = timedMarkers.some(
+            (m) => m.id !== best!.id && Math.abs(m.px - best!.px) < CROWD_GUARD_PX
+          );
+          if (!hasCloseNeighbor) {
+            targetSec = best.sec;
+            snappedId = best.id;
+          }
+        }
+      }
+
+      setSnappedMarkerId(snappedId);
+      seekTo(targetSec, Boolean(snappedId));
+    },
+    [duration, visibleComments, seekTo]
+  );
 
   // Filestage-style split: General comments (no timecode / no page) stay pinned cleanly at the top
   const generalComments = useMemo(
@@ -1754,16 +1800,103 @@ export default function ReviewWorkspace({
             </span>
           )}
 
-          {/* Copy link (Cliente / Editor — same hierarchy) */}
+          {/* Copy link (Link icon only — same URL for Cliente & Editor) */}
           {effectiveStudio && (
             <button
               onClick={copyShareUrl}
-              title="Copiar enlace para Cliente y Editor (ambos pueden comentar y marcar ✓ resueltos; Mango AI sigue privado)"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0 whitespace-nowrap"
+              title="Copiar enlace para Cliente y Editor (comentan y marcan ✓ resueltos; Mango AI sigue privado)"
+              className="p-2 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-[#FFC557] transition cursor-pointer shrink-0"
             >
-              <Copy className="w-4 h-4" />
-              <span className="hidden xl:inline">Cliente / Editor</span>
+              <Link2 className="w-4 h-4" />
             </button>
+          )}
+
+          {/* Undo (Ctrl+Z) button in Studio header */}
+          {effectiveStudio && undoStack.length > 0 && (
+            <button
+              type="button"
+              disabled={undoBusy}
+              onClick={handleUndo}
+              title="Deshacer último cambio (Ctrl+Z)"
+              className="p-2 sm:p-2.5 rounded-xl bg-[#1A203A] hover:bg-[#242C4F] border border-[#FFC557]/35 text-[#FFC557] transition cursor-pointer shrink-0 disabled:opacity-40"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Discreet Studio Trash (Papelera) moved to top admin header */}
+          {effectiveStudio && (
+            <div className="relative shrink-0" data-trash-popover="true">
+              <button
+                type="button"
+                onClick={() => setShowTrashPopover((v) => !v)}
+                title={
+                  trashComments.length > 0
+                    ? `Papelera privada (${trashComments.length})`
+                    : 'Papelera privada vacía'
+                }
+                className={`relative p-2 sm:p-2.5 rounded-xl border transition cursor-pointer ${
+                  showTrashPopover
+                    ? 'bg-white/10 border-white/20 text-zinc-200'
+                    : 'bg-white/[0.03] border-white/10 text-zinc-500 hover:text-zinc-200 hover:bg-white/10'
+                }`}
+              >
+                <Trash2 className="w-4 h-4" />
+                {trashComments.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-zinc-700 text-[9.5px] font-mono font-bold text-zinc-100 flex items-center justify-center border border-[#1B1F3B]">
+                    {trashComments.length}
+                  </span>
+                )}
+              </button>
+
+              {showTrashPopover && (
+                <div className="fixed lg:absolute right-3 sm:right-0 top-28 lg:top-auto lg:mt-2 z-50 w-72 max-h-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#111527] p-3 shadow-[0_18px_50px_rgba(0,0,0,0.85)] space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    <span>Papelera ({trashComments.length})</span>
+                    {trashComments.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTrashComments([])}
+                        className="text-[10.5px] font-medium normal-case text-zinc-500 hover:text-rose-300 cursor-pointer"
+                      >
+                        Vaciar
+                      </button>
+                    )}
+                  </div>
+                  {trashComments.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-3 text-center">
+                      Sin notas descartadas en esta sesión.
+                    </p>
+                  ) : (
+                    trashComments.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] text-zinc-400">
+                          <span className="font-mono text-[#FFC557]">
+                            {item.timestamp_sec != null
+                              ? formatTimecode(item.timestamp_sec)
+                              : 'General'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={undoBusy}
+                            onClick={() => handleRestoreFromTrash(item)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Restaurar
+                          </button>
+                        </div>
+                        <p className="text-xs text-zinc-300 line-clamp-2">
+                          {stripLegacySeverityPrefix(item.body).clean}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Desktop / Landscape Reviewer identity pill */}
@@ -1919,17 +2052,17 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Scrubber with Persistent Above-Track Comment Pointer Markers */}
-                <div className="relative pt-6 pb-2">
-                  {/* Dedicated Marker Lane ABOVE the progress bar — never hidden by the gradient fill */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-6">
+                {/* Draggable Magnetic Scrubber with Spacious, Recognizable Above-Track Comment Badges */}
+                <div className="relative pt-9 pb-2.5 select-none">
+                  {/* Dedicated Marker Lane well ABOVE the track — clean separation so pins never block dragging */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-7">
                     {visibleComments.map((c) => {
                       if (c.timestamp_sec == null || duration <= 0) return null;
                       const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
-                      const isActive = c.id === activeCommentId;
+                      const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
                       const isDraftMarker = Boolean(c.is_ai_draft);
                       const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
-                      const pinColor = isActive
+                      const tailColor = isActive
                         ? '#FFFFFF'
                         : c.resolved
                           ? '#34D399'
@@ -1946,70 +2079,103 @@ export default function ReviewWorkspace({
                           }}
                           style={{ left: `${pct}%` }}
                           title={`${formatTimecode(c.timestamp_sec)} · ${isDraftMarker ? 'Mango AI' : c.author_name}: ${cleanTitle}`}
-                          className={`pointer-events-auto group/pin absolute bottom-0 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
-                            isActive ? 'z-30 scale-125' : 'z-20 hover:z-30 hover:scale-125'
+                          className={`pointer-events-auto absolute bottom-0.5 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
+                            isActive ? 'z-30 scale-115' : 'z-10 hover:z-30 hover:scale-115'
                           }`}
                         >
-                          {/* Downward crisp pointer badge sitting cleanly above the bar */}
                           <span
-                            className={`flex items-center justify-center rounded-full shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition ${
+                            className={`flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
                               isActive
-                                ? 'w-3.5 h-3.5 bg-white ring-2 ring-[#FF6F57]'
+                                ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
                                 : isDraftMarker
-                                  ? 'w-2.5 h-2.5 bg-[#FFC557] ring-1 ring-[#0B0D18]'
+                                  ? 'bg-[#12162A] text-[#FFC557] border border-[#FFC557]/80'
                                   : c.resolved
-                                    ? 'w-2.5 h-2.5 bg-emerald-400 ring-1 ring-[#0B0D18]'
-                                    : 'w-3 h-3 bg-[#FF6F57] ring-1 ring-white/80'
+                                    ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/60'
+                                    : 'bg-[#FF6F57] text-white border border-white/50'
                             }`}
-                          />
-                          <svg
-                            width="9"
-                            height="6"
-                            viewBox="0 0 9 6"
-                            className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
                           >
-                            <path d="M4.5 6L0.5 0H8.5L4.5 6Z" fill={pinColor} />
+                            {isDraftMarker ? (
+                              <Clapperboard className="w-3 h-3" />
+                            ) : c.resolved ? (
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            ) : c.pin_number != null ? (
+                              c.pin_number
+                            ) : (
+                              <MessageSquare className="w-2.5 h-2.5" />
+                            )}
+                          </span>
+                          <svg
+                            width="8"
+                            height="5"
+                            viewBox="0 0 8 5"
+                            className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                          >
+                            <path d="M4 5L0 0H8L4 5Z" fill={tailColor} />
                           </svg>
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Main Scrubber Track */}
+                  {/* Smooth Draggable Scrubber Track (generous vertical hit area for effortless grabbing) */}
                   <div
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                      seekTo(ratio * (duration || 0));
+                    ref={scrubberTrackRef}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setIsScrubbing(true);
+                      scrubFromClientX(e.clientX, e.shiftKey);
                     }}
-                    className="relative h-2.5 bg-[#2A2F56] rounded-full cursor-pointer group"
+                    onPointerMove={(e) => {
+                      if (!isScrubbing) return;
+                      scrubFromClientX(e.clientX, e.shiftKey);
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      setIsScrubbing(false);
+                      setSnappedMarkerId(null);
+                    }}
+                    onPointerCancel={() => {
+                      setIsScrubbing(false);
+                      setSnappedMarkerId(null);
+                    }}
+                    className="relative py-2 -my-2 cursor-ew-resize touch-none group"
+                    title="Arrastra para recorrer el video (imán suave a marcadores; mantén Shift para arrastre libre)"
                   >
-                    <div
-                      className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
-                      style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
-                    />
+                    <div className="relative h-2.5 bg-[#2A2F56] rounded-full">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#FF6F57] to-[#FFC557] rounded-full pointer-events-none"
+                        style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                      />
 
-                    {/* Subtle vertical tick ticks on the bar itself for exact frame alignment */}
-                    {visibleComments.map((c) => {
-                      if (c.timestamp_sec == null || duration <= 0) return null;
-                      const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
-                      const isActive = c.id === activeCommentId;
-                      return (
-                        <span
-                          key={`tick-${c.id}`}
-                          style={{ left: `${pct}%` }}
-                          className={`pointer-events-none absolute top-0 bottom-0 -translate-x-1/2 ${
-                            isActive ? 'w-[2.5px] bg-white z-20' : 'w-[1.5px] bg-[#0B0D18]/75 z-10'
-                          }`}
-                        />
-                      );
-                    })}
+                      {/* Subtle vertical ticks inside the bar for exact frame alignment (always BELOW the playhead knob) */}
+                      {visibleComments.map((c) => {
+                        if (c.timestamp_sec == null || duration <= 0) return null;
+                        const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
+                        const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
+                        return (
+                          <span
+                            key={`tick-${c.id}`}
+                            style={{ left: `${pct}%` }}
+                            className={`pointer-events-none absolute top-0 bottom-0 -translate-x-1/2 ${
+                              isActive ? 'w-[2.5px] bg-white/95 z-10' : 'w-[1.5px] bg-[#0B0D18]/70 z-10'
+                            }`}
+                          />
+                        );
+                      })}
 
-                    {/* Bright white playhead knob */}
-                    <span
-                      style={{ left: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
-                      className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.65)] ring-2 ring-[#1B1F3B] z-20"
-                    />
+                      {/* Playhead knob — ALWAYS on top (z-30) and smoothly draggable */}
+                      <span
+                        style={{ left: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
+                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white ring-2 ring-[#1B1F3B] z-30 transition-transform ${
+                          isScrubbing
+                            ? 'w-5 h-5 scale-110 shadow-[0_0_14px_rgba(255,197,87,0.9)]'
+                            : 'w-4 h-4 shadow-[0_0_10px_rgba(255,255,255,0.75)] group-hover:scale-115'
+                        }`}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -2245,136 +2411,60 @@ export default function ReviewWorkspace({
 
         {/* RIGHT SIDEBAR: Natural full-flow on mobile, fixed-width scrollable column on desktop (lg:) */}
         <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0">
-          {/* Tabs + Search */}
-          <div className="p-3.5 border-b border-white/10 space-y-2.5 shrink-0">
-            <div className="grid grid-cols-3 gap-1 bg-[#1B1F3B] p-1 rounded-xl border border-white/10 text-sm">
+          {/* Compact, integrated filter tabs (no parentheses, no search bar) */}
+          <div className="px-3 py-2 border-b border-white/10 shrink-0">
+            <div className="grid grid-cols-3 gap-1 bg-[#101326] p-0.5 rounded-lg border border-white/[0.08] text-xs">
               <button
                 onClick={() => setFilterTab('open')}
-                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
-                  filterTab === 'open' ? 'bg-[#FF6F57] text-white font-semibold' : 'text-zinc-300 hover:text-white'
-                }`}
-              >
-                Abiertos ({openCount})
-              </button>
-              <button
-                onClick={() => setFilterTab('resolved')}
-                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
-                  filterTab === 'resolved'
-                    ? 'bg-emerald-500 text-black font-semibold'
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                  filterTab === 'open'
+                    ? 'bg-[#FF6F57] text-white font-semibold shadow-sm'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Resueltos ({resolvedCount})
+                <span>Abiertos</span>
+                <span
+                  className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                    filterTab === 'open' ? 'bg-black/20 text-white' : 'bg-white/[0.06] text-zinc-400'
+                  }`}
+                >
+                  {openCount}
+                </span>
+              </button>
+              <button
+                onClick={() => setFilterTab('resolved')}
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                  filterTab === 'resolved'
+                    ? 'bg-emerald-500 text-[#071610] font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <span>Resueltos</span>
+                <span
+                  className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                    filterTab === 'resolved' ? 'bg-black/15 text-[#071610]' : 'bg-white/[0.06] text-zinc-400'
+                  }`}
+                >
+                  {resolvedCount}
+                </span>
               </button>
               <button
                 onClick={() => setFilterTab('all')}
-                className={`py-2 rounded-lg font-medium transition cursor-pointer ${
-                  filterTab === 'all' ? 'bg-white/15 text-white font-semibold' : 'text-zinc-400 hover:text-white'
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                  filterTab === 'all'
+                    ? 'bg-white/15 text-white font-semibold shadow-sm'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Todos ({visibleComments.length})
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar comentarios o persona..."
-                  className="w-full rounded-xl bg-[#151822] border border-white/10 pl-10 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              {/* Undo (Ctrl+Z) button — Studio only */}
-              {effectiveStudio && undoStack.length > 0 && (
-                <button
-                  type="button"
-                  disabled={undoBusy}
-                  onClick={handleUndo}
-                  title="Deshacer último cambio (Ctrl+Z)"
-                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#1B203A] hover:bg-[#242B4D] border border-[#FFC557]/35 text-xs font-semibold text-[#FFC557] transition cursor-pointer shrink-0 disabled:opacity-40"
+                <span>Todos</span>
+                <span
+                  className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                    filterTab === 'all' ? 'bg-black/25 text-white' : 'bg-white/[0.06] text-zinc-400'
+                  }`}
                 >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Deshacer</span>
-                </button>
-              )}
-
-              {/* Discreet Studio-only Trash (Papelera) icon */}
-              {effectiveStudio && (
-                <div className="relative shrink-0" data-trash-popover="true">
-                  <button
-                    type="button"
-                    onClick={() => setShowTrashPopover((v) => !v)}
-                    title={
-                      trashComments.length > 0
-                        ? `Papelera privada (${trashComments.length})`
-                        : 'Papelera privada vacía'
-                    }
-                    className={`relative p-2 rounded-xl border transition cursor-pointer ${
-                      showTrashPopover
-                        ? 'bg-white/10 border-white/20 text-zinc-200'
-                        : 'bg-transparent border-transparent text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    {trashComments.length > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-zinc-700 text-[9px] font-mono font-bold text-zinc-200 flex items-center justify-center">
-                        {trashComments.length}
-                      </span>
-                    )}
-                  </button>
-
-                  {showTrashPopover && (
-                    <div className="absolute right-0 top-full mt-2 z-40 w-72 max-h-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#111527] p-3 shadow-[0_18px_50px_rgba(0,0,0,0.8)] space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        <span>Papelera ({trashComments.length})</span>
-                        {trashComments.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setTrashComments([])}
-                            className="text-[10.5px] font-medium normal-case text-zinc-500 hover:text-rose-300 cursor-pointer"
-                          >
-                            Vaciar
-                          </button>
-                        )}
-                      </div>
-                      {trashComments.length === 0 ? (
-                        <p className="text-xs text-zinc-500 py-3 text-center">
-                          Sin notas descartadas en esta sesión.
-                        </p>
-                      ) : (
-                        trashComments.map((item) => (
-                          <div
-                            key={item.id}
-                            className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-[10.5px] text-zinc-400">
-                              <span className="font-mono text-[#FFC557]">
-                                {item.timestamp_sec != null
-                                  ? formatTimecode(item.timestamp_sec)
-                                  : 'General'}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={undoBusy}
-                                onClick={() => handleRestoreFromTrash(item)}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
-                              >
-                                <RotateCcw className="w-3 h-3" /> Restaurar
-                              </button>
-                            </div>
-                            <p className="text-xs text-zinc-300 line-clamp-2">
-                              {stripLegacySeverityPrefix(item.body).clean}
-                            </p>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+                  {visibleComments.length}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -2436,6 +2526,7 @@ export default function ReviewWorkspace({
                     {generalComments.map((comment) => {
                       const isActive = comment.id === activeCommentId;
                       const isEditingThis = editingCommentId === comment.id;
+                      const showStudioActions = !effectiveStudio || isActive || isEditingThis || replyingToId === comment.id;
                       const seekHandler =
                         asset.media_type === 'video' ? (s: number) => seekTo(s, true) : null;
                       return (
@@ -2444,13 +2535,13 @@ export default function ReviewWorkspace({
                           onClick={() => handleSelectComment(comment)}
                           className={`rounded-2xl border p-3.5 transition cursor-pointer ${
                             isActive
-                              ? 'bg-[#1A1F33] border-[#FFC557]/70 shadow-lg shadow-[#FFC557]/10'
+                              ? 'bg-[#1C223B] border-[#FFC557]/85 ring-1 ring-[#FFC557]/25 shadow-lg shadow-[#FFC557]/10'
                               : comment.resolved
                                 ? 'bg-[#11131B]/70 border-white/5 opacity-75 hover:opacity-100'
-                                : 'bg-[#161B2E] border-white/12 hover:border-white/25'
+                                : 'bg-[#161B2E] border-white/10 hover:border-white/25'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2 mb-2">
+                          <div className="flex items-start justify-between gap-2 mb-1.5">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="w-6 h-6 rounded-full bg-[#FFC557]/15 border border-[#FFC557]/35 text-[#FFC557] flex items-center justify-center shrink-0">
                                 <Pin className="w-3 h-3" />
@@ -2469,54 +2560,56 @@ export default function ReviewWorkspace({
                                 </span>
                               </div>
                             </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {effectiveStudio && !isEditingThis && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingCommentId(comment.id);
-                                    setEditingCommentBody(comment.body);
-                                  }}
-                                  title="Editar comentario"
-                                  className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-[#FFC557] transition cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleResolved(comment);
-                                }}
-                                title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
-                                className={`p-1.5 rounded-lg border transition cursor-pointer ${
-                                  comment.resolved
-                                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
-                                    : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-emerald-300 hover:border-emerald-500/40'
-                                }`}
-                              >
-                                {comment.resolved ? (
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Check className="w-3.5 h-3.5" />
+                            {showStudioActions && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                {effectiveStudio && !isEditingThis && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingCommentId(comment.id);
+                                      setEditingCommentBody(comment.body);
+                                    }}
+                                    title="Editar comentario"
+                                    className="p-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-300 hover:text-[#FFC557] transition cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
                                 )}
-                              </button>
-                              {effectiveStudio && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    executeDeleteComment(comment);
+                                    handleToggleResolved(comment);
                                   }}
-                                  title="Eliminar comentario (Ctrl+Z para deshacer)"
-                                  className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                                  title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
+                                  className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                                    comment.resolved
+                                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                                      : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40'
+                                  }`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  {comment.resolved ? (
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
-                              )}
-                            </div>
+                                {effectiveStudio && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      executeDeleteComment(comment);
+                                    }}
+                                    title="Eliminar comentario (Ctrl+Z para deshacer)"
+                                    className="p-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-400 hover:text-rose-400 transition cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           {isEditingThis ? (
@@ -2581,25 +2674,27 @@ export default function ReviewWorkspace({
                             </div>
                           )}
 
-                          <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setReplyingToId(replyingToId === comment.id ? null : comment.id);
-                                setReplyText('');
-                              }}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-amber-300 cursor-pointer"
-                            >
-                              <Reply className="w-3.5 h-3.5" /> Responder
-                            </button>
-                            <span className="text-xs text-zinc-500">
-                              {new Date(comment.created_at).toLocaleTimeString('es-MX', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
+                          {showStudioActions && (
+                            <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReplyingToId(replyingToId === comment.id ? null : comment.id);
+                                  setReplyText('');
+                                }}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-amber-300 cursor-pointer"
+                              >
+                                <Reply className="w-3.5 h-3.5" /> Responder
+                              </button>
+                              <span className="text-xs text-zinc-500">
+                                {new Date(comment.created_at).toLocaleTimeString('es-MX', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                          )}
 
                           {replyingToId === comment.id && (
                             <div onClick={(e) => e.stopPropagation()} className="mt-2 flex items-center gap-2">
@@ -2637,6 +2732,7 @@ export default function ReviewWorkspace({
                 const isDraft = Boolean(comment.is_ai_draft);
                 const isEditingThisDraft = editingDraftId === comment.id;
                 const isEditingPublished = editingCommentId === comment.id;
+                const showPublishedActions = !effectiveStudio || isActive || isEditingPublished || replyingToId === comment.id;
                 const seekHandler =
                   asset.media_type === 'video' ? (s: number) => seekTo(s, true) : null;
                 const parsedBody = isDraft
@@ -2649,10 +2745,10 @@ export default function ReviewWorkspace({
                     className={`rounded-2xl border p-3.5 transition cursor-pointer ${
                       isDraft
                         ? isActive
-                          ? 'bg-[#171D35] border-[#FFC557] shadow-lg shadow-[#FFC557]/10'
+                          ? 'bg-[#19203B] border-[#FFC557] ring-1 ring-[#FFC557]/30 shadow-lg shadow-[#FFC557]/12'
                           : 'bg-[#111527] border-[#FFC557]/25 hover:border-[#FFC557]/55'
                         : isActive
-                          ? 'bg-[#1A1E2B] border-amber-500/70 shadow-lg shadow-amber-500/10'
+                          ? 'bg-[#1C223B] border-[#FFC557]/85 ring-1 ring-[#FFC557]/25 shadow-lg shadow-[#FFC557]/10'
                           : comment.resolved
                             ? 'bg-[#11131B]/70 border-white/5 opacity-75 hover:opacity-100'
                             : 'bg-[#141722] border-white/10 hover:border-white/20'
@@ -2732,55 +2828,57 @@ export default function ReviewWorkspace({
                           </div>
                         </div>
 
-                        {/* Quiet icon controls for published comments (Edit + Resolve + 1-click Delete) */}
-                        <div className="flex items-center gap-1 shrink-0">
-                          {effectiveStudio && !isEditingPublished && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingCommentId(comment.id);
-                                setEditingCommentBody(comment.body);
-                              }}
-                              title="Editar comentario"
-                              className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-[#FFC557] transition cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleResolved(comment);
-                            }}
-                            title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
-                            className={`p-1.5 rounded-lg border transition cursor-pointer ${
-                              comment.resolved
-                                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
-                                : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-emerald-300 hover:border-emerald-500/40'
-                            }`}
-                          >
-                            {comment.resolved ? (
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
+                        {/* Progressive-disclosure controls: revealed on click/selection in Studio view */}
+                        {showPublishedActions && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {effectiveStudio && !isEditingPublished && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingCommentId(comment.id);
+                                  setEditingCommentBody(comment.body);
+                                }}
+                                title="Editar comentario"
+                                className="p-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-300 hover:text-[#FFC557] transition cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
                             )}
-                          </button>
-                          {effectiveStudio && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                executeDeleteComment(comment);
+                                handleToggleResolved(comment);
                               }}
-                              title="Eliminar comentario (Ctrl+Z para deshacer)"
-                              className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                              title={comment.resolved ? 'Reabrir comentario' : 'Marcar como resuelto'}
+                              className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                                comment.resolved
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                                  : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {comment.resolved ? (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
                             </button>
-                          )}
-                        </div>
+                            {effectiveStudio && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  executeDeleteComment(comment);
+                                }}
+                                title="Eliminar comentario (Ctrl+Z para deshacer)"
+                                className="p-1.5 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-400 hover:text-rose-400 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -2966,8 +3064,8 @@ export default function ReviewWorkspace({
                       </div>
                     )}
 
-                    {/* Reply trigger + 1-Click Learn Criterion (Studio) */}
-                    {!isDraft && (
+                    {/* Reply trigger + 1-Click Learn Criterion (revealed on selection in Studio) */}
+                    {!isDraft && showPublishedActions && (
                       <div className="mt-2.5 pt-2.5 border-t border-white/5 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-3">
                           <button

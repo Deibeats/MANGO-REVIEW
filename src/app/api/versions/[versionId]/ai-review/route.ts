@@ -153,7 +153,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ versionId: st
   if (body.action === 'publish_all') {
     const count = await publishAllAiDraftsForVersion(
       versionId,
-      body.authorName || 'David (MANGOAMARGO)'
+      body.authorName || 'David'
     );
     const comments = await listCommentsByVersion(versionId, { includeAiDrafts: true });
     return NextResponse.json({ publishedCount: count, comments });
@@ -162,7 +162,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ versionId: st
   if (body.action === 'publish' && body.commentId) {
     const ok = await publishAiDraftComment(body.commentId, {
       body: body.body,
-      authorName: body.authorName || 'David (MANGOAMARGO)',
+      authorName: body.authorName || 'David',
     });
     if (!ok) {
       return NextResponse.json({ error: 'Borrador no encontrado' }, { status: 404 });

@@ -198,6 +198,12 @@ function buildReviewPrompt(input: {
     '- Ejemplo BUENO 2:',
     '  "Cambiar momento del clip\\nEntra 1 s antes de la sonrisa; recorrer el in para abrir directo en la expresión."',
     '',
+    '=== PRECISIÓN MILIMÉTRICA DE TIMECODE (CRÍTICO) ===',
+    '- Verifica el SEGUNDO EXACTO donde arranca la toma o aparece el problema visual/auditivo en el timeline real del video (de 0 hasta el final exacto).',
+    '- PROHIBIDO redondear a múltiplos de 5 o 10 (ej. NO pongas 20 o 25 aproximado si el plano arranca en el segundo 23).',
+    '- El campo "timestamp_sec" debe apuntar al INICIO EXACTO del plano o instante exacto del detalle (ej. si la toma dura de 00:23 a 00:26, pon timestamp_sec: 23, NO 25).',
+    '- Si dentro del texto citas un rango (ej. 00:23–00:26), "timestamp_sec" DEBE coincidir exactamente con el segundo inicial (23).',
+    '',
     '=== FORMATO DE RESPUESTA OBLIGATORIO ===',
     'Devuelve únicamente un JSON válido con:',
     '- "summary": resumen ejecutivo breve (máx. 2 líneas) desde la perspectiva de Director de Fotografía y Editor.',
@@ -407,7 +413,7 @@ export async function runGeminiMediaReview(input: {
       .sort((a, b) => (a.timestamp_sec ?? 999999) - (b.timestamp_sec ?? 999999));
 
     return {
-      summary: (parsed.summary || 'Revisión completada por Director QC.').trim(),
+      summary: (parsed.summary || 'Revisión completada por Mango AI.').trim(),
       findings,
       model: DEFAULT_AI_REVIEW_MODEL,
     };
