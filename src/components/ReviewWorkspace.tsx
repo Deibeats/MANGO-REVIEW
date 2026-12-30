@@ -331,10 +331,35 @@ export default function ReviewWorkspace({
   const [filterTab, setFilterTab] = useState<'open' | 'resolved' | 'all'>('open');
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
-  // Draggable magnetic scrubber state
+  // Draggable magnetic scrubber + interactive scrub-to-pick cluster fan state
   const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [snappedMarkerId, setSnappedMarkerId] = useState<string | null>(null);
+  const [openClusterId, setOpenClusterId] = useState<string | null>(null);
+  const clusterFanRef = useRef<HTMLDivElement | null>(null);
+  const lastClusterPickIdRef = useRef<string | null>(null);
+
+  // Close open cluster fan on outside tap, scroll, or Escape (keeping whatever pin was selected!)
+  useEffect(() => {
+    if (!openClusterId) return;
+    const closeOnOutside = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-cluster-root="true"]')) return;
+      setOpenClusterId(null);
+    };
+    const closeOnScroll = () => setOpenClusterId(null);
+    const closeOnEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenClusterId(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutside);
+    window.addEventListener('scroll', closeOnScroll, { passive: true, capture: true });
+    window.addEventListener('keydown', closeOnEsc);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutside);
+      window.removeEventListener('scroll', closeOnScroll, true);
+      window.removeEventListener('keydown', closeOnEsc);
+    };
+  }, [openClusterId]);
 
   // Mobile-optimized review UX (< lg): single-comment focus mode, fine finger pencil & harmonic keyboard handling
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -584,6 +609,13 @@ export default function ReviewWorkspace({
     setActiveCommentId(null);
   }, []);
 
+  // Clear any abandoned draftPin if user keeps navigating/playing without typing or drawing
+  const clearUnusedDraftPin = useCallback(() => {
+    if (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0) {
+      setDraftPin(null);
+    }
+  }, [draftText, draftFiles.length, draftShapes.length]);
+
   const seekTo = useCallback(
     (sec: number, keepActiveComment = false) => {
       const vid = videoRef.current;
@@ -592,23 +624,26 @@ export default function ReviewWorkspace({
       if (!keepActiveComment) {
         setActiveCommentId(null);
       }
+      clearUnusedDraftPin();
       const clamped = Math.max(0, Math.min(vid.duration || sec, sec));
       vid.currentTime = clamped;
       setCurrentTime(clamped);
     },
-    []
+    [clearUnusedDraftPin]
   );
 
   const togglePlay = useCallback(() => {
     const vid = videoRef.current;
     if (!vid) return;
+    clearUnusedDraftPin();
+    setOpenClusterId(null);
     if (vid.paused) {
       setActiveCommentId(null);
       vid.play();
     } else {
       vid.pause();
     }
-  }, []);
+  }, [clearUnusedDraftPin]);
 
   const stepFrame = useCallback(
     (delta: number) => {
@@ -616,11 +651,12 @@ export default function ReviewWorkspace({
       if (!vid) return;
       vid.pause();
       setActiveCommentId(null);
+      clearUnusedDraftPin();
       const next = Math.max(0, Math.min(vid.duration || 0, vid.currentTime + delta / fps));
       vid.currentTime = next;
       setCurrentTime(next);
     },
-    [fps]
+    [fps, clearUnusedDraftPin]
   );
 
   // Press-and-hold progressive acceleration on frame-step buttons (tap = 1 frame; hold = ramps up to 1x speed)
@@ -711,10 +747,14 @@ export default function ReviewWorkspace({
 
   const handleSetDraftPin = (pt: AnnotationPoint) => {
     setDraftPin(pt);
-    setTimeout(() => composerRef.current?.focus(), 40);
+    // Only auto-focus composer on desktop so mobile tapping never pops the virtual keyboard unexpectedly
+    if (!isMobileViewport) {
+      setTimeout(() => composerRef.current?.focus(), 40);
+    }
   };
 
   const handleSelectComment = (comment: ReviewComment, scrollToMobileCard = false) => {
+    clearUnusedDraftPin();
     setActiveCommentId(comment.id);
     if (asset.media_type === 'video' && comment.timestamp_sec != null) {
       seekTo(comment.timestamp_sec, true);
@@ -1313,24 +1353,60 @@ export default function ReviewWorkspace({
     [filteredComments]
   );
 
-  // Staggered timeline pin layout so close pins (e.g. #1 and #2) never overlap each other
-  const timelinePinsLayout = useMemo(() => {
+  // Smart Cluster Grouping on timeline: nearby pins merge into 1 radial bubble with scrub-to-pick fan!
+  const timelineClusters = useMemo(() => {
     if (duration <= 0) return [];
     const sorted = visibleComments
       .filter((c) => c.timestamp_sec != null)
       .slice()
       .sort((a, b) => (a.timestamp_sec ?? 0) - (b.timestamp_sec ?? 0));
-    const minGapPct = isMobileViewport ? 7.5 : 3.2;
-    let lastRow0Pct = -100;
-    return sorted.map((c) => {
+    const thresholdPct = isMobileViewport ? 8.5 : 4.2;
+    const clusters: Array<{
+      id: string;
+      centerPct: number;
+      items: ReviewComment[];
+    }> = [];
+
+    for (const c of sorted) {
       const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
-      const elevated = pct - lastRow0Pct < minGapPct;
-      if (!elevated) {
-        lastRow0Pct = pct;
+      const last = clusters[clusters.length - 1];
+      if (last) {
+        const lastItem = last.items[last.items.length - 1];
+        const lastPct = Math.max(0, Math.min(100, ((lastItem.timestamp_sec as number) / duration) * 100));
+        if (pct - lastPct < thresholdPct) {
+          last.items.push(c);
+          const avg =
+            last.items.reduce(
+              (acc, item) => acc + Math.max(0, Math.min(100, ((item.timestamp_sec as number) / duration) * 100)),
+              0
+            ) / last.items.length;
+          last.centerPct = avg;
+          continue;
+        }
       }
-      return { comment: c, pct, elevated };
-    });
+      clusters.push({ id: `clu_${c.id}`, centerPct: pct, items: [c] });
+    }
+    return clusters;
   }, [visibleComments, duration, isMobileViewport]);
+
+  // Scrub-to-pick handler inside an opened cluster fan (slide finger or pointer left/right across items!)
+  const selectClusterItemByPointerX = useCallback(
+    (clusterItems: ReviewComment[], clientX: number) => {
+      const fanEl = clusterFanRef.current;
+      if (!fanEl || clusterItems.length === 0) return;
+      const rect = fanEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rel = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+      const idx = Math.floor(rel * clusterItems.length);
+      const picked = clusterItems[idx];
+      if (picked && picked.id !== lastClusterPickIdRef.current) {
+        lastClusterPickIdRef.current = picked.id;
+        handleSelectComment(picked, false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [duration, asset.media_type, filterTab]
+  );
 
   // Mobile single-comment view: ordered list + currently focused card
   const mobileOrderedComments = useMemo(
@@ -2309,63 +2385,61 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Draggable Magnetic Scrubber with Anti-Overlap Chronological Badges (1, 2, 3... left-to-right) */}
-                <div className="relative pt-12 md:pt-11 pb-2.5 select-none">
-                  {/* Dedicated 2-Tier Marker Lane well ABOVE the track so nearby pins (#1 & #2) stay separated */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-10 md:h-9">
-                    {timelinePinsLayout.map(({ comment: c, pct, elevated }) => {
-                      const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
-                      const isDraftMarker = Boolean(c.is_ai_draft);
-                      const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
-                      const chronoNum = timelineNumberMap[c.id];
-                      const tailColor = isActive
-                        ? '#FFFFFF'
-                        : c.resolved
-                          ? '#34D399'
-                          : isDraftMarker
-                            ? '#FFC557'
-                            : '#FF6F57';
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectComment(c, true);
-                          }}
-                          style={{ left: `${pct}%` }}
-                          title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
-                          className={`pointer-events-auto absolute -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
-                            elevated ? 'bottom-4 md:bottom-3.5' : 'bottom-0'
-                          } ${isActive ? 'z-30 scale-115' : elevated ? 'z-20 hover:z-30 hover:scale-115' : 'z-10 hover:z-30 hover:scale-115'}`}
-                        >
-                          <span
-                            className={`flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-md text-[10.5px] md:text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
-                              isActive
-                                ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
-                                : isDraftMarker
-                                  ? 'bg-[#12162A] text-[#FFC557] border border-[#FFC557]/80'
-                                  : c.resolved
-                                    ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/60'
-                                    : 'bg-[#FF6F57] text-white border border-white/50'
+                {/* Draggable Magnetic Scrubber with Zero-Overlap Radial Cluster Bubbles + Scrub-to-Pick Fan */}
+                <div className="relative pt-11 md:pt-10 pb-2.5 select-none">
+                  {/* Single Clean Marker Lane ABOVE the track — nearby pins group into a radial bubble that fans open! */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-9 md:h-8">
+                    {timelineClusters.map((cluster) => {
+                      // CASE 1: Standalone Pin (no neighbors close by)
+                      if (cluster.items.length === 1) {
+                        const c = cluster.items[0];
+                        const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
+                        const isDraftMarker = Boolean(c.is_ai_draft);
+                        const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
+                        const chronoNum = timelineNumberMap[c.id];
+                        const tailColor = isActive
+                          ? '#FFFFFF'
+                          : c.resolved
+                            ? '#34D399'
+                            : isDraftMarker
+                              ? '#FFC557'
+                              : '#FF6F57';
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenClusterId(null);
+                              handleSelectComment(c, true);
+                            }}
+                            style={{ left: `${cluster.centerPct}%` }}
+                            title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
+                            className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
+                              isActive ? 'z-30 scale-115' : 'z-10 hover:z-30 hover:scale-115'
                             }`}
                           >
-                            {isDraftMarker ? (
-                              <Clapperboard className="w-3 h-3" />
-                            ) : c.resolved ? (
-                              <Check className="w-3 h-3 stroke-[3]" />
-                            ) : chronoNum != null ? (
-                              chronoNum
-                            ) : (
-                              <MessageSquare className="w-2.5 h-2.5" />
-                            )}
-                          </span>
-                          {elevated ? (
                             <span
-                              className="w-[1.5px] h-3.5 rounded-full opacity-80"
-                              style={{ backgroundColor: tailColor }}
-                            />
-                          ) : (
+                              className={`flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-md text-[10.5px] md:text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
+                                isActive
+                                  ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
+                                  : isDraftMarker
+                                    ? 'bg-[#12162A] text-[#FFC557] border border-[#FFC557]/80'
+                                    : c.resolved
+                                      ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/60'
+                                      : 'bg-[#FF6F57] text-white border border-white/50'
+                              }`}
+                            >
+                              {isDraftMarker ? (
+                                <Clapperboard className="w-3 h-3" />
+                              ) : c.resolved ? (
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              ) : chronoNum != null ? (
+                                chronoNum
+                              ) : (
+                                <MessageSquare className="w-2.5 h-2.5" />
+                              )}
+                            </span>
                             <svg
                               width="8"
                               height="5"
@@ -2374,8 +2448,190 @@ export default function ReviewWorkspace({
                             >
                               <path d="M4 5L0 0H8L4 5Z" fill={tailColor} />
                             </svg>
+                          </button>
+                        );
+                      }
+
+                      // CASE 2: Multi-Pin Cluster Bubble (with N radial spokes + scrub-to-pick interactive fan!)
+                      const isOpen = openClusterId === cluster.id;
+                      const activeItemInCluster = cluster.items.find(
+                        (item) => item.id === activeCommentId || item.id === snappedMarkerId
+                      );
+                      const hasOnlyResolved = cluster.items.every((item) => item.resolved);
+                      const spokeCount = Math.min(cluster.items.length, 6);
+                      const fanAlignClass =
+                        cluster.centerPct < 24
+                          ? 'left-0'
+                          : cluster.centerPct > 76
+                            ? 'right-0'
+                            : 'left-1/2 -translate-x-1/2';
+
+                      return (
+                        <div
+                          key={cluster.id}
+                          data-cluster-root="true"
+                          style={{ left: `${cluster.centerPct}%` }}
+                          className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 flex flex-col items-center ${
+                            isOpen ? 'z-40' : activeItemInCluster ? 'z-30' : 'z-20 hover:z-30'
+                          }`}
+                        >
+                          {/* Opened Scrub-to-Pick Horizontal Fan right above the bubble */}
+                          {isOpen && (
+                            <div
+                              ref={clusterFanRef}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                                selectClusterItemByPointerX(cluster.items, e.clientX);
+                              }}
+                              onPointerMove={(e) => {
+                                if (e.buttons === 0 && e.pointerType === 'mouse') return;
+                                e.stopPropagation();
+                                selectClusterItemByPointerX(cluster.items, e.clientX);
+                              }}
+                              className={`absolute bottom-full mb-2 ${fanAlignClass} flex items-center gap-1 rounded-2xl border border-[#FFC557]/45 bg-[#101426]/96 backdrop-blur-xl p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.85)] touch-none`}
+                            >
+                              {cluster.items.map((item) => {
+                                const selected = item.id === activeCommentId;
+                                const num = timelineNumberMap[item.id];
+                                const isDraft = Boolean(item.is_ai_draft);
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onMouseEnter={() => {
+                                      if (!isMobileViewport) {
+                                        handleSelectComment(item, false);
+                                      }
+                                    }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectComment(item, true);
+                                    }}
+                                    className={`inline-flex flex-col items-center justify-center min-w-[42px] px-2 py-1 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                                      selected
+                                        ? 'bg-[#FF6F57] border-white text-white scale-105 shadow-md'
+                                        : isDraft
+                                          ? 'bg-[#171D35] border-[#FFC557]/45 text-[#FFC557] hover:bg-[#1E2646]'
+                                          : item.resolved
+                                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                            : 'bg-white/[0.06] border-white/10 text-zinc-200 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    <span className="leading-none flex items-center gap-0.5">
+                                      {isDraft ? (
+                                        <Clapperboard className="w-3 h-3" />
+                                      ) : (
+                                        <span>{num ?? '•'}</span>
+                                      )}
+                                    </span>
+                                    <span
+                                      className={`font-mono text-[9.5px] mt-0.5 leading-none ${
+                                        selected ? 'text-white/90' : 'text-zinc-400'
+                                      }`}
+                                    >
+                                      {formatTimecode(item.timestamp_sec as number)}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
-                        </button>
+
+                          {/* Radial Cluster Bubble (with N subtle outward spokes — 2 spokes for 2, 3 for 3, etc.) */}
+                          <button
+                            type="button"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              lastClusterPickIdRef.current = null;
+                              if (isOpen) {
+                                setOpenClusterId(null);
+                                return;
+                              }
+                              setOpenClusterId(cluster.id);
+                              // Immediately preview the first or active comment in the cluster
+                              const initial = activeItemInCluster || cluster.items[0];
+                              if (initial) {
+                                lastClusterPickIdRef.current = initial.id;
+                                handleSelectComment(initial, false);
+                              }
+                              if (e.pointerType !== 'mouse') {
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                              }
+                            }}
+                            onPointerMove={(e) => {
+                              if (!isOpen || e.pointerType === 'mouse') return;
+                              e.stopPropagation();
+                              selectClusterItemByPointerX(cluster.items, e.clientX);
+                            }}
+                            onPointerUp={(e) => {
+                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                              }
+                            }}
+                            title={`${cluster.items.length} comentarios agrupados aquí — toca o desliza para elegir`}
+                            className="relative flex flex-col items-center cursor-pointer touch-none group/clu"
+                          >
+                            {/* Subtle radial spokes matching exact item count */}
+                            <svg
+                              width="38"
+                              height="28"
+                              viewBox="0 0 38 28"
+                              className="pointer-events-none absolute -top-[5px] left-1/2 -translate-x-1/2 overflow-visible"
+                            >
+                              {Array.from({ length: spokeCount }).map((_, idx) => {
+                                // Spread spokes cleanly on upper-left to upper-right arc (-145° to -35°)
+                                const spreadDeg =
+                                  spokeCount === 2
+                                    ? idx === 0
+                                      ? -142
+                                      : -38
+                                    : -150 + (idx / (spokeCount - 1)) * 120;
+                                const rad = (spreadDeg * Math.PI) / 180;
+                                const x1 = 19 + Math.cos(rad) * 11;
+                                const y1 = 16 + Math.sin(rad) * 11;
+                                const x2 = 19 + Math.cos(rad) * 17;
+                                const y2 = 16 + Math.sin(rad) * 17;
+                                return (
+                                  <line
+                                    key={idx}
+                                    x1={x1}
+                                    y1={y1}
+                                    x2={x2}
+                                    y2={y2}
+                                    stroke={isOpen || activeItemInCluster ? '#FFC557' : '#FF6F57'}
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    opacity={isOpen ? 1 : 0.85}
+                                  />
+                                );
+                              })}
+                            </svg>
+
+                            <span
+                              className={`relative flex items-center justify-center w-6 h-6 md:w-5.5 md:h-5.5 rounded-full text-[10.5px] font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.75)] transition ${
+                                isOpen || activeItemInCluster
+                                  ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110'
+                                  : hasOnlyResolved
+                                    ? 'bg-emerald-500 text-[#071610] border border-emerald-200/70'
+                                    : 'bg-[#171D35] text-[#FFC557] border-2 border-[#FF6F57] group-hover/clu:scale-110'
+                              }`}
+                            >
+                              {cluster.items.length}
+                            </span>
+                            <svg
+                              width="8"
+                              height="5"
+                              viewBox="0 0 8 5"
+                              className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                            >
+                              <path
+                                d="M4 5L0 0H8L4 5Z"
+                                fill={isOpen || activeItemInCluster ? '#FFFFFF' : '#FF6F57'}
+                              />
+                            </svg>
+                          </button>
+                        </div>
                       );
                     })}
                   </div>

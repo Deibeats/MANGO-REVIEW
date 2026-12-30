@@ -224,35 +224,67 @@ export default function AnnotationOverlay({
         {drawingShape && renderSvgShape(drawingShape, 0.95)}
       </svg>
 
-      {/* Existing comment pins (exact frame match or active selected comment) */}
+      {/* Existing comment pins (exact frame match or active selected comment) + compact change caption */}
       {visibleComments.map((comment) => {
         if (comment.pin_x == null || comment.pin_y == null) return null;
         const isActive = comment.id === activeCommentId;
         const displayNum = timelineNumbers?.[comment.id] ?? comment.pin_number;
+        const cleanCaption = comment.body
+          .replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const showCaptionLeft = comment.pin_x > 0.56;
+        const showCaptionAlways = isActive || visibleComments.length === 1;
         return (
-          <button
+          <div
             key={comment.id}
-            type="button"
             data-pin-badge="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectComment(comment);
-            }}
             style={{
               left: `${comment.pin_x * 100}%`,
               top: `${comment.pin_y * 100}%`,
             }}
-            title={`#${displayNum ?? ''} ${comment.author_name}: ${comment.body}`}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shadow-xl border-2 transition cursor-pointer ${
-              isActive
-                ? 'bg-[#FFC557] text-[#14172E] border-white scale-115 z-20 ring-4 ring-[#FF6F57]/50'
-                : comment.resolved
-                  ? 'bg-emerald-500/85 text-[#14172E] border-white/85 opacity-80 hover:opacity-100'
-                  : 'bg-[#FF6F57] text-white border-white hover:scale-110'
+            className={`group/pin absolute -translate-x-1/2 -translate-y-1/2 ${
+              isActive ? 'z-30' : 'z-20 hover:z-30'
             }`}
           >
-            {displayNum ?? '•'}
-          </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectComment(comment);
+              }}
+              title={`#${displayNum ?? ''} ${comment.author_name}: ${cleanCaption}`}
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-bold shadow-xl border-2 transition cursor-pointer ${
+                isActive
+                  ? 'bg-[#FFC557] text-[#14172E] border-white scale-110 ring-4 ring-[#FF6F57]/50'
+                  : comment.resolved
+                    ? 'bg-emerald-500/85 text-[#14172E] border-white/85 opacity-80 hover:opacity-100'
+                    : 'bg-[#FF6F57] text-white border-white hover:scale-110'
+              }`}
+            >
+              {displayNum ?? '•'}
+            </button>
+
+            {/* Compact floating change caption right next to the pin (desktop & mobile) */}
+            {cleanCaption && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectComment(comment);
+                }}
+                className={`absolute top-1/2 -translate-y-1/2 ${
+                  showCaptionLeft ? 'right-full mr-2 text-right' : 'left-full ml-2 text-left'
+                } max-w-[145px] sm:max-w-[215px] rounded-lg border border-[#FFC557]/40 bg-[#0B0E1C]/90 backdrop-blur-md px-2 py-1 text-[10px] sm:text-[11px] font-medium leading-snug text-zinc-100 shadow-[0_6px_18px_rgba(0,0,0,0.75)] transition-opacity cursor-pointer ${
+                  showCaptionAlways
+                    ? 'opacity-100'
+                    : 'pointer-events-none opacity-0 group-hover/pin:opacity-100 group-hover/pin:pointer-events-auto'
+                }`}
+              >
+                <span className="line-clamp-2">{cleanCaption}</span>
+              </button>
+            )}
+          </div>
         );
       })}
 
