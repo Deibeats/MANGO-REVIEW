@@ -1076,6 +1076,19 @@ export async function toggleCommentResolved(
   return { id: commentId, resolved, resolved_by: by, resolved_at: now };
 }
 
+export async function updateCommentBody(
+  commentId: string,
+  body: string
+): Promise<{ id: string; body: string } | null> {
+  const db = await getDb();
+  const existing = await db.get('SELECT id FROM comments WHERE id = ?', [commentId]);
+  if (!existing) return null;
+  const clean = body.trim();
+  if (!clean) return null;
+  await db.run('UPDATE comments SET body = ? WHERE id = ?', [clean, commentId]);
+  return { id: commentId, body: clean };
+}
+
 export async function deleteComment(commentId: string): Promise<void> {
   const db = await getDb();
   await db.run('DELETE FROM comments WHERE id = ?', [commentId]);

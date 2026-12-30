@@ -54,6 +54,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
   let pageNumber: number | null = null;
   let pinX: number | null = null;
   let pinY: number | null = null;
+  let isAiDraft = false;
+  let aiCategory: string | null = null;
   let annotations: AnnotationShape[] = [];
   const uploadedAttachments: Array<{
     original_filename: string;
@@ -116,6 +118,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
       page_number?: number | null;
       pin_x?: number | null;
       pin_y?: number | null;
+      is_ai_draft?: boolean;
+      ai_category?: string | null;
       annotations?: AnnotationShape[];
       attachments?: Array<{
         original_filename: string;
@@ -133,6 +137,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
     pageNumber = json.page_number ?? null;
     pinX = json.pin_x ?? null;
     pinY = json.pin_y ?? null;
+    isAiDraft = access.isStudio && Boolean(json.is_ai_draft);
+    aiCategory = access.isStudio && typeof json.ai_category === 'string' ? json.ai_category : null;
     annotations = json.annotations || [];
     if (Array.isArray(json.attachments)) {
       uploadedAttachments.push(...json.attachments);
@@ -156,6 +162,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
     page_number: Number.isFinite(pageNumber as number) ? pageNumber : null,
     pin_x: Number.isFinite(pinX as number) ? pinX : null,
     pin_y: Number.isFinite(pinY as number) ? pinY : null,
+    is_ai_draft: isAiDraft,
+    ai_category: aiCategory,
     annotations,
     attachments: uploadedAttachments,
   });

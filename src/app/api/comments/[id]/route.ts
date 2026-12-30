@@ -1,17 +1,37 @@
 import { NextResponse } from 'next/server';
 import { isStudioAuthenticated } from '@/lib/auth';
-import { deleteComment, toggleCommentResolved } from '@/lib/db';
+import { deleteComment, toggleCommentResolved, updateCommentBody } from '@/lib/db';
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => ({}))) as {
     resolved?: boolean;
     resolved_by?: string;
+    body?: string;
   };
-  if (typeof body.resolved !== 'boolean') {
-    return NextResponse.json({ error: 'Campo resolved requerido' }, { status: 400 });
-  }
   const isStudio = await isStudioAuthenticated();
+
+  // Edit comment body text (Studio only)
+  if (typeof body.body === 'string') {
+    if (!isStudio) {
+      return NextResponse.json({ error: 'Solo el equipo MANGOAMARGO puede editar comentarios' }, { status: 403 });
+    }
+    const clean = body.body.trim();
+    if (!clean) {
+      return NextResponse.json({ error: 'El comentario no puede quedar vacío' }, { status: 400 });
+    }
+    const updatedBody = await updateCommentBody(id, clean);
+    if (!updatedBody) {
+      return NextResponse.json({ error: 'Comentario no encontrado' }, { status: 404 });
+    }
+    if (typeof body.resolved !== 'boolean') {
+      return NextResponse.json({ comment: updatedBody });
+    }
+  }
+
+  if (typeof body.resolved !== 'boolean') {
+    return NextResponse.json({ error: 'Campo resolved o body requerido' }, { status: 400 });
+  }
   const actor = body.resolved_by?.trim() || (isStudio ? 'MANGOAMARGO' : 'Editor');
   const updated = await toggleCommentResolved(id, body.resolved, actor);
   if (!updated) {

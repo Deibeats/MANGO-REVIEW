@@ -124,7 +124,7 @@ function buildReviewPrompt(input: {
   const clientRules = input.rules.filter((r) => Boolean(r.client_id));
 
   const lines: string[] = [
-    `Eres el Director de Fotografía y Realizador Senior de Control de Calidad (MANGO Director AI) de la agencia MANGOAMARGO (David Blanco).`,
+    `Eres el Director de Fotografía y Realizador Senior de Control de Calidad (Mango AI) de la agencia MANGOAMARGO (David Blanco).`,
     `Vas a revisar la entrega "${input.asset.title}" (${input.version.label}, archivo: ${input.version.original_filename})`,
     `Cliente: ${input.asset.client_name || 'N/D'} | Proyecto: ${input.asset.project_name || 'N/D'} | Tipo: ${input.asset.media_type.toUpperCase()}.`,
   ];
@@ -183,12 +183,27 @@ function buildReviewPrompt(input: {
 
   lines.push(
     '',
+    '=== ESTILO OBLIGATORIO DE CADA NOTA (ULTRA CONCISO Y AL GRANO) ===',
+    '- Escribe como un director ocupado dando notas rápidas y clarísimas a su editor. NADA de párrafos largos ni explicaciones redundantes.',
+    '- Estructura SIEMPRE en 2 líneas cortas (salto de línea \\n entre ellas):',
+    '  Línea 1 — VEREDICTO INMEDIATO (2 a 5 palabras): usa etiquetas directas como:',
+    '    • "Cambiar toma" (cuando el plano en sí no sirve: gente de espaldas, desenfocado, toma muerta)',
+    '    • "Cambiar momento del clip" (cuando el clip es bueno pero el editor dejó segundos muertos/flojos en vez del mejor instante con sonrisa o acción)',
+    '    • "Recortar plano" (cuando dura de más frente al ritmo ~2 s / promedio del video)',
+    '    • "Subir / emparejar voz", "Corregir ortografía", "Estabilizar / cortar inicio", etc.',
+    '  Línea 2 — POR QUÉ / ACCIÓN (máximo 10 a 16 palabras; solo extiéndete un poco más si requiere precisión técnica o rango de tiempo como 00:14–00:18).',
+    '- Ejemplo MALO (muy largo): "Los brigadistas caminando hacia las carpas aparecen casi todos de espaldas durante todo el plano. Como no se aprecian rostros ni una acción clara, funciona mejor sustituirla por una toma donde interactúen o avancen hacia cámara."',
+    '- Ejemplo BUENO (corto y al grano):',
+    '  "Cambiar toma\\nBrigadistas de espaldas sin rostros; usar plano de frente interactuando."',
+    '- Ejemplo BUENO 2:',
+    '  "Cambiar momento del clip\\nEntra 1 s antes de la sonrisa; recorrer el in para abrir directo en la expresión."',
+    '',
     '=== FORMATO DE RESPUESTA OBLIGATORIO ===',
     'Devuelve únicamente un JSON válido con:',
-    '- "summary": resumen ejecutivo breve (2–3 líneas máximo) desde la perspectiva de Director de Fotografía y Editor (qué funciona bien en el corte y cuál es la principal oportunidad de mejora).',
-    '- "findings": arreglo ordenado cronológicamente con entre 2 y 10 hallazgos de ALTO IMPACTO REAL (priorizando encuadre, rostros, acción en escena, cámara/foco y ritmo editorial; nunca inventes errores menores para rellenar).',
+    '- "summary": resumen ejecutivo breve (máx. 2 líneas) desde la perspectiva de Director de Fotografía y Editor.',
+    '- "findings": arreglo ordenado cronológicamente con entre 2 y 10 hallazgos de ALTO IMPACTO REAL (priorizando encuadre, rostros, mejor momento del clip, ritmo ~2 s y audio parejo; nunca inventes errores menores para rellenar).',
     input.asset.media_type === 'video'
-      ? '  Cada hallazgo debe incluir "timestamp_sec" (segundo exacto donde ocurre el plano/corte), "category" (Encuadre / Rostros | Acción / Toma | Cámara / Foco | Ritmo / Corte | Audio | Color / S-Log3 | Marca / EPP | Gráficos / Texto), "severity" ("alta" | "media" | "baja") y "comment" (nota directa y accionable de 1–2 frases en español de México indicando qué pasa en la toma y qué ajuste concreto hacer, sin prefijos entre corchetes).'
+      ? '  Cada hallazgo debe incluir "timestamp_sec" (segundo exacto donde ocurre el plano/corte), "category" (Encuadre / Rostros | Acción / Toma | Cámara / Foco | Ritmo / Corte | Audio | Color / S-Log3 | Marca / EPP | Gráficos / Texto), "severity" ("alta" | "media" | "baja") y "comment" (siguiendo estrictamente el formato ultra conciso de 2 líneas: Veredicto\\nMotivo breve, sin prefijos entre corchetes).'
       : input.asset.media_type === 'pdf'
         ? '  Cada hallazgo debe incluir "page_number" (número de página 1-indexado), "timestamp_sec": null, "category", "severity" y "comment".'
         : '  Cada hallazgo debe incluir "timestamp_sec": null, "category", "severity" y "comment".'

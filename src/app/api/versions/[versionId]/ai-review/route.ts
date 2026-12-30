@@ -19,7 +19,7 @@ export const maxDuration = 300;
 export async function POST(req: Request, ctx: { params: Promise<{ versionId: string }> }) {
   if (!(await isStudioAuthenticated())) {
     return NextResponse.json(
-      { error: 'Solo el equipo MANGOAMARGO (Studio) puede ejecutar Director AI.' },
+      { error: 'Solo el equipo MANGOAMARGO (Studio) puede ejecutar Mango AI.' },
       { status: 403 }
     );
   }
@@ -92,7 +92,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
           const cleanComment = f.comment.replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '').trim();
           await createComment({
             version_id: versionId,
-            author_name: 'Director AI',
+            author_name: 'Mango AI',
             author_role: 'studio',
             body: cleanComment || f.comment,
             timestamp_sec: f.timestamp_sec,
