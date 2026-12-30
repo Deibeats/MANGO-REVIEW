@@ -27,6 +27,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  Link2,
   Lock,
   MapPin,
   MessageSquare,
@@ -2716,6 +2717,22 @@ export default function Zinc75StoryboardClient() {
               <ExternalLink className="h-3.5 w-3.5 text-[#FFC557]" />
               <span className="hidden sm:inline">Catálogo</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}${window.location.pathname}`;
+                navigator.clipboard
+                  ?.writeText(url)
+                  .then(() => showToast('Enlace del storyboard copiado'))
+                  .catch(() => showToast('Copia la URL desde tu navegador'));
+              }}
+              className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-[#FFC557] active:scale-[0.97] cursor-pointer shrink-0"
+              title="Copiar enlace del storyboard"
+              aria-label="Copiar enlace del storyboard"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
 
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button

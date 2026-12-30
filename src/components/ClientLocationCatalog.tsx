@@ -891,11 +891,11 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex h-8 w-8 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] sm:px-3 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:text-white cursor-pointer"
-              title="Copiar enlace directo"
+              className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-white/12 bg-white/[0.05] text-zinc-300 transition hover:border-white/30 hover:text-[#FFC557] cursor-pointer shrink-0"
+              title="Copiar enlace público del catálogo"
+              aria-label="Copiar enlace público del catálogo"
             >
-              <Link2 className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span className="hidden md:inline">Enlace</span>
+              <Link2 className="h-3.5 w-3.5" />
             </button>
 
             <button
