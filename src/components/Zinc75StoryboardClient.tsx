@@ -630,6 +630,7 @@ const SPEAKER_ACCENT: Record<string, string> = {
 
 const REVIEWER_NAME_KEY = 'mango_storyboard_reviewer_name';
 const LOCAL_STATE_KEY = `mango_storyboard_state_${STORYBOARD_META.slug}`;
+const EMPTY_PLANO_ID = '__EMPTY__';
 
 function formatShortDate(iso: string): string {
   if (!iso) return '';
@@ -1086,7 +1087,31 @@ export default function Zinc75StoryboardClient({
     [getEffectiveOptions, shotStates]
   );
 
-  // Always-On Sequence resolver: every Toma naturally has 1, 2, or 3 ordered planos
+  // Editor slot resolver: preserves explicit empty placeholders ("__EMPTY__") left by clicking "No aquí"
+  const getEditorSlots = useCallback(
+    (shot: StoryboardShot): Array<EffectiveShotOption | null> => {
+      const allOpts = getEffectiveOptions(shot);
+      const savedSeq = shotExtras[shot.id]?.sequenceOptionIds;
+      if (Array.isArray(savedSeq) && savedSeq.length > 0) {
+        return savedSeq
+          .slice(0, 3)
+          .map((id) => (id === EMPTY_PLANO_ID ? null : allOpts.find((o) => o.id === id) || null));
+      }
+      const defIds = shot.defaultSequenceIds || [];
+      if (defIds.length > 0) {
+        const resolved = defIds
+          .map((id) => allOpts.find((o) => o.id === id) || null)
+          .filter((o): o is EffectiveShotOption => Boolean(o))
+          .slice(0, 3);
+        if (resolved.length > 0) return resolved;
+      }
+      const { option: singleOpt } = getActiveOption(shot);
+      return singleOpt ? [singleOpt] : allOpts.slice(0, 1);
+    },
+    [getActiveOption, getEffectiveOptions, shotExtras]
+  );
+
+  // Always-On Sequence resolver: every Toma naturally has 1, 2, or 3 ordered planos (filters out empty placeholders for Storyboard/PDF views)
   const getActiveSequence = useCallback(
     (
       shot: StoryboardShot
@@ -1101,7 +1126,9 @@ export default function Zinc75StoryboardClient({
         savedSeq !== undefined && savedSeq !== null
           ? savedSeq
           : shot.defaultSequenceIds || [];
+      const hasExplicitEmpty = Array.isArray(savedSeq) && savedSeq.includes(EMPTY_PLANO_ID);
       const resolved = rawIds
+        .filter((id) => id !== EMPTY_PLANO_ID)
         .map((id) => allOpts.find((o) => o.id === id))
         .filter((o): o is EffectiveShotOption => Boolean(o))
         .slice(0, 3);
@@ -1110,6 +1137,9 @@ export default function Zinc75StoryboardClient({
       }
       if (resolved.length === 1) {
         return { isSequence: false, sequenceOptions: resolved, activePlanos: resolved };
+      }
+      if (hasExplicitEmpty) {
+        return { isSequence: false, sequenceOptions: [], activePlanos: [] };
       }
       const { option: singleOpt } = getActiveOption(shot);
       const fallback = singleOpt ? [singleOpt] : allOpts.slice(0, 1);
@@ -1623,8 +1653,9 @@ export default function Zinc75StoryboardClient({
   );
 
   const handleToggleExcludeHere = useCallback(
-    (shot: StoryboardShot, opt?: EffectiveShotOption) => {
+    (shot: StoryboardShot, opt?: EffectiveShotOption, slotIdx?: number) => {
       if (!opt) return;
+      pushUndoSnapshot(shot.id, `Quitó "${opt.label}" en ${shot.id}`);
       requireReviewerName(async (author) => {
         const now = new Date().toISOString();
         const curExtra = shotExtras[shot.id] || {
@@ -1635,57 +1666,39 @@ export default function Zinc75StoryboardClient({
         };
         const alreadyExcluded = curExtra.excludedOptionIds.includes(opt.id);
         const nextExcluded = alreadyExcluded
-          ? curExtra.excludedOptionIds.filter((id) => id !== opt.id)
+          ? curExtra.excludedOptionIds
           : [...curExtra.excludedOptionIds, opt.id];
 
-        const allOpts = getEffectiveOptions(shot);
-        const nextIdx = !alreadyExcluded
-          ? findNextCleanOptionIndex(shot, allOpts, nextExcluded)
-          : null;
+        // Replace this exact slot with an empty dropzone placeholder ("Arrastra aquí desde el catálogo")!
+        const curSlots = getEditorSlots(shot);
+        const curIds = curSlots.map((s) => (s ? s.id : EMPTY_PLANO_ID));
+        const targetPos =
+          typeof slotIdx === 'number' && slotIdx >= 0 && slotIdx < curIds.length
+            ? slotIdx
+            : curIds.indexOf(opt.id);
+        const nextSeqIds =
+          targetPos >= 0
+            ? curIds.map((id, idx) => (idx === targetPos ? EMPTY_PLANO_ID : id))
+            : curIds.length > 0
+              ? curIds
+              : [EMPTY_PLANO_ID];
 
         const nextExtrasMap = {
           ...shotExtras,
           [shot.id]: {
             ...curExtra,
             excludedOptionIds: nextExcluded,
+            sequenceOptionIds: nextSeqIds,
             updatedBy: author,
             updatedAt: now,
           },
         };
         setShotExtras(nextExtrasMap);
+        persistLocalCache(shotStates, commentsByShot, undefined, undefined, nextExtrasMap);
 
-        let nextShotStatesMap = shotStates;
-        if (nextIdx !== null) {
-          const curSt = shotStates[shot.id] || {
-            selectedOptionIdx: 0,
-            approvalStatus: 'pending' as ApprovalStatus,
-            updatedBy: author,
-            updatedAt: now,
-          };
-          nextShotStatesMap = {
-            ...shotStates,
-            [shot.id]: {
-              ...curSt,
-              selectedOptionIdx: nextIdx,
-              updatedBy: author,
-              updatedAt: now,
-            },
-          };
-          setShotStates(nextShotStatesMap);
-        }
-        persistLocalCache(nextShotStatesMap, commentsByShot, undefined, undefined, nextExtrasMap);
-
-        const summary = alreadyExcluded
-          ? `Restauró "${opt.label}" en ${shot.id}`
-          : `Marcó "No usar aquí" en ${shot.id} para "${opt.label}"${
-              nextIdx !== null ? ` (cambió automáticamente a ${allOpts[nextIdx]?.label})` : ''
-            }`;
+        const summary = `Quitó "${opt.label}" del Plano ${targetPos >= 0 ? targetPos + 1 : 1} en ${shot.id} (No usar aquí)`;
         showToast(
-          alreadyExcluded
-            ? `${opt.label} restaurada en ${shot.id}`
-            : nextIdx !== null
-              ? `Descartada en ${shot.id} · cambió a ${allOpts[nextIdx]?.label}`
-              : `${opt.label} descartada en ${shot.id} (sigue disponible en el catálogo)`
+          `Toma quitada del Plano ${targetPos >= 0 ? targetPos + 1 : 1} · Arrastra una nueva desde el catálogo`
         );
 
         try {
@@ -1698,7 +1711,7 @@ export default function Zinc75StoryboardClient({
                 shotId: shot.id,
                 addedCatalogIds: curExtra.addedCatalogIds,
                 excludedOptionIds: nextExcluded,
-                ...(nextIdx !== null ? { selectedOptionIdx: nextIdx } : {}),
+                sequenceOptionIds: nextSeqIds,
                 extraActionSummary: summary,
                 updatedBy: author,
               }),
@@ -1718,8 +1731,7 @@ export default function Zinc75StoryboardClient({
     },
     [
       commentsByShot,
-      findNextCleanOptionIndex,
-      getEffectiveOptions,
+      getEditorSlots,
       persistLocalCache,
       pushUndoSnapshot,
       requireReviewerName,
@@ -1872,27 +1884,32 @@ export default function Zinc75StoryboardClient({
     return items;
   }, [shotExtras]);
 
-  // Pick / Drop an AI-recreated still from the Catalog into Plano 1, 2, or 3
+  // Pick / Drop an AI-recreated still from the Catalog into Plano 1, 2, or 3 (fills empty slots first!)
   const handlePickAiStill = useCallback(
     (shot: StoryboardShot, aiOptionId: string, targetSlotIdx?: number) => {
       if (!aiOptionId.startsWith('ai-still::')) return;
-      const { activePlanos } = getActiveSequence(shot);
-      const currentIds = activePlanos.map((p) => p.id);
+      const curIds = getEditorSlots(shot).map((p) => (p ? p.id : EMPTY_PLANO_ID));
       let nextSeq: string[];
       if (typeof targetSlotIdx === 'number' && targetSlotIdx >= 0 && targetSlotIdx < 3) {
-        nextSeq = [...currentIds];
+        nextSeq = [...curIds];
         if (targetSlotIdx < nextSeq.length) {
           nextSeq[targetSlotIdx] = aiOptionId;
         } else {
           nextSeq.push(aiOptionId);
         }
-      } else if (currentIds.includes(aiOptionId)) {
+      } else if (curIds.includes(aiOptionId)) {
         showToast('Esa recreación IA ya está en esta toma');
         return;
-      } else if (currentIds.length < 3) {
-        nextSeq = [...currentIds, aiOptionId];
       } else {
-        nextSeq = [aiOptionId, ...currentIds.slice(1, 3)];
+        const firstEmpty = curIds.indexOf(EMPTY_PLANO_ID);
+        if (firstEmpty >= 0) {
+          nextSeq = [...curIds];
+          nextSeq[firstEmpty] = aiOptionId;
+        } else if (curIds.length < 3) {
+          nextSeq = [...curIds, aiOptionId];
+        } else {
+          nextSeq = [aiOptionId, ...curIds.slice(1, 3)];
+        }
       }
       saveShotSequence(
         shot,
@@ -1901,7 +1918,7 @@ export default function Zinc75StoryboardClient({
         `Recreación IA colocada en ${shot.id} ✓`
       );
     },
-    [getActiveSequence, saveShotSequence, showToast]
+    [getEditorSlots, saveShotSequence, showToast]
   );
 
   // Remove an AI-recreated still from the persistent Catalog (__AI_CATALOG__)
@@ -2486,34 +2503,38 @@ export default function Zinc75StoryboardClient({
           targetIdx = existingOpts.length;
         }
 
-        // Always-on Sequence: support dropping directly into Slot 1, 2, or 3 OR clicking to append
-        const { activePlanos } = getActiveSequence(shot);
-        const curSeqIds = activePlanos.map((o) => o.id);
+        // Always-on Sequence: support dropping directly into Slot 1, 2, or 3 OR clicking to fill first empty slot / append
+        const curSeqIds = getEditorSlots(shot).map((o) => (o ? o.id : EMPTY_PLANO_ID));
         let nextSeqIds: string[];
 
         if (typeof targetSlotIdx === 'number' && targetSlotIdx >= 0 && targetSlotIdx < 3) {
-          const filtered = curSeqIds.filter((id) => id !== pickedOptId);
           if (targetSlotIdx < curSeqIds.length) {
-            // Replace target slot cleanly (or move if it was already in another slot)
             const copy = [...curSeqIds];
             const prevPos = copy.indexOf(pickedOptId);
-            if (prevPos >= 0) {
-              copy.splice(prevPos, 1);
-              copy.splice(Math.min(targetSlotIdx, copy.length), 0, pickedOptId);
-              nextSeqIds = copy.slice(0, 3);
+            if (prevPos >= 0 && prevPos !== targetSlotIdx) {
+              copy[prevPos] = copy[targetSlotIdx];
+              copy[targetSlotIdx] = pickedOptId;
             } else {
               copy[targetSlotIdx] = pickedOptId;
-              nextSeqIds = copy.slice(0, 3);
             }
+            nextSeqIds = copy.slice(0, 3);
           } else {
+            const filtered = curSeqIds.filter((id) => id !== pickedOptId);
             nextSeqIds = [...filtered, pickedOptId].slice(0, 3);
           }
         } else if (curSeqIds.includes(pickedOptId)) {
           nextSeqIds = curSeqIds;
-        } else if (curSeqIds.length < 3) {
-          nextSeqIds = [...curSeqIds, pickedOptId];
         } else {
-          nextSeqIds = [curSeqIds[0], curSeqIds[1], pickedOptId];
+          const firstEmpty = curSeqIds.indexOf(EMPTY_PLANO_ID);
+          if (firstEmpty >= 0) {
+            const copy = [...curSeqIds];
+            copy[firstEmpty] = pickedOptId;
+            nextSeqIds = copy.slice(0, 3);
+          } else if (curSeqIds.length < 3) {
+            nextSeqIds = [...curSeqIds, pickedOptId];
+          } else {
+            nextSeqIds = [curSeqIds[0], curSeqIds[1], pickedOptId];
+          }
         }
 
         const nextExtrasMap = {
@@ -2581,6 +2602,7 @@ export default function Zinc75StoryboardClient({
     [
       commentsByShot,
       getActiveSequence,
+      getEditorSlots,
       getEffectiveOptions,
       persistLocalCache,
       pushUndoSnapshot,
@@ -5643,6 +5665,7 @@ export default function Zinc75StoryboardClient({
             {(() => {
               const effPickerShot = getEffectiveShot(activePickerShot);
               const { activePlanos } = getActiveSequence(activePickerShot);
+              const editorSlots = getEditorSlots(activePickerShot);
               const shotIdx = STORYBOARD_SHOTS.findIndex((s) => s.id === activePickerShot.id);
               const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === activePickerShot.sceneId);
               const sceneTheme = parentScene ? SCENE_THEMES[parentScene.theme] : SCENE_THEMES.amber;
@@ -5913,13 +5936,15 @@ export default function Zinc75StoryboardClient({
                       </div>
 
                       {[0, 1, 2].map((slotIdx) => {
-                        const plano = activePlanos[slotIdx];
+                        const isExistingSlot = slotIdx < editorSlots.length;
+                        const plano = isExistingSlot ? editorSlots[slotIdx] : null;
+                        const isClearedSlot = isExistingSlot && plano === null;
                         const isOver = dragOverSlotIdx === slotIdx;
                         const isDraggingInternal =
                           draggingSeqChip?.shotId === activePickerShot.id &&
                           draggingSeqChip.fromIdx === slotIdx;
-                        const isAddingSlot = !plano && slotIdx === activePlanos.length;
-                        const isFutureSlot = !plano && slotIdx > activePlanos.length;
+                        const isAddingSlot = !isExistingSlot && slotIdx === editorSlots.length;
+                        const isFutureSlot = !isExistingSlot && slotIdx > editorSlots.length;
                         const isSpotlighted = hoveredBeatIdx !== null && hoveredBeatIdx === slotIdx;
                         const isDimmedByBeatHover =
                           hoveredBeatIdx !== null && hoveredBeatIdx !== slotIdx;
@@ -6030,9 +6055,9 @@ export default function Zinc75StoryboardClient({
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        handleToggleExcludeHere(activePickerShot, plano);
+                                        handleToggleExcludeHere(activePickerShot, plano, slotIdx);
                                       }}
-                                      title="No usar aquí (descarta solo en esta toma)"
+                                      title="No usar aquí (vacía este plano para elegir otra toma)"
                                       className="inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-200 hover:border-amber-400 hover:bg-amber-500 hover:text-[#111428] cursor-pointer"
                                     >
                                       <X className="h-2.5 w-2.5" />
@@ -6066,6 +6091,44 @@ export default function Zinc75StoryboardClient({
                                   </div>
                                 )}
                               </div>
+                            ) : isClearedSlot ? (
+                              <div className="relative flex aspect-video w-full flex-col items-center justify-center gap-2 bg-[#0A0D18]/90 px-4 py-5 text-center">
+                                <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-[#FFC557]/20 border border-[#FFC557]/45 px-2 py-0.5 text-[10.5px] font-bold text-[#FFC557]">
+                                  Plano {slotIdx + 1} · Vacío
+                                </span>
+                                {editorSlots.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const remaining = editorSlots
+                                        .map((s) => (s ? s.id : EMPTY_PLANO_ID))
+                                        .filter((_, i) => i !== slotIdx);
+                                      saveShotSequence(
+                                        activePickerShot,
+                                        remaining,
+                                        `Eliminó espacio vacío del Plano ${slotIdx + 1} en ${activePickerShot.id}`,
+                                        `Espacio del Plano ${slotIdx + 1} eliminado`
+                                      );
+                                    }}
+                                    title="Eliminar este espacio vacío"
+                                    className="absolute top-2 right-2 rounded-full bg-white/10 p-1 text-zinc-300 hover:bg-rose-500 hover:text-white cursor-pointer"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-[#FFC557]/60 bg-[#FFC557]/10 text-[#FFC557]">
+                                  <Plus className="h-5 w-5" />
+                                </div>
+                                <span className="text-xs font-bold text-[#FFE09A]">
+                                  {isOver
+                                    ? `Soltar aquí → Plano ${slotIdx + 1}`
+                                    : 'Arrastra aquí desde el catálogo'}
+                                </span>
+                                <span className="text-[11px] text-zinc-400">
+                                  o haz clic en cualquier foto del catálogo derecho
+                                </span>
+                              </div>
                             ) : (
                               isAddingSlot && (
                                 <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-5 text-center">
@@ -6076,7 +6139,7 @@ export default function Zinc75StoryboardClient({
                                       : `Agregar Plano ${slotIdx + 1} (opcional)`}
                                   </span>
                                   <span className="text-[11px] text-zinc-400">
-                                    Arrastra una foto del catálogo aquí o haz clic en cualquiera
+                                    Arrastra aquí desde el catálogo o haz clic en cualquiera
                                   </span>
                                 </div>
                               )
