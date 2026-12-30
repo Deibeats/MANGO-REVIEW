@@ -91,10 +91,8 @@ function getR2Client(): S3Client {
 }
 
 export function buildR2PublicUrl(storageKey: string): string {
-  const pubBase = (process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '');
-  if (pubBase) {
-    return `${pubBase}/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
-  }
+  // Always serve via first-party same-origin proxy (/api/media/...) so corporate
+  // firewalls never block *.r2.dev or *.r2.cloudflarestorage.com URLs.
   return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
 }
 
@@ -151,6 +149,64 @@ export async function createR2PresignedDownloadUrl(
   return getSignedUrl(client, cmd, { expiresIn: 3600 });
 }
 
+export interface R2StreamResult {
+  status: 200 | 206;
+  body: ReadableStream;
+  contentType?: string;
+  contentLength?: number;
+  contentRange?: string;
+  etag?: string;
+  lastModified?: string;
+}
+
+export async function getR2ObjectStream(
+  storageKey: string,
+  rangeHeader?: string | null
+): Promise<R2StreamResult> {
+  const client = getR2Client();
+  const cmd = new GetObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: storageKey,
+    Range: rangeHeader || undefined,
+  });
+  const res = await client.send(cmd);
+  if (!res.Body) {
+    throw new Error('R2 object body is empty');
+  }
+  const webStream = res.Body.transformToWebStream() as ReadableStream;
+  return {
+    status: res.ContentRange ? 206 : 200,
+    body: webStream,
+    contentType: res.ContentType,
+    contentLength: res.ContentLength,
+    contentRange: res.ContentRange,
+    etag: res.ETag,
+    lastModified: res.LastModified?.toUTCString(),
+  };
+}
+
+export async function headR2Object(storageKey: string): Promise<{
+  contentType?: string;
+  contentLength?: number;
+  etag?: string;
+  lastModified?: string;
+}> {
+  const client = getR2Client();
+  const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
+  const res = await client.send(
+    new HeadObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME!,
+      Key: storageKey,
+    })
+  );
+  return {
+    contentType: res.ContentType,
+    contentLength: res.ContentLength,
+    etag: res.ETag,
+    lastModified: res.LastModified?.toUTCString(),
+  };
+}
+
 export async function uploadBufferToR2(
   buffer: Buffer,
   storageKey: string,
@@ -168,7 +224,7 @@ export async function uploadBufferToR2(
   return {
     storage_driver: 'r2',
     storage_key: storageKey,
-    external_url: buildR2PublicUrl(storageKey),
+    external_url: null,
   };
 }
 

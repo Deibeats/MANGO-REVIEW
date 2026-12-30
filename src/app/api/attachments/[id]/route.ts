@@ -3,23 +3,42 @@ import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { getAttachmentById } from '@/lib/db';
 import {
-  createR2PresignedDownloadUrl,
   fetchGoogleDriveFileStream,
+  getR2ObjectStream,
   resolveLocalMediaPath,
 } from '@/lib/storage';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const att = await getAttachmentById(id);
   if (!att) {
     return NextResponse.json({ error: 'Adjunto no encontrado' }, { status: 404 });
   }
+  const { searchParams } = new URL(req.url);
+  const asDownload = searchParams.get('download') === '1';
+  const safeName = (searchParams.get('name') || att.original_filename || 'archivo').replace(/[\r\n"]/g, '');
+  const disposition = asDownload ? `attachment; filename="${safeName}"` : `inline; filename="${safeName}"`;
 
   if (att.storage_driver === 'r2') {
-    const signed = await createR2PresignedDownloadUrl(att.storage_key);
-    return NextResponse.redirect(signed, 302);
+    try {
+      const obj = await getR2ObjectStream(att.storage_key, req.headers.get('range'));
+      const headers: Record<string, string> = {
+        'Content-Type': att.mime_type || obj.contentType || 'application/octet-stream',
+        'Content-Disposition': disposition,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': asDownload ? 'private, no-store' : 'private, max-age=3600',
+      };
+      if (obj.contentLength != null) headers['Content-Length'] = String(obj.contentLength);
+      if (obj.contentRange) headers['Content-Range'] = obj.contentRange;
+      if (obj.etag) headers['ETag'] = obj.etag;
+      return new NextResponse(obj.body, { status: obj.status, headers });
+    } catch (err) {
+      console.error('[attachment R2 proxy]', err);
+      return NextResponse.json({ error: 'No se pudo leer el adjunto' }, { status: 502 });
+    }
   }
 
   if (att.storage_driver === 'gdrive') {
@@ -32,7 +51,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         status: 200,
         headers: {
           'Content-Type': att.mime_type || 'application/octet-stream',
-          'Content-Disposition': `inline; filename="${att.original_filename.replace(/"/g, '')}"`,
+          'Content-Disposition': disposition,
         },
       });
     } catch {
@@ -51,7 +70,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     headers: {
       'Content-Type': att.mime_type || 'application/octet-stream',
       'Content-Length': String(stat.size),
-      'Content-Disposition': `inline; filename="${att.original_filename.replace(/"/g, '')}"`,
+      'Content-Disposition': disposition,
     },
   });
 }

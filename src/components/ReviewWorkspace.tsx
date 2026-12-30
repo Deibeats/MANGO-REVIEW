@@ -4444,7 +4444,7 @@ export default function ReviewWorkspace({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {lightboxAtt.external_url && (
+                {lightboxAtt.storage_driver === 'gdrive' && lightboxAtt.external_url && (
                   <a
                     href={lightboxAtt.external_url}
                     target="_blank"
