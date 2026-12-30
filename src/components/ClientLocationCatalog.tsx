@@ -26,6 +26,7 @@ import {
   Layers,
   Link2,
   List,
+  Maximize2,
   Monitor,
   Pencil,
   RotateCcw,
@@ -38,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildPublicShareUrl } from '@/lib/public-url';
+import { triggerGlobalFullscreen } from './GlobalFullscreenControl';
 import MangoSplash from './MangoSplash';
 import {
   ENVIRONMENT_TYPES,
@@ -577,6 +579,16 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
 
   const currentLbItem = lightboxIdx !== null ? flatShots[lightboxIdx] ?? null : null;
 
+  // Lock background page scroll whenever the Lightbox or Index Drawer is open
+  useEffect(() => {
+    if (lightboxIdx === null && !drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [lightboxIdx, drawerOpen]);
+
   // Keep Lightbox editable path/drive drafts in sync with currently viewed photo
   useEffect(() => {
     if (currentLbItem) {
@@ -905,6 +917,16 @@ export default function ClientLocationCatalog({ config }: { config: ClientCatalo
               aria-label="Copiar enlace público del catálogo"
             >
               <Link2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerGlobalFullscreen}
+              className="inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-white/12 bg-white/[0.05] text-zinc-300 transition hover:border-[#FFC557]/60 hover:text-[#FFC557] cursor-pointer shrink-0"
+              title="Ver en pantalla completa"
+              aria-label="Ver en pantalla completa"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
             </button>
 
             <button

@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
+import { isStudioAuthenticated } from '@/lib/auth';
 import Zinc75StoryboardClient from '@/components/Zinc75StoryboardClient';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Escaleta y Storyboard Visual — 75 Años Zinc Nacional',
@@ -24,6 +27,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default function ZincNacional75StoryboardPage() {
-  return <Zinc75StoryboardClient />;
+export default async function ZincNacional75StoryboardPage() {
+  const isStudioAdmin = await isStudioAuthenticated();
+  return <Zinc75StoryboardClient initialIsStudioAdmin={isStudioAdmin} />;
 }

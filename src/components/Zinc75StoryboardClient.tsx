@@ -30,6 +30,7 @@ import {
   Link2,
   Lock,
   MapPin,
+  Maximize2,
   MessageSquare,
   Mic,
   Monitor,
@@ -56,6 +57,7 @@ import {
   shotHasPeople,
   type PeopleFilterType,
 } from '@/lib/catalogs/types';
+import { triggerGlobalFullscreen } from './GlobalFullscreenControl';
 import {
   ENVIRONMENT_TYPES,
   LIGHTING_TYPES,
@@ -244,8 +246,9 @@ interface ShotTextOverrideState {
   updatedAt?: string;
 }
 
-// Runs the subtle mobile horizontal swipe-peek hint once per page visit (never on desktop!)
+// Runs the subtle mobile horizontal swipe-peek hint once AFTER MangoSplash finishes (never on desktop!)
 let mobileCarouselHintPlayed = false;
+const mobileMountTs = Date.now();
 
 /** Smooth Drag-to-Scroll Carousel (hand cursor on background/photos, never hijacks buttons!) + left/right arrows + mobile swipe peek */
 function DragCarousel({ children }: { children: React.ReactNode }) {
@@ -280,7 +283,7 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
     };
   }, [updateEdges, children]);
 
-  // Mobile-only gentle one-time horizontal swipe-peek nudge (0 → 74px → 0) so phone users immediately discover side-scrolling tomas
+  // Mobile-only gentle horizontal swipe-peek nudge (0 → 96px → 0) strictly AFTER MangoSplash clears
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || typeof window === 'undefined') return;
@@ -300,13 +303,13 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
 
     const runPeek = () => {
       if (cancelled || mobileCarouselHintPlayed) return;
-      if (el.scrollWidth <= el.clientWidth + 28 || el.scrollLeft > 4) return;
+      if (el.scrollWidth <= el.clientWidth + 24 || el.scrollLeft > 4) return;
       mobileCarouselHintPlayed = true;
 
-      const peekPx = 74;
-      const outMs = 420;
-      const pauseMs = 150;
-      const backMs = 500;
+      const peekPx = 96;
+      const outMs = 440;
+      const pauseMs = 190;
+      const backMs = 520;
       const startTs = performance.now();
 
       const easeInOut = (t: number) =>
@@ -338,11 +341,14 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting) && !mobileCarouselHintPlayed) {
-          delayTimer = window.setTimeout(runPeek, 550);
+          // Wait until MangoSplash (~1820ms) has completely exited before nudging!
+          const sinceMount = Date.now() - mobileMountTs;
+          const waitMs = Math.max(320, 2150 - sinceMount);
+          delayTimer = window.setTimeout(runPeek, waitMs);
           observer.disconnect();
         }
       },
-      { threshold: 0.45 }
+      { threshold: 0.35 }
     );
     observer.observe(el);
 
@@ -424,14 +430,22 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
         </button>
       )}
       {canRight && (
-        <button
-          type="button"
-          onClick={() => scrollByCards(1)}
-          aria-label="Desplazar a la derecha"
-          className="absolute top-[42%] -right-2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/92 text-white shadow-xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:flex cursor-pointer"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => scrollByCards(1)}
+            aria-label="Desplazar a la derecha"
+            className="absolute top-[42%] -right-2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/92 text-white shadow-xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:flex cursor-pointer"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          {/* Subtle mobile-only right-edge swipe indicator so users immediately spot extra tomas */}
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-10 items-center justify-end bg-gradient-to-l from-[#08090E]/85 to-transparent pr-1 sm:hidden">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#FFC557]/45 bg-[#101426]/90 text-[#FFC557] shadow-lg">
+              <ChevronRight className="h-4 w-4" />
+            </span>
+          </div>
+        </>
       )}
       <div
         ref={scrollerRef}
@@ -632,7 +646,16 @@ function formatShortDate(iso: string): string {
   }
 }
 
-export default function Zinc75StoryboardClient() {
+export default function Zinc75StoryboardClient({
+  initialIsStudioAdmin = false,
+}: {
+  initialIsStudioAdmin?: boolean;
+}) {
+  const [isVerifiedAdmin, setIsVerifiedAdmin] = useState<boolean>(initialIsStudioAdmin);
+  const [adminLoginMode, setAdminLoginMode] = useState<boolean>(false);
+  const [adminPasswordDraft, setAdminPasswordDraft] = useState<string>('');
+  const [adminLoginError, setAdminLoginError] = useState<string>('');
+  const [verifyingAdmin, setVerifyingAdmin] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>('storyboard');
   const [activeSource, setActiveSource] = useState<string>('ALL');
   const [activeScene, setActiveScene] = useState<string>('ALL');
@@ -654,37 +677,16 @@ export default function Zinc75StoryboardClient() {
   const [hoveredScriptShotId, setHoveredScriptShotId] = useState<string | null>(null);
   const hoverClearTimerRef = useRef<number | null>(null);
   const [scriptPreviewShotId, setScriptPreviewShotId] = useState<string | null>(null);
-  const [previewTransition, setPreviewTransition] = useState<{
-    dir: 'next' | 'prev';
-    exitingShotId: string;
-  } | null>(null);
-  const previewTransitionTimerRef = useRef<number | null>(null);
+  const [previewNavDir, setPreviewNavDir] = useState<'next' | 'prev' | null>(null);
 
   const navigatePreviewShot = useCallback(
     (targetShotId: string, dir: 'next' | 'prev') => {
       if (!targetShotId || targetShotId === scriptPreviewShotId) return;
-      if (previewTransitionTimerRef.current !== null) {
-        window.clearTimeout(previewTransitionTimerRef.current);
-      }
-      if (scriptPreviewShotId) {
-        setPreviewTransition({ dir, exitingShotId: scriptPreviewShotId });
-        previewTransitionTimerRef.current = window.setTimeout(() => {
-          setPreviewTransition(null);
-          previewTransitionTimerRef.current = null;
-        }, 310);
-      }
+      setPreviewNavDir(dir);
       setScriptPreviewShotId(targetShotId);
     },
     [scriptPreviewShotId]
   );
-
-  useEffect(() => {
-    return () => {
-      if (previewTransitionTimerRef.current !== null) {
-        window.clearTimeout(previewTransitionTimerRef.current);
-      }
-    };
-  }, []);
 
   const handleScriptPhraseEnter = useCallback((shotId: string) => {
     if (hoverClearTimerRef.current !== null) {
@@ -823,11 +825,40 @@ export default function Zinc75StoryboardClient() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Load saved reviewer name + initial local cache + live Supabase state
+  // Lock background page scroll whenever ANY modal/overlay is open (prevents scrolling the storyboard behind popups!)
+  const hasAnyModalOpen = Boolean(
+    scriptPreviewShotId ||
+      catalogPickerShotId ||
+      activeCommentShotId ||
+      prepGuideOpen ||
+      historyOpen ||
+      lightboxIdx !== null ||
+      nameModalOpen
+  );
+
+  useEffect(() => {
+    if (!hasAnyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasAnyModalOpen]);
+
+  // Load saved reviewer name (enforcing cryptographic Studio session for David!) + local cache + live Supabase state
   useEffect(() => {
     try {
       const savedName = window.localStorage.getItem(REVIEWER_NAME_KEY);
-      if (savedName) setReviewerName(savedName);
+      const claimsAdmin = Boolean(savedName && /\b(david|mangoamargo|mango\s*amargo)\b/i.test(savedName));
+      if (initialIsStudioAdmin) {
+        setReviewerName(savedName || 'David (MANGOAMARGO)');
+      } else if (savedName && !claimsAdmin) {
+        setReviewerName(savedName);
+      } else if (claimsAdmin) {
+        // Prevent unauthenticated browsers from spoofing David's identity
+        window.localStorage.removeItem(REVIEWER_NAME_KEY);
+        setReviewerName('');
+      }
       const cached = window.localStorage.getItem(LOCAL_STATE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as {
@@ -3081,8 +3112,8 @@ export default function Zinc75StoryboardClient() {
               </span>
             </button>
 
-            {/* Audit History — ONLY visible when active user is David */}
-            {reviewerName.startsWith('David') && (
+            {/* Audit History — ONLY visible when cryptographically verified as David (Studio Admin) */}
+            {isVerifiedAdmin && reviewerName.startsWith('David') && (
               <button
                 type="button"
                 onClick={() => setHistoryOpen(true)}
@@ -3136,6 +3167,16 @@ export default function Zinc75StoryboardClient() {
               aria-label="Copiar enlace del storyboard"
             >
               <Link2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerGlobalFullscreen}
+              className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-zinc-300 transition hover:border-[#FFC557]/60 hover:bg-white/[0.08] hover:text-[#FFC557] active:scale-[0.97] cursor-pointer shrink-0"
+              title="Ver en pantalla completa"
+              aria-label="Ver en pantalla completa"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
             </button>
 
             <div className="relative" onClick={(e) => e.stopPropagation()}>
@@ -6908,20 +6949,10 @@ export default function Zinc75StoryboardClient() {
         const prevThumb = getActiveSequence(prevShot).activePlanos[0]?.src || '';
         const nextThumb = getActiveSequence(nextShot).activePlanos[0]?.src || '';
 
-        const exitingRaw = previewTransition
-          ? STORYBOARD_SHOTS.find((s) => s.id === previewTransition.exitingShotId) || null
-          : null;
-        const exitingEff = exitingRaw ? getEffectiveShot(exitingRaw) : null;
-        const exitingScene = exitingRaw
-          ? STORYBOARD_SCENES.find((sc) => sc.id === exitingRaw.sceneId)
-          : null;
-        const exitingTh = exitingScene ? SCENE_THEMES[exitingScene.theme] : SCENE_THEMES.amber;
-        const exitingThumb = exitingRaw ? getActiveSequence(exitingRaw).activePlanos[0]?.src || '' : '';
-
         const enterStageAnimClass =
-          previewTransition?.dir === 'next'
+          previewNavDir === 'next'
             ? 'animate-mango-stage-enter-next'
-            : previewTransition?.dir === 'prev'
+            : previewNavDir === 'prev'
               ? 'animate-mango-stage-enter-prev'
               : 'animate-mango-modal';
 
@@ -6945,14 +6976,14 @@ export default function Zinc75StoryboardClient() {
 
         return (
           <div
-            className="animate-mango-backdrop fixed inset-0 z-[54] flex items-center justify-center bg-[#04050A]/86 p-2 backdrop-blur-md sm:p-4 print:hidden"
+            className="animate-mango-backdrop fixed inset-0 z-[54] flex items-center justify-center bg-[#04050A]/86 p-2 backdrop-blur-md sm:p-4 overscroll-contain print:hidden"
             onClick={() => {
-              setPreviewTransition(null);
+              setPreviewNavDir(null);
               setScriptPreviewShotId(null);
             }}
           >
-            <div className="relative flex w-full max-w-[1680px] items-center justify-center gap-2.5 xl:gap-4">
-              {/* LEFT SIDE-PEEK CARD (Previous Toma — clickable with smooth grow hover!) */}
+            <div className="relative flex w-[96vw] max-w-[2160px] items-center justify-center gap-3 xl:gap-5">
+              {/* LEFT SIDE-PEEK CARD (Previous Toma — 2x larger & legible!) */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -6960,7 +6991,7 @@ export default function Zinc75StoryboardClient() {
                   navigatePreviewShot(prevShot.id, 'prev');
                 }}
                 title={`Ir a toma anterior (${prevShot.id})`}
-                className={`hidden 2xl:flex w-[215px] shrink-0 flex-col overflow-hidden rounded-3xl border ${prevTh.wrapperBorder} bg-[#0E1018]/90 text-left opacity-45 scale-[0.91] shadow-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-90 hover:scale-[0.97] cursor-pointer`}
+                className={`hidden xl:flex w-[320px] 2xl:w-[410px] shrink-0 flex-col overflow-hidden rounded-3xl border ${prevTh.wrapperBorder} bg-[#0E1018]/92 text-left opacity-55 scale-[0.94] shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-95 hover:scale-[0.98] cursor-pointer`}
               >
                 <div className="relative aspect-video w-full overflow-hidden bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -6970,17 +7001,17 @@ export default function Zinc75StoryboardClient() {
                     className="h-full w-full object-cover"
                   />
                   <span
-                    className={`absolute top-2 left-2 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${prevTh.badgeBg}`}
+                    className={`absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10.5px] font-extrabold uppercase ${prevTh.badgeBg}`}
                   >
                     {prevScene?.number}
                   </span>
-                  <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                  <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/82 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
                     {prevEff.id}
                   </span>
                 </div>
-                <div className="space-y-1.5 p-3">
-                  <div className="line-clamp-2 text-xs font-bold text-white">{prevEff.title}</div>
-                  <p className="line-clamp-3 text-[11px] italic leading-snug text-zinc-400">
+                <div className="space-y-2 p-4">
+                  <div className="line-clamp-2 text-sm font-bold text-white">{prevEff.title}</div>
+                  <p className="line-clamp-3 text-xs italic leading-relaxed text-zinc-300">
                     {prevEff.scriptLine}
                   </p>
                 </div>
@@ -6995,42 +7026,13 @@ export default function Zinc75StoryboardClient() {
                 }}
                 aria-label="Toma anterior (Flecha izquierda)"
                 title={`Anterior: ${prevShot.id} (←)`}
-                className="fixed left-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition-all duration-200 hover:scale-110 active:scale-95 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-11 sm:w-11 shrink-0 cursor-pointer"
+                className="fixed left-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition-all duration-200 hover:scale-110 active:scale-95 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-12 sm:w-12 shrink-0 cursor-pointer"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
 
-              {/* CENTER STAGE WRAPPER (Large vertical card + smooth outgoing-shrink & incoming-grow directional transitions!) */}
-              <div className="relative flex w-full max-w-[980px] items-center justify-center">
-                {/* Outgoing Ghost Card — visibly shrinks & glides toward side-peek as the new one arrives! */}
-                {exitingRaw && exitingEff && previewTransition && (
-                  <div
-                    key={`exit-${exitingRaw.id}-${rawShot.id}`}
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 z-10 flex flex-col overflow-hidden rounded-3xl border ${exitingTh.wrapperBorder} bg-[#0E1018]/92 shadow-2xl ${
-                      previewTransition.dir === 'next'
-                        ? 'animate-mango-stage-exit-left'
-                        : 'animate-mango-stage-exit-right'
-                    }`}
-                  >
-                    <div className="relative aspect-video max-h-[46vh] w-full overflow-hidden bg-black">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={exitingThumb}
-                        alt={exitingEff.title}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                    <div className="p-5 space-y-2 opacity-80">
-                      <span className="font-mono text-xs font-bold text-[#FFC557]">
-                        {exitingEff.id} · {exitingEff.timecode}
-                      </span>
-                      <div className="text-lg font-bold text-white">{exitingEff.title}</div>
-                    </div>
-                  </div>
-                )}
-
-                {/* CENTER MAIN LARGE VERTICAL CINEMA CARD (True 16:9 media on top, spacious info underneath!) */}
+              {/* CENTER MAIN LARGE VERTICAL CINEMA CARD (Zero-glitch single directional transition + larger responsive width!) */}
+              <div className="relative flex w-full max-w-[1160px] 2xl:max-w-[1260px] items-center justify-center">
                 <div
                   key={rawShot.id}
                   onClick={(e) => e.stopPropagation()}
@@ -7072,7 +7074,7 @@ export default function Zinc75StoryboardClient() {
                       <button
                         type="button"
                         onClick={() => {
-                          setPreviewTransition(null);
+                          setPreviewNavDir(null);
                           setScriptPreviewShotId(null);
                         }}
                         title="Cerrar (Esc)"
@@ -7083,8 +7085,8 @@ export default function Zinc75StoryboardClient() {
                     </div>
                   </div>
 
-                  {/* VERTICAL BODY: True 16:9 Media Top + Generous Editorial Info Below */}
-                  <div className="flex-1 overflow-y-auto">
+                  {/* VERTICAL BODY: True 16:9 Media Top + Generous Editorial Info Below (overscroll-contain prevents background bleed!) */}
+                  <div className="flex-1 overflow-y-auto overscroll-contain">
                     {/* MEDIA STAGE — 100% authentic 16:9 (3 planos uses exact 2fr:1fr height-matched cinema grid!) */}
                     <div className="relative w-full bg-[#07080D] p-2 sm:p-2.5">
                       {isSequence ? (
@@ -7304,7 +7306,7 @@ export default function Zinc75StoryboardClient() {
                     <button
                       type="button"
                       onClick={() => {
-                        setPreviewTransition(null);
+                        setPreviewNavDir(null);
                         setScriptPreviewShotId(null);
                         openCatalogPickerForShot(rawShot, 'planos');
                       }}
@@ -7326,12 +7328,12 @@ export default function Zinc75StoryboardClient() {
                 }}
                 aria-label="Siguiente toma (Flecha derecha)"
                 title={`Siguiente: ${nextShot.id} (→)`}
-                className="fixed right-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition-all duration-200 hover:scale-110 active:scale-95 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-11 sm:w-11 shrink-0 cursor-pointer"
+                className="fixed right-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition-all duration-200 hover:scale-110 active:scale-95 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-12 sm:w-12 shrink-0 cursor-pointer"
               >
                 <ChevronRight className="h-5 w-5" />
               </button>
 
-              {/* RIGHT SIDE-PEEK CARD (Next Toma — clickable with smooth grow hover!) */}
+              {/* RIGHT SIDE-PEEK CARD (Next Toma — 2x larger & legible!) */}
               <button
                 type="button"
                 onClick={(e) => {
@@ -7339,7 +7341,7 @@ export default function Zinc75StoryboardClient() {
                   navigatePreviewShot(nextShot.id, 'next');
                 }}
                 title={`Ir a siguiente toma (${nextShot.id})`}
-                className={`hidden 2xl:flex w-[215px] shrink-0 flex-col overflow-hidden rounded-3xl border ${nextTh.wrapperBorder} bg-[#0E1018]/90 text-left opacity-45 scale-[0.91] shadow-xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-90 hover:scale-[0.97] cursor-pointer`}
+                className={`hidden xl:flex w-[320px] 2xl:w-[410px] shrink-0 flex-col overflow-hidden rounded-3xl border ${nextTh.wrapperBorder} bg-[#0E1018]/92 text-left opacity-55 scale-[0.94] shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-95 hover:scale-[0.98] cursor-pointer`}
               >
                 <div className="relative aspect-video w-full overflow-hidden bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -7349,17 +7351,17 @@ export default function Zinc75StoryboardClient() {
                     className="h-full w-full object-cover"
                   />
                   <span
-                    className={`absolute top-2 left-2 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${nextTh.badgeBg}`}
+                    className={`absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10.5px] font-extrabold uppercase ${nextTh.badgeBg}`}
                   >
                     {nextScene?.number}
                   </span>
-                  <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                  <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/82 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557]">
                     {nextEff.id}
                   </span>
                 </div>
-                <div className="space-y-1.5 p-3">
-                  <div className="line-clamp-2 text-xs font-bold text-white">{nextEff.title}</div>
-                  <p className="line-clamp-3 text-[11px] italic leading-snug text-zinc-400">
+                <div className="space-y-2 p-4">
+                  <div className="line-clamp-2 text-sm font-bold text-white">{nextEff.title}</div>
+                  <p className="line-clamp-3 text-xs italic leading-relaxed text-zinc-300">
                     {nextEff.scriptLine}
                   </p>
                 </div>
@@ -7420,30 +7422,100 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* 1-Tap Profile Picker: Sara / David / Invitado (zero passwords!) */}
+      {/* Profile Picker: Sara / Invitado (1-tap) + David (cryptographically verified via Studio Admin session!) */}
       {nameModalOpen && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#05050A]/75 p-4 backdrop-blur-sm print:hidden"
+          className="animate-mango-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-[#05050A]/75 p-4 backdrop-blur-sm print:hidden"
           onClick={() => {
             setNameModalOpen(false);
             setGuestMode(false);
+            setAdminLoginMode(false);
+            setAdminPasswordDraft('');
+            setAdminLoginError('');
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#10131D] p-5 shadow-2xl"
+            className="animate-mango-modal w-full max-w-sm rounded-2xl border border-white/15 bg-[#10131D] p-5 shadow-2xl"
           >
             <h3 className="text-base font-bold text-white">¿Quién está revisando?</h3>
             <p className="mt-1 text-xs text-zinc-400">
               Elige tu perfil una sola vez para guardar tus selecciones, aprobaciones e historial.
             </p>
 
-            {!guestMode ? (
+            {adminLoginMode ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!adminPasswordDraft.trim() || verifyingAdmin) return;
+                  setVerifyingAdmin(true);
+                  setAdminLoginError('');
+                  try {
+                    const res = await fetch('/api/auth/login', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ password: adminPasswordDraft }),
+                    });
+                    if (!res.ok) {
+                      setAdminLoginError('Contraseña de Mango Admin incorrecta');
+                      return;
+                    }
+                    setIsVerifiedAdmin(true);
+                    setAdminLoginMode(false);
+                    setAdminPasswordDraft('');
+                    selectProfileIdentity('David (MANGOAMARGO)');
+                    showToast('Identidad verificada · Bienvenido, David ✓');
+                  } finally {
+                    setVerifyingAdmin(false);
+                  }
+                }}
+                className="mt-4"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#FFC557]">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Verificación de administrador (David)</span>
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-400">
+                  Ingresa tu contraseña de Mango Admin una sola vez en este dispositivo.
+                </p>
+                <input
+                  type="password"
+                  autoFocus
+                  value={adminPasswordDraft}
+                  onChange={(e) => setAdminPasswordDraft(e.target.value)}
+                  placeholder="Contraseña de Mango Admin"
+                  className="mt-2.5 w-full rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FF6F57] focus:outline-none"
+                />
+                {adminLoginError && (
+                  <p className="mt-1.5 text-[11px] text-rose-400">{adminLoginError}</p>
+                )}
+                <div className="mt-4 flex justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminLoginMode(false);
+                      setAdminLoginError('');
+                      setAdminPasswordDraft('');
+                    }}
+                    className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    ← Volver
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!adminPasswordDraft.trim() || verifyingAdmin}
+                    className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40 cursor-pointer"
+                  >
+                    {verifyingAdmin ? 'Verificando…' : 'Verificar y entrar'}
+                  </button>
+                </div>
+              </form>
+            ) : !guestMode ? (
               <div className="mt-4 space-y-2.5">
                 <button
                   type="button"
                   onClick={() => selectProfileIdentity('Sara (Marketing)')}
-                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/10"
+                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/10 cursor-pointer"
                 >
                   <div>
                     <div className="text-sm font-bold text-white">Sara</div>
@@ -7454,20 +7526,8 @@ export default function Zinc75StoryboardClient() {
 
                 <button
                   type="button"
-                  onClick={() => selectProfileIdentity('David (MANGOAMARGO)')}
-                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#FF6F57]/60 hover:bg-[#FF6F57]/10"
-                >
-                  <div>
-                    <div className="text-sm font-bold text-white">David</div>
-                    <div className="text-[11px] text-zinc-400">Dirección · MANGOAMARGO</div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-[#FF6F57]" />
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setGuestMode(true)}
-                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-sky-400/50 hover:bg-sky-500/10"
+                  className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-left transition hover:border-sky-400/50 hover:bg-sky-500/10 cursor-pointer"
                 >
                   <div>
                     <div className="text-sm font-bold text-white">Invitado</div>
@@ -7477,6 +7537,35 @@ export default function Zinc75StoryboardClient() {
                   </div>
                   <ChevronRight className="h-4 w-4 text-sky-300" />
                 </button>
+
+                <div className="pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isVerifiedAdmin) {
+                        selectProfileIdentity('David (MANGOAMARGO)');
+                      } else {
+                        setAdminLoginMode(true);
+                        setAdminLoginError('');
+                        setAdminPasswordDraft('');
+                      }
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.025] px-4 py-2.5 text-left transition hover:border-[#FF6F57]/60 hover:bg-[#FF6F57]/10 cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                        <Lock className="h-3 w-3 text-[#FF6F57]" />
+                        <span>David · MANGOAMARGO</span>
+                      </div>
+                      <div className="text-[10.5px] text-zinc-400">
+                        {isVerifiedAdmin
+                          ? 'Sesión de Mango Admin verificada ✓'
+                          : 'Protegido · Requiere contraseña de Mango Admin'}
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-[#FF6F57]" />
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={confirmReviewerName} className="mt-4">
@@ -7495,14 +7584,14 @@ export default function Zinc75StoryboardClient() {
                   <button
                     type="button"
                     onClick={() => setGuestMode(false)}
-                    className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
+                    className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
                   >
                     ← Volver
                   </button>
                   <button
                     type="submit"
                     disabled={!nameDraft.trim()}
-                    className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40"
+                    className="rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-1.5 text-xs font-semibold text-[#111428] disabled:opacity-40 cursor-pointer"
                   >
                     Continuar
                   </button>

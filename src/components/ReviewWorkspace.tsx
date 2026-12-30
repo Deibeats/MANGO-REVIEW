@@ -2459,15 +2459,15 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* Fullscreen App Mode trigger (visible on mobile & desktop for everyone) */}
+          {/* Fullscreen App Mode trigger (compact icon-only on mobile & desktop so top bar never crowds) */}
           <button
             type="button"
             onClick={enterImmersiveMode}
-            title="Abrir en modo pantalla completa tipo app"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0 whitespace-nowrap"
+            title="Ver en pantalla completa"
+            aria-label="Ver en pantalla completa"
+            className="inline-flex items-center justify-center p-2 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0"
           >
-            <Maximize2 className="w-3.5 h-3.5 text-[#FFC557]" />
-            <span className="sm:hidden">Pantalla</span>
+            <Maximize2 className="w-4 h-4 text-[#FFC557]" />
           </button>
 
           {/* Desktop / Landscape Reviewer identity pill */}

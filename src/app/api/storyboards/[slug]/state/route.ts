@@ -68,10 +68,13 @@ export async function PATCH(
     if (!shotId || shotId.length > 40) {
       return NextResponse.json({ error: 'shotId inválido' }, { status: 400 });
     }
-    const actor =
+    const rawActor =
       typeof body.updatedBy === 'string' && body.updatedBy.trim()
         ? body.updatedBy.trim().slice(0, 80)
         : 'Invitado';
+    const isAdminSession = await isStudioAuthenticated();
+    const claimsAdminIdentity = /\b(david|mangoamargo|mango\s*amargo)\b/i.test(rawActor);
+    const actor = claimsAdminIdentity && !isAdminSession ? 'Invitado' : rawActor;
 
     // Handle added catalog options (+), per-shot excluded options, or Multi-Plano sequence updates
     if (
@@ -218,7 +221,10 @@ export async function POST(
     };
     const shotId = String(body.shotId || '').trim();
     const text = String(body.body || '').trim();
-    const authorName = String(body.authorName || 'Invitado').trim();
+    const rawAuthorName = String(body.authorName || 'Invitado').trim();
+    const isAdminSession = await isStudioAuthenticated();
+    const claimsAdminIdentity = /\b(david|mangoamargo|mango\s*amargo)\b/i.test(rawAuthorName);
+    const authorName = claimsAdminIdentity && !isAdminSession ? 'Invitado' : rawAuthorName;
     if (!shotId || !text) {
       return NextResponse.json({ error: 'Falta shotId o comentario' }, { status: 400 });
     }
