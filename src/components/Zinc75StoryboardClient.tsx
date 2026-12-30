@@ -652,6 +652,9 @@ export default function Zinc75StoryboardClient() {
   const [pickerOrientation, setPickerOrientation] = useState<'ALL' | OrientationType>('ALL');
   const [pickerPeople, setPickerPeople] = useState<PeopleFilterType>('all');
   const [generatingAiStill, setGeneratingAiStill] = useState(false);
+  const [generatingAiBeatIdx, setGeneratingAiBeatIdx] = useState<number | null>(null);
+  const [hoveredBeatIdx, setHoveredBeatIdx] = useState<number | null>(null);
+  const [draggingAiOptionId, setDraggingAiOptionId] = useState<string | null>(null);
   const [aiStillNotice, setAiStillNotice] = useState<string | null>(null);
   const [pickerEnv, setPickerEnv] = useState<'ALL' | EnvironmentType>('ALL');
   const [pickerShotType, setPickerShotType] = useState<'ALL' | ShotType>('ALL');
@@ -911,18 +914,19 @@ export default function Zinc75StoryboardClient() {
           isCustomAdded: true,
         });
       }
-      // Also resolve any AI-recreated cinematic video stills stored in sequenceOptionIds ("ai-still::<url>")
+      // Also resolve any AI-recreated cinematic video stills stored in sequenceOptionIds OR project-wide __AI_CATALOG__
       const savedSeq = shotExtras[shot.id]?.sequenceOptionIds || [];
+      const catalogAiIds = shotExtras['__AI_CATALOG__']?.sequenceOptionIds || [];
       const existingIds = new Set(base.map((o) => o.id));
       let aiCounter = 1;
-      for (const seqId of savedSeq) {
+      for (const seqId of [...savedSeq, ...catalogAiIds]) {
         if (seqId.startsWith('ai-still::') && !existingIds.has(seqId)) {
           const url = seqId.slice('ai-still::'.length);
           if (!url) continue;
           existingIds.add(seqId);
           base.push({
             id: seqId,
-            label: `Recreación IA · Still ${aiCounter++}`,
+            label: `Recreación IA · #${aiCounter++}`,
             src: url,
             isCustomAdded: true,
           });
@@ -1220,7 +1224,7 @@ export default function Zinc75StoryboardClient() {
       const nextStatus: ApprovalStatus = currentStatus === targetStatus ? 'pending' : targetStatus;
 
       requireReviewerName(async (author) => {
-        if (shotId !== '__GLOBAL__' && nextStatus === 'changes') {
+        if (shotId !== '__GLOBAL__' && nextStatus === 'changes' && catalogPickerShotId !== shotId) {
           openShotDrawer(shotId, 'comments');
         }
         const now = new Date().toISOString();
@@ -1283,7 +1287,7 @@ export default function Zinc75StoryboardClient() {
         }
       });
     },
-    [commentsByShot, persistLocalCache, requireReviewerName, shotStates, showToast]
+    [catalogPickerShotId, commentsByShot, openShotDrawer, persistLocalCache, requireReviewerName, shotStates, showToast]
   );
 
   const handleSaveEditorNote = useCallback(
@@ -1703,6 +1707,7 @@ export default function Zinc75StoryboardClient() {
       setPickerTier('ALL');
       setPickerOrientation('ALL');
       setPickerPeople('all');
+      setHoveredBeatIdx(null);
       setAiStillNotice(null);
       setPickerEnv('ALL');
       setPickerShotType('ALL');
@@ -1713,16 +1718,117 @@ export default function Zinc75StoryboardClient() {
     [getEffectiveEditorNote, getEffectiveShot]
   );
 
+  // Persistent AI Recreations stored in the right-side Catalog (__AI_CATALOG__)
+  const aiCatalogStills = useMemo(() => {
+    const raw = shotExtras['__AI_CATALOG__']?.sequenceOptionIds || [];
+    const seen = new Set<string>();
+    const items: Array<{ id: string; url: string; index: number }> = [];
+    for (const id of raw) {
+      if (!id.startsWith('ai-still::') || seen.has(id)) continue;
+      const url = id.slice('ai-still::'.length);
+      if (!url) continue;
+      seen.add(id);
+      items.push({ id, url, index: items.length + 1 });
+    }
+    return items;
+  }, [shotExtras]);
+
+  // Pick / Drop an AI-recreated still from the Catalog into Plano 1, 2, or 3
+  const handlePickAiStill = useCallback(
+    (shot: StoryboardShot, aiOptionId: string, targetSlotIdx?: number) => {
+      if (!aiOptionId.startsWith('ai-still::')) return;
+      const { activePlanos } = getActiveSequence(shot);
+      const currentIds = activePlanos.map((p) => p.id);
+      let nextSeq: string[];
+      if (typeof targetSlotIdx === 'number' && targetSlotIdx >= 0 && targetSlotIdx < 3) {
+        nextSeq = [...currentIds];
+        if (targetSlotIdx < nextSeq.length) {
+          nextSeq[targetSlotIdx] = aiOptionId;
+        } else {
+          nextSeq.push(aiOptionId);
+        }
+      } else if (currentIds.includes(aiOptionId)) {
+        showToast('Esa recreación IA ya está en esta toma');
+        return;
+      } else if (currentIds.length < 3) {
+        nextSeq = [...currentIds, aiOptionId];
+      } else {
+        nextSeq = [aiOptionId, ...currentIds.slice(1, 3)];
+      }
+      saveShotSequence(
+        shot,
+        nextSeq.slice(0, 3),
+        `Asignó Recreación IA en ${shot.id}`,
+        `Recreación IA colocada en ${shot.id} ✓`
+      );
+    },
+    [getActiveSequence, saveShotSequence, showToast]
+  );
+
+  // Remove an AI-recreated still from the persistent Catalog (__AI_CATALOG__)
+  const handleDeleteAiCatalogStill = useCallback(
+    (aiOptionId: string) => {
+      requireReviewerName(async (author) => {
+        const now = new Date().toISOString();
+        const curCat = shotExtras['__AI_CATALOG__'] || {
+          addedCatalogIds: [],
+          excludedOptionIds: [],
+          sequenceOptionIds: [],
+          updatedBy: author,
+          updatedAt: now,
+        };
+        const nextList = (curCat.sequenceOptionIds || []).filter((id) => id !== aiOptionId);
+        const nextExtrasMap = {
+          ...shotExtras,
+          __AI_CATALOG__: {
+            ...curCat,
+            sequenceOptionIds: nextList,
+            updatedBy: author,
+            updatedAt: now,
+          },
+        };
+        setShotExtras(nextExtrasMap);
+        persistLocalCache(shotStates, commentsByShot, undefined, undefined, nextExtrasMap);
+        showToast('Recreación IA eliminada del catálogo');
+        await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shotId: '__AI_CATALOG__',
+            addedCatalogIds: [],
+            excludedOptionIds: [],
+            sequenceOptionIds: nextList,
+            extraActionSummary: 'Eliminó una recreación IA del catálogo',
+            updatedBy: author,
+          }),
+        }).catch(() => {});
+      });
+    },
+    [commentsByShot, persistLocalCache, requireReviewerName, shotExtras, shotStates, showToast]
+  );
+
   // Recreate a realistic 16:9 cinema video still with Gemini AI (text-only context, NO source still sent!)
+  // Always saves permanently in the Right Catalog (__AI_CATALOG__) and optionally assigns directly to targetSlotIdx.
   const handleRecreateShotWithAi = useCallback(
-    async (shot: StoryboardShot) => {
+    async (
+      shot: StoryboardShot,
+      options?: { targetSlotIdx?: number; beatText?: string; assignToShot?: boolean }
+    ) => {
       if (generatingAiStill) return;
       const eff = getEffectiveShot(shot);
       const parentScene = STORYBOARD_SCENES.find((sc) => sc.id === shot.sceneId);
       const edNote = getEffectiveEditorNote(shot);
+      const targetSlotIdx = options?.targetSlotIdx;
+      const beatText = options?.beatText?.trim() || '';
+      const assignToShot = options?.assignToShot !== false;
 
       setGeneratingAiStill(true);
-      setAiStillNotice('Creando still cinematográfico de video con IA (10–25 s)…');
+      setGeneratingAiBeatIdx(typeof targetSlotIdx === 'number' ? targetSlotIdx : null);
+      setAiStillNotice(
+        typeof targetSlotIdx === 'number'
+          ? `Recreando Plano ${targetSlotIdx + 1} con IA (10–25 s)…`
+          : 'Creando still cinematográfico en el catálogo IA (10–25 s)…'
+      );
 
       try {
         const res = await fetch(
@@ -1734,11 +1840,14 @@ export default function Zinc75StoryboardClient() {
               shotId: shot.id,
               title: eff.title,
               sceneTitle: parentScene ? `${parentScene.number}: ${parentScene.chapterName}` : '',
-              scriptLine: eff.scriptLine,
+              scriptLine: beatText || eff.scriptLine,
               visualAction: eff.visualAction,
               locationName: eff.locationName,
               visualRole: shot.visualRole,
               editorNote: edNote || '',
+              customDirection: beatText
+                ? `Focus this exact film frame specifically on the moment accompanying this line of voiceover: "${beatText}"`
+                : '',
             }),
           }
         );
@@ -1753,55 +1862,110 @@ export default function Zinc75StoryboardClient() {
         }
 
         const newOptId = data.optionId;
-        pushUndoSnapshot(shot.id, `Recreación IA en ${shot.id}`);
-
         const author = reviewerName || 'David';
         const now = new Date().toISOString();
-        const { activePlanos } = getActiveSequence(shot);
-        const currentIds = activePlanos.map((p) => p.id);
-        const nextSeq =
-          currentIds.length < 3
-            ? [...currentIds, newOptId]
-            : [newOptId, ...currentIds.slice(1, 3)];
 
-        const curExtra = shotExtras[shot.id] || {
+        // 1. Always save permanently into persistent Catalog (__AI_CATALOG__)
+        const curAiCat = shotExtras['__AI_CATALOG__'] || {
           addedCatalogIds: [],
           excludedOptionIds: [],
+          sequenceOptionIds: [],
           updatedBy: author,
           updatedAt: now,
         };
-        const nextExtrasMap = {
+        const nextAiCatalogList = [
+          newOptId,
+          ...(curAiCat.sequenceOptionIds || []).filter((id) => id !== newOptId),
+        ];
+
+        const nextExtrasMap: Record<string, ShotExtrasState> = {
           ...shotExtras,
-          [shot.id]: {
-            ...curExtra,
-            sequenceOptionIds: nextSeq,
+          __AI_CATALOG__: {
+            ...curAiCat,
+            sequenceOptionIds: nextAiCatalogList,
             updatedBy: author,
             updatedAt: now,
           },
         };
+
+        // 2. If triggered from a specific script beat / plano, also place it cleanly in that Plano slot
+        let nextSeq: string[] | null = null;
+        if (assignToShot) {
+          pushUndoSnapshot(shot.id, `Recreación IA en ${shot.id}`);
+          const { activePlanos } = getActiveSequence(shot);
+          const currentIds = activePlanos.map((p) => p.id);
+          if (typeof targetSlotIdx === 'number' && targetSlotIdx >= 0 && targetSlotIdx < 3) {
+            nextSeq = [...currentIds];
+            if (targetSlotIdx < nextSeq.length) {
+              nextSeq[targetSlotIdx] = newOptId;
+            } else {
+              nextSeq.push(newOptId);
+            }
+          } else {
+            nextSeq =
+              currentIds.length < 3
+                ? [...currentIds, newOptId]
+                : [newOptId, ...currentIds.slice(1, 3)];
+          }
+          const curExtra = shotExtras[shot.id] || {
+            addedCatalogIds: [],
+            excludedOptionIds: [],
+            updatedBy: author,
+            updatedAt: now,
+          };
+          nextExtrasMap[shot.id] = {
+            ...curExtra,
+            sequenceOptionIds: nextSeq.slice(0, 3),
+            updatedBy: author,
+            updatedAt: now,
+          };
+        }
+
         setShotExtras(nextExtrasMap);
         persistLocalCache(shotStates, commentsByShot, undefined, undefined, nextExtrasMap);
         setAiStillNotice(null);
-        showToast(`Still de video recreado con IA y añadido a ${shot.id} ✓`);
+        showToast(
+          assignToShot && typeof targetSlotIdx === 'number'
+            ? `Plano ${targetSlotIdx + 1} recreado con IA y guardado en el Catálogo IA ✓`
+            : 'Still recreado con IA guardado en "Recreaciones IA" del catálogo ✓'
+        );
 
-        await fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+        // Persist persistent catalog list to Supabase
+        void fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            shotId: shot.id,
-            addedCatalogIds: curExtra.addedCatalogIds || [],
-            excludedOptionIds: curExtra.excludedOptionIds || [],
-            sequenceOptionIds: nextSeq,
-            extraActionSummary: `Recreó toma de video con IA en ${shot.id}`,
+            shotId: '__AI_CATALOG__',
+            addedCatalogIds: [],
+            excludedOptionIds: [],
+            sequenceOptionIds: nextAiCatalogList,
+            extraActionSummary: `Guardó nueva recreación IA desde ${shot.id}`,
             updatedBy: author,
           }),
         }).catch(() => {});
+
+        if (assignToShot && nextSeq) {
+          const curExtra = shotExtras[shot.id];
+          void fetch(`/api/storyboards/${encodeURIComponent(STORYBOARD_META.slug)}/state`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              shotId: shot.id,
+              addedCatalogIds: curExtra?.addedCatalogIds || [],
+              excludedOptionIds: curExtra?.excludedOptionIds || [],
+              sequenceOptionIds: nextSeq.slice(0, 3),
+              extraActionSummary: `Recreó toma de video con IA en ${shot.id}`,
+              updatedBy: author,
+            }),
+          }).catch(() => {});
+        }
       } catch (err) {
         setAiStillNotice(
           err instanceof Error ? err.message : 'Error de conexión al recrear imagen con IA.'
         );
       } finally {
         setGeneratingAiStill(false);
+        setGeneratingAiBeatIdx(null);
       }
     },
     [
@@ -5316,17 +5480,17 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* ANIMATED SPLIT-SCREEN MINI-EDITOR: Left Live Sequence Dock + Right Full Filtered Catalog */}
+      {/* ANIMATED FULL-SCREEN MULTITOMA EDITOR: 1/3 Capped Left Dock + 2/3 Priority Filtered Catalog */}
       {activePickerShot && (
         <div
-          className="fixed inset-0 z-[55] flex items-center justify-center bg-[#040509]/86 p-2 backdrop-blur-md sm:p-4 print:hidden"
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-[#040509]/86 p-1.5 backdrop-blur-md sm:p-3 print:hidden"
           onClick={closeTakeEditor}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[94dvh] w-full max-w-[94vw] xl:max-w-[1440px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:h-[90vh] md:flex-row"
+            className="flex h-[95dvh] w-[97vw] max-w-[1780px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:h-[93vh] md:flex-row"
           >
-            {/* ==================== LEFT SIDEBAR: COMPACT MULTITOMA EDITOR (Restored compact dock width!) ==================== */}
+            {/* ==================== LEFT SIDEBAR: 1/3 ADAPTIVE DOCK (capped at max 465px so Catalog gets 2/3 priority!) ==================== */}
             {(() => {
               const effPickerShot = getEffectiveShot(activePickerShot);
               const { activePlanos } = getActiveSequence(activePickerShot);
@@ -5335,10 +5499,14 @@ export default function Zinc75StoryboardClient() {
               const sceneTheme = parentScene ? SCENE_THEMES[parentScene.theme] : SCENE_THEMES.amber;
               const curApproval = shotStates[activePickerShot.id]?.approvalStatus || 'pending';
               const shotCmts = commentsByShot[activePickerShot.id] || [];
+              const scriptRows =
+                effPickerShot.scriptBeats && effPickerShot.scriptBeats.length > 0
+                  ? effPickerShot.scriptBeats
+                  : [effPickerShot.scriptLine];
 
               return (
                 <aside
-                  className={`animate-mango-slide-left w-full shrink-0 flex-col bg-[#0F1320] md:flex md:w-[320px] md:border-r md:border-white/12 lg:w-[355px] ${
+                  className={`animate-mango-slide-left w-full shrink-0 flex-col bg-[#0F1320] md:flex md:w-1/3 md:min-w-[350px] md:max-w-[465px] md:border-r md:border-white/12 ${
                     studioTab === 'catalogo' ? 'hidden md:flex' : 'flex flex-1 min-h-0'
                   }`}
                 >
@@ -5419,12 +5587,12 @@ export default function Zinc75StoryboardClient() {
                       {effPickerShot.title}
                     </h3>
 
-                    {/* Clear Approve + Prominent "Requiere ajuste" row */}
-                    <div className="mt-2 flex items-center gap-1.5">
+                    {/* Compact natural-width Approve + Requiere ajuste row (toast popup handles MANGOAMARGO notice!) */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleSetApproval(activePickerShot.id, 'approved')}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition active:scale-95 cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 cursor-pointer ${
                           curApproval === 'approved'
                             ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
                             : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200'
@@ -5436,7 +5604,7 @@ export default function Zinc75StoryboardClient() {
                       <button
                         type="button"
                         onClick={() => handleSetApproval(activePickerShot.id, 'changes')}
-                        className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11.5px] font-bold transition active:scale-95 cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 cursor-pointer ${
                           curApproval === 'changes'
                             ? 'border-[#FFC557] bg-[#FFC557]/25 text-[#FFE09A] shadow-sm'
                             : 'border-[#FFC557]/35 bg-[#FFC557]/10 text-[#FFE09A] hover:border-[#FFC557] hover:bg-[#FFC557]/20'
@@ -5446,11 +5614,6 @@ export default function Zinc75StoryboardClient() {
                         <span>{curApproval === 'changes' ? 'Requiere ajuste ✓' : 'Requiere ajuste'}</span>
                       </button>
                     </div>
-                    {curApproval === 'changes' && (
-                      <p className="mt-1.5 rounded-lg border border-[#FFC557]/30 bg-[#FFC557]/10 px-2.5 py-1 text-[11px] text-[#FFE6AC] leading-snug">
-                        Avisaremos al equipo de MANGOAMARGO que esta toma requiere ajustes.
-                      </p>
-                    )}
 
                     {/* Unified Editor Tabs: Mobile has 4 full-screen tabs (Planos | Catálogo | Ficha | Notas); Desktop uses 3 tabs + right split-screen */}
                     <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl bg-black/35 p-1 md:grid-cols-3 md:gap-1.5">
@@ -5505,46 +5668,100 @@ export default function Zinc75StoryboardClient() {
                     </div>
                   </div>
 
-                  {/* TAB 1: PLANOS (1–3) — Slightly larger script + Recrear con IA (video still) */}
+                  {/* TAB 1: PLANOS (1–3) — Enlarged Script Beats with Hover Spotlight + Per-Beat "Recrear con IA" */}
                   {studioTab === 'planos' && (
                     <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-                      <div className="rounded-lg border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3 py-2 text-[13.5px] sm:text-sm italic leading-relaxed text-[#FFE6AC]">
-                        {effPickerShot.scriptBeats && effPickerShot.scriptBeats.length > 1 ? (
-                          <div className="space-y-1.5">
-                            {effPickerShot.scriptBeats.map((b, bi) => (
-                              <div key={bi} className="flex items-start gap-2">
-                                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[10px] font-bold not-italic text-[#111428]">
+                      {/* Enlarged Interactive Script Lines — hovering any horizontal row spotlights its matching Plano & reveals Recrear con IA */}
+                      <div
+                        className="space-y-1.5 rounded-xl border border-[#FFC557]/25 border-l-[3px] border-l-[#FFC557] bg-[#FFC557]/[0.06] p-2"
+                        onMouseLeave={() => setHoveredBeatIdx(null)}
+                      >
+                        {scriptRows.map((beatText, bi) => {
+                          const isBeatHovered = hoveredBeatIdx === bi;
+                          const isOtherDimmed = hoveredBeatIdx !== null && hoveredBeatIdx !== bi;
+                          const isThisBeatGenerating = generatingAiStill && generatingAiBeatIdx === bi;
+                          return (
+                            <div
+                              key={bi}
+                              onMouseEnter={() => setHoveredBeatIdx(bi)}
+                              className={`group/beat relative rounded-lg border px-2.5 py-2 transition-all duration-200 ${
+                                isBeatHovered
+                                  ? 'border-[#FFC557]/55 bg-[#151A2E]/95 shadow-md opacity-100'
+                                  : isOtherDimmed
+                                    ? 'border-transparent bg-transparent opacity-35'
+                                    : 'border-transparent bg-transparent hover:border-[#FFC557]/35'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2.5">
+                                <span
+                                  className={`mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-bold transition ${
+                                    isBeatHovered
+                                      ? 'bg-[#FFC557] text-[#111428] scale-105'
+                                      : 'bg-[#FFC557]/85 text-[#111428]'
+                                  }`}
+                                >
                                   {bi + 1}
                                 </span>
-                                <span>{b}</span>
+                                <p className="flex-1 text-[14.5px] sm:text-[15.5px] italic leading-relaxed text-[#FFF0C8]">
+                                  {beatText}
+                                </p>
                               </div>
-                            ))}
-                          </div>
-                        ) : (
-                          effPickerShot.scriptLine
-                        )}
+
+                              {/* Contextual Recrear este plano con IA button (revealed on hover over the row!) */}
+                              <div
+                                className={`mt-1.5 flex items-center justify-between gap-2 pl-7 transition-all duration-150 ${
+                                  isBeatHovered || isThisBeatGenerating
+                                    ? 'opacity-100 max-h-10'
+                                    : 'opacity-0 max-h-0 overflow-hidden pointer-events-none'
+                                }`}
+                              >
+                                <span className="text-[10.5px] font-semibold text-zinc-400">
+                                  Plano {bi + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={generatingAiStill}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleRecreateShotWithAi(activePickerShot, {
+                                      targetSlotIdx: bi,
+                                      beatText,
+                                      assignToShot: true,
+                                    });
+                                  }}
+                                  title={`Reinventa el Plano ${bi + 1} con IA como still realista de video (también se guarda en el Catálogo IA)`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/60 bg-[#1B223D] hover:bg-[#FFC557] hover:text-[#111428] px-2.5 py-1 text-[11px] font-bold text-[#FFC557] shadow-sm transition cursor-pointer disabled:opacity-50"
+                                >
+                                  <Sparkles
+                                    className={`h-3 w-3 ${isThisBeatGenerating ? 'animate-spin' : ''}`}
+                                  />
+                                  <span>
+                                    {isThisBeatGenerating
+                                      ? 'Recreando plano…'
+                                      : 'Recrear este plano con IA'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
+
+                      {aiStillNotice && (
+                        <div className="flex items-center gap-2 rounded-lg border border-[#FFC557]/35 bg-[#14192C] px-3 py-2 text-[11.5px] text-[#FFE6AC]">
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FFC557] animate-spin" />
+                          <span>{aiStillNotice}</span>
+                        </div>
+                      )}
 
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold uppercase tracking-wider text-[#FFC557]">
-                          Imágenes de {activePickerShot.id} ({activePlanos.length}/3)
+                          Planos de {activePickerShot.id} ({activePlanos.length}/3)
                         </span>
-                        <button
-                          type="button"
-                          disabled={generatingAiStill}
-                          onClick={() => handleRecreateShotWithAi(activePickerShot)}
-                          title="Reinventa esta toma con IA como un still realista de video (sin copiar la foto actual)"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#FFC557]/45 bg-[#151A30] hover:bg-[#1E2544] px-2.5 py-1 text-[11px] font-bold text-[#FFC557] transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Sparkles className={`h-3 w-3 ${generatingAiStill ? 'animate-spin' : ''}`} />
-                          <span>{generatingAiStill ? 'Creando…' : 'Recrear con IA'}</span>
-                        </button>
+                        <span className="text-[10.5px] text-zinc-400">
+                          Arrastra para reordenar o reemplazar
+                        </span>
                       </div>
-                      {aiStillNotice && (
-                        <div className="rounded-lg border border-[#FFC557]/30 bg-[#14192C] px-2.5 py-1.5 text-[11px] text-[#FFE6AC]">
-                          {aiStillNotice}
-                        </div>
-                      )}
 
                       {[0, 1, 2].map((slotIdx) => {
                         const plano = activePlanos[slotIdx];
@@ -5554,6 +5771,9 @@ export default function Zinc75StoryboardClient() {
                           draggingSeqChip.fromIdx === slotIdx;
                         const isAddingSlot = !plano && slotIdx === activePlanos.length;
                         const isFutureSlot = !plano && slotIdx > activePlanos.length;
+                        const isSpotlighted = hoveredBeatIdx !== null && hoveredBeatIdx === slotIdx;
+                        const isDimmedByBeatHover =
+                          hoveredBeatIdx !== null && hoveredBeatIdx !== slotIdx;
 
                         if (isFutureSlot) return null;
 
@@ -5567,6 +5787,7 @@ export default function Zinc75StoryboardClient() {
                               e.dataTransfer.setData('text/plain', `slot:${slotIdx}`);
                               setDraggingSeqChip({ shotId: activePickerShot.id, fromIdx: slotIdx });
                               setDraggingCatalogId(null);
+                              setDraggingAiOptionId(null);
                             }}
                             onDragOver={(e) => {
                               e.preventDefault();
@@ -5579,7 +5800,11 @@ export default function Zinc75StoryboardClient() {
                             onDrop={(e) => {
                               e.preventDefault();
                               const raw = e.dataTransfer.getData('text/plain');
-                              if (draggingCatalogId !== null) {
+                              if (draggingAiOptionId) {
+                                handlePickAiStill(activePickerShot, draggingAiOptionId, slotIdx);
+                              } else if (raw.startsWith('ai:')) {
+                                handlePickAiStill(activePickerShot, raw.slice(3), slotIdx);
+                              } else if (draggingCatalogId !== null) {
                                 handlePickCatalogPhoto(activePickerShot, draggingCatalogId, slotIdx);
                               } else if (raw.startsWith('cat:')) {
                                 const cid = Number(raw.slice(4));
@@ -5597,20 +5822,26 @@ export default function Zinc75StoryboardClient() {
                                 );
                               }
                               setDraggingCatalogId(null);
+                              setDraggingAiOptionId(null);
                               setDraggingSeqChip(null);
                               setDragOverSlotIdx(null);
                             }}
                             onDragEnd={() => {
                               setDraggingCatalogId(null);
+                              setDraggingAiOptionId(null);
                               setDraggingSeqChip(null);
                               setDragOverSlotIdx(null);
                             }}
-                            className={`relative overflow-hidden rounded-xl border transition ${
+                            className={`relative overflow-hidden rounded-xl border transition-all duration-200 ${
                               isOver
                                 ? 'border-[#FFC557] bg-[#FFC557]/15 ring-2 ring-[#FFC557]/60 scale-[1.01]'
-                                : plano
-                                  ? 'border-white/15 bg-black/50 hover:border-[#FFC557]/50 cursor-grab active:cursor-grabbing'
-                                  : 'border-dashed border-white/20 bg-white/[0.025] hover:border-[#FFC557]/45'
+                                : isSpotlighted
+                                  ? 'border-[#FFC557] ring-2 ring-[#FFC557]/75 shadow-[0_0_24px_rgba(255,197,87,0.25)] opacity-100 scale-[1.01]'
+                                  : isDimmedByBeatHover
+                                    ? 'border-white/10 bg-black/50 opacity-30 scale-[0.985]'
+                                    : plano
+                                      ? 'border-white/15 bg-black/50 hover:border-[#FFC557]/50 cursor-grab active:cursor-grabbing'
+                                      : 'border-dashed border-white/20 bg-white/[0.025] hover:border-[#FFC557]/45'
                             } ${isDraggingInternal ? 'opacity-45' : ''}`}
                           >
                             {plano ? (
@@ -5679,7 +5910,7 @@ export default function Zinc75StoryboardClient() {
                                 {isOver && (
                                   <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-start bg-[#111428]/55 pt-2.5 ring-2 ring-inset ring-[#FFC557]">
                                     <span className="rounded-full bg-[#FFC557] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#111428] shadow-2xl">
-                                      {draggingCatalogId !== null
+                                      {draggingCatalogId !== null || draggingAiOptionId !== null
                                         ? `↓ Reemplazar Plano ${slotIdx + 1}`
                                         : `↓ Mover aquí → Plano ${slotIdx + 1}`}
                                     </span>
@@ -6286,6 +6517,123 @@ export default function Zinc75StoryboardClient() {
 
                   return (
                     <div className="space-y-7">
+                      {/* PERSISTENT AI RECREATIONS SECTION INSIDE THE CATALOG (saved in cloud as reusable references!) */}
+                      <div className="rounded-2xl border border-[#FFC557]/25 bg-[#121626]/75 p-4">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="h-4 w-4 text-[#FFC557]" />
+                            <h4 className="text-sm font-bold text-white">
+                              Recreaciones IA ({aiCatalogStills.length})
+                            </h4>
+                            <span className="hidden text-[11px] text-zinc-400 sm:inline">
+                              · Referencias guardadas en la nube (arrastrables a cualquier plano)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={generatingAiStill}
+                            onClick={() =>
+                              void handleRecreateShotWithAi(activePickerShot, {
+                                assignToShot: false,
+                              })
+                            }
+                            title="Genera una nueva referencia de video realista con IA y guárdala aquí en el catálogo"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/55 bg-[#1A213A] hover:bg-[#FFC557] hover:text-[#111428] px-2.5 py-1 text-[11px] font-bold text-[#FFC557] transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles
+                              className={`h-3.5 w-3.5 ${
+                                generatingAiStill && generatingAiBeatIdx === null ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>
+                              {generatingAiStill && generatingAiBeatIdx === null
+                                ? 'Creando referencia…'
+                                : '+ Recrear referencia IA'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {aiCatalogStills.length === 0 ? (
+                          <p className="text-xs text-zinc-400">
+                            Aún no has recreado tomas con IA. Pasa el cursor sobre cualquier frase del guion a la izquierda y haz clic en{' '}
+                            <strong className="text-[#FFE09A]">Recrear este plano con IA</strong>, o crea una referencia aquí arriba.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
+                            {aiCatalogStills.map((aiItem) => {
+                              const curSlotIdx = activePlanos.findIndex((p) => p.id === aiItem.id);
+                              const inThisShot = curSlotIdx >= 0;
+                              return (
+                                <div
+                                  key={aiItem.id}
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.effectAllowed = 'copyMove';
+                                    e.dataTransfer.setData('text/plain', `ai:${aiItem.id}`);
+                                    setDraggingAiOptionId(aiItem.id);
+                                    setDraggingCatalogId(null);
+                                    setDraggingSeqChip(null);
+                                    if (studioTab !== 'planos') setStudioTab('planos');
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggingAiOptionId(null);
+                                    setDragOverSlotIdx(null);
+                                  }}
+                                  onClick={() => handlePickAiStill(activePickerShot, aiItem.id)}
+                                  title="Arrastra hacia Plano 1, 2 o 3 o haz clic para usar"
+                                  className={`group relative overflow-hidden rounded-xl border text-left transition cursor-grab active:cursor-grabbing ${
+                                    inThisShot
+                                      ? 'border-[#FFC557] ring-2 ring-[#FFC557]/40'
+                                      : 'border-[#FFC557]/25 hover:border-[#FFC557]'
+                                  }`}
+                                >
+                                  <div className="relative aspect-video w-full overflow-hidden bg-black">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={aiItem.url}
+                                      alt={`Recreación IA #${aiItem.index}`}
+                                      loading="lazy"
+                                      draggable={false}
+                                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                                    />
+                                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/25" />
+                                    <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                                      <Sparkles className="h-2.5 w-2.5" /> IA #{aiItem.index}
+                                    </span>
+                                    <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+                                      {inThisShot ? (
+                                        <span className="inline-flex items-center gap-0.5 rounded bg-[#FFC557] px-1.5 py-0.5 text-[9.5px] font-bold text-[#111428] shadow">
+                                          <Check className="h-2.5 w-2.5" />
+                                          {activePickerShot.id} · P{curSlotIdx + 1}
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-[#FF6F57] px-1.5 py-0.5 text-[9.5px] font-bold text-white opacity-0 transition group-hover:opacity-100">
+                                          + Arrastrar
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between gap-1 text-[10px] text-zinc-200">
+                                      <span className="truncate font-medium">Still video IA</span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleDeleteAiCatalogStill(aiItem.id);
+                                        }}
+                                        title="Eliminar esta recreación IA del catálogo"
+                                        className="rounded bg-black/75 p-1 text-zinc-300 opacity-0 transition group-hover:opacity-100 hover:bg-rose-600 hover:text-white cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
                       {matchedSections.map(({ loc, shots }) => {
                         const isSuggested = activePickerShot.catalogSectionId === loc.id;
                         return (
@@ -6314,7 +6662,7 @@ export default function Zinc75StoryboardClient() {
                                 {shots.length} fotos
                               </span>
                             </div>
-                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-3 2xl:grid-cols-4">
                               {shots.map((s) => {
                                 const curSlotIdx = activePlanos.findIndex(
                                   (p) => p.catalogId === s.id
@@ -6577,15 +6925,16 @@ export default function Zinc75StoryboardClient() {
                 {/* Scrollable Main Content */}
                 <div className="flex-1 overflow-y-auto">
                   {/* Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout */}
+                  {/* Cinema Frame: Single 16:9 OR 2-Plano / Compact 3-Plano Layout (fits without vertical scroll!) */}
                   <div
                     className={`relative w-full overflow-hidden bg-black ${
-                      isSequence && sequenceOptions.length === 3 ? '' : 'aspect-video'
+                      isSequence && sequenceOptions.length === 3 ? '' : 'aspect-video max-h-[44vh]'
                     }`}
                   >
                     {isSequence ? (
                       sequenceOptions.length === 3 ? (
                         <div className="flex w-full flex-col gap-[3px] bg-black">
-                          <div className="relative aspect-[16/8.6] w-full overflow-hidden bg-black">
+                          <div className="relative h-[180px] sm:h-[205px] w-full overflow-hidden bg-black">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={sequenceOptions[0].src}
@@ -6600,7 +6949,7 @@ export default function Zinc75StoryboardClient() {
                             {[sequenceOptions[1], sequenceOptions[2]].map((sq, sIdx) => (
                               <div
                                 key={sq.id}
-                                className="relative aspect-video w-full overflow-hidden bg-black"
+                                className="relative h-[128px] sm:h-[145px] w-full overflow-hidden bg-black"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
@@ -6652,12 +7001,18 @@ export default function Zinc75StoryboardClient() {
                     )}
                   </div>
 
-                  {/* Enlarged Details with Scene Color Accents */}
-                  <div className="space-y-4 p-5 sm:p-6">
+                  {/* Enlarged Details with Scene Color Accents (compact spacing on 3-plano shots to eliminate scroll!) */}
+                  <div
+                    className={
+                      isSequence && sequenceOptions.length === 3
+                        ? 'space-y-2.5 p-4 sm:px-5 sm:py-3.5'
+                        : 'space-y-3.5 p-4 sm:p-5'
+                    }
+                  >
                     <div>
-                      <h3 className="text-xl font-bold text-white sm:text-2xl">{effShot.title}</h3>
+                      <h3 className="text-lg font-bold text-white sm:text-xl">{effShot.title}</h3>
                       <div
-                        className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-4 py-3 text-base font-medium italic leading-relaxed text-white sm:text-lg`}
+                        className={`mt-2 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-3.5 py-2.5 text-sm font-medium italic leading-snug text-white sm:text-[15.5px]`}
                       >
                         {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
                           <div className="space-y-1.5">

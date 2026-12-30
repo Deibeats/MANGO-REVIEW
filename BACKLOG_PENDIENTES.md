@@ -14,12 +14,12 @@
 
 ## 2. Storyboard & Catálogo Visual (`Zinc Nacional 75 Años`)
 
-- [ ] **Bloque de 5 mejoras al Editor de Multitoma y Recreación IA** *(en pausa esperando confirmación de David sobre `gemini-nano-banana-2.1` en `1K` a ~\$0.68 MXN/imagen)*:
-  1. Editor de Multitoma a ~97% de pantalla con panel izquierdo fijo al ancho real de la tarjeta del storyboard (~400 px) y prioridad de espacio/miniaturas grandes para el Catálogo derecho.
-  2. Vista previa del carrusel en tomas de 3 planos (`T02, T06, T08, T16, T18, T20, T21`) más compacta para evitar scroll vertical.
-  3. Botón `Requiere ajuste` en tamaño natural compacto (sin estirarse a todo el ancho).
-  4. Líneas de guion más grandes por plano dentro del Editor de Multitoma; al pasar el mouse por la franja horizontal de cada línea, resaltar ese plano, atenuar el resto y mostrar ahí mismo `Recrear este plano con IA`.
-  5. Sección persistente **`Recreaciones IA`** del lado del Catálogo (guardada en la nube como referencia reutilizable aunque no se use de inmediato, arrastrable y vetable/eliminable).
+- [x] **Bloque de 5 mejoras al Editor de Multitoma y Recreación IA** *(completado y publicado en `main`)*:
+  1. Editor de Multitoma a ~97% de pantalla con columna izquierda adaptable `1/3` (tope `465 px`) y `2/3` para el Catálogo derecho con miniaturas más grandes.
+  2. Vista previa del carrusel en tomas de 3 planos (`T02, T06, T08, T16, T18, T20, T21`) compactada para caber sin scroll vertical.
+  3. Botón `Requiere ajuste` compacto + aviso pop-up toast ("Avisaremos al equipo de MANGOAMARGO...").
+  4. Líneas de guion más grandes por plano dentro del Editor de Multitoma; al pasar el cursor por la franja de cada línea, atenúa el resto de planos dentro de la columna de edición, ilumina el plano correspondiente y muestra `Recrear este plano con IA`.
+  5. Sección persistente **`Recreaciones IA`** del lado del Catálogo (guardada en Supabase/R2 como referencia reutilizable, arrastrable y eliminable).
 - [ ] **Impresión / PDF de Storyboards multipágina:** Revisar hojas en blanco que aparecían entre escenas (Escena 1 / Escena 2) y afinar estilo minimalista "amigable para impresión" evitando bloques grandes de color sólido.
 - [ ] **Switch de Storyboard dibujado / animado (futuro):** Evaluar si se retoma más adelante como vista alternativa en escenas/tomas.
 
