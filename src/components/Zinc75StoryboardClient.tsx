@@ -578,6 +578,8 @@ const SCENE_THEMES: Record<
     cardHover: string;
     stickyBg: string;
     stickyBorder: string;
+    scriptPhraseActive: string;
+    scriptSceneTint: string;
   }
 > = {
   amber: {
@@ -590,6 +592,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-amber-400/40',
     stickyBg: 'from-amber-950/92 via-[#17120A]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-amber-400/40',
+    scriptPhraseActive:
+      'bg-amber-400/22 text-white underline decoration-amber-400 decoration-2 underline-offset-[5px] ring-1 ring-amber-400/45',
+    scriptSceneTint: 'bg-amber-400/[0.06] ring-1 ring-amber-400/22',
   },
   coral: {
     wrapperBorder: 'border-[#FF6F57]/28',
@@ -601,6 +606,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-[#FF6F57]/45',
     stickyBg: 'from-[#2E1210]/94 via-[#1C0E10]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-[#FF6F57]/45',
+    scriptPhraseActive:
+      'bg-[#FF6F57]/22 text-white underline decoration-[#FF6F57] decoration-2 underline-offset-[5px] ring-1 ring-[#FF6F57]/45',
+    scriptSceneTint: 'bg-[#FF6F57]/[0.07] ring-1 ring-[#FF6F57]/24',
   },
   sky: {
     wrapperBorder: 'border-sky-400/25',
@@ -612,6 +620,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-sky-400/40',
     stickyBg: 'from-sky-950/92 via-[#0B1522]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-sky-400/40',
+    scriptPhraseActive:
+      'bg-sky-400/22 text-white underline decoration-sky-400 decoration-2 underline-offset-[5px] ring-1 ring-sky-400/45',
+    scriptSceneTint: 'bg-sky-400/[0.06] ring-1 ring-sky-400/22',
   },
   emerald: {
     wrapperBorder: 'border-emerald-400/25',
@@ -623,6 +634,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-emerald-400/40',
     stickyBg: 'from-emerald-950/92 via-[#0A1914]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-emerald-400/40',
+    scriptPhraseActive:
+      'bg-emerald-400/22 text-white underline decoration-emerald-400 decoration-2 underline-offset-[5px] ring-1 ring-emerald-400/45',
+    scriptSceneTint: 'bg-emerald-400/[0.06] ring-1 ring-emerald-400/22',
   },
   violet: {
     wrapperBorder: 'border-violet-400/25',
@@ -634,6 +648,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-violet-400/40',
     stickyBg: 'from-violet-950/92 via-[#150E24]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-violet-400/40',
+    scriptPhraseActive:
+      'bg-violet-400/22 text-white underline decoration-violet-400 decoration-2 underline-offset-[5px] ring-1 ring-violet-400/45',
+    scriptSceneTint: 'bg-violet-400/[0.07] ring-1 ring-violet-400/24',
   },
   gold: {
     wrapperBorder: 'border-[#FFC557]/30',
@@ -645,6 +662,9 @@ const SCENE_THEMES: Record<
     cardHover: 'hover:border-[#FFC557]/45',
     stickyBg: 'from-[#2A1D0A]/94 via-[#1C140A]/92 to-[#0A0B10]/94',
     stickyBorder: 'border-[#FFC557]/45',
+    scriptPhraseActive:
+      'bg-[#FFC557]/22 text-white underline decoration-[#FFC557] decoration-2 underline-offset-[5px] ring-1 ring-[#FFC557]/45',
+    scriptSceneTint: 'bg-[#FFC557]/[0.07] ring-1 ring-[#FFC557]/24',
   },
 };
 
@@ -693,7 +713,35 @@ export default function Zinc75StoryboardClient() {
   const [showScriptSpeakers, setShowScriptSpeakers] = useState<boolean>(true);
   const [showScriptCodes, setShowScriptCodes] = useState<boolean>(false);
   const [hoveredScriptShotId, setHoveredScriptShotId] = useState<string | null>(null);
+  const hoverClearTimerRef = useRef<number | null>(null);
   const [scriptPreviewShotId, setScriptPreviewShotId] = useState<string | null>(null);
+
+  const handleScriptPhraseEnter = useCallback((shotId: string) => {
+    if (hoverClearTimerRef.current !== null) {
+      window.clearTimeout(hoverClearTimerRef.current);
+      hoverClearTimerRef.current = null;
+    }
+    setHoveredScriptShotId(shotId);
+  }, []);
+
+  const handleScriptPhraseLeave = useCallback(() => {
+    if (hoverClearTimerRef.current !== null) {
+      window.clearTimeout(hoverClearTimerRef.current);
+    }
+    // Smooth grace delay so moving between lines or over to the side preview card never flickers
+    hoverClearTimerRef.current = window.setTimeout(() => {
+      setHoveredScriptShotId(null);
+      hoverClearTimerRef.current = null;
+    }, 320);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverClearTimerRef.current !== null) {
+        window.clearTimeout(hoverClearTimerRef.current);
+      }
+    };
+  }, []);
   // Cinematographic Storyboard Sketch ("Dibujo") mode: global toggle + optional per-scene override
   const [globalSketchMode, setGlobalSketchMode] = useState<boolean>(false);
   const [sceneSketchOverrides, setSceneSketchOverrides] = useState<Record<string, boolean>>({});
@@ -718,7 +766,7 @@ export default function Zinc75StoryboardClient() {
     try {
       const accepted = window.localStorage.getItem(PRIVACY_ACCEPTED_KEY);
       if (!accepted) {
-        const t = window.setTimeout(() => setPrivacyModalOpen(true), 2350);
+        const t = window.setTimeout(() => setPrivacyModalOpen(true), 1950);
         return () => window.clearTimeout(t);
       }
     } catch {}
@@ -3294,9 +3342,9 @@ export default function Zinc75StoryboardClient() {
           </div>
         )}
 
-        {/* VIEW 0: CLEAN SINGLE-SHEET INTERACTIVE GUION (Hover any phrase to see scene prep · Click to open Toma) */}
+        {/* VIEW 0: CLEAN SINGLE-SHEET INTERACTIVE GUION + ZERO-GLITCH ANIMATED SIDE INSPECTOR */}
         {viewMode === 'guion' && (
-          <div className="mx-auto max-w-4xl space-y-5">
+          <div className="mx-auto max-w-6xl space-y-5">
             {/* Compact Top Control Strip */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -3319,7 +3367,7 @@ export default function Zinc75StoryboardClient() {
                       : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white'
                   }`}
                 >
-                  {showScriptSpeakers ? '✓ ' : ''}Etiquetas de voz
+                  {showScriptSpeakers ? '✓ ' : ''}Etiquetas de escena
                 </button>
                 <button
                   type="button"
@@ -3336,7 +3384,7 @@ export default function Zinc75StoryboardClient() {
                   type="button"
                   onClick={() => {
                     const cleanLines = STORYBOARD_SCENES.map(
-                      (sc) => `[${sc.speakerSubtitle}]\n${sc.exactScript}`
+                      (sc) => `[${sc.number} · ${sc.speakerSubtitle}]\n${sc.exactScript}`
                     ).join('\n\n');
                     navigator.clipboard
                       .writeText(cleanLines)
@@ -3351,201 +3399,302 @@ export default function Zinc75StoryboardClient() {
               </div>
             </div>
 
-            {/* ONE SINGLE CLEAN EDITORIAL SCRIPT SHEET */}
-            <div className="overflow-hidden rounded-3xl border border-white/12 bg-[#0D1019] shadow-2xl">
-              {/* Sticky Live Hover Preparation Ribbon (zero layout shift!) */}
-              {(() => {
-                const hovRaw = hoveredScriptShotId
-                  ? STORYBOARD_SHOTS.find((s) => s.id === hoveredScriptShotId) || null
-                  : null;
-                const hovShot = hovRaw ? getEffectiveShot(hovRaw) : null;
-                const hovScene = hovRaw
-                  ? STORYBOARD_SCENES.find((sc) => sc.id === hovRaw.sceneId) || null
-                  : null;
-                const hovTheme = hovScene ? SCENE_THEMES[hovScene.theme] : null;
-                const hovSpec = hovShot ? getCinematographySpec(hovShot) : null;
+            {/* 2-COLUMN EDITORIAL LAYOUT: Left Clean Script Sheet (NEVER shifts!) | Right Sticky Live Toma Inspector */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_350px] lg:items-start">
+              {/* LEFT: ONE SINGLE CLEAN EDITORIAL SCRIPT SHEET */}
+              <div className="rounded-3xl border border-white/12 bg-[#0D1019] px-6 py-8 shadow-2xl sm:px-11 sm:py-10">
+                <div className="mx-auto max-w-[66ch]">
+                  <div className="mb-8 border-b border-white/[0.08] pb-5">
+                    <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                      {STORYBOARD_META.heroMainTitle}
+                    </h2>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Guion narrativo aprobado · Tono conversacional, cálido y seguro · Haz clic en cualquier frase para ver o editar su toma.
+                    </p>
+                  </div>
 
-                return (
-                  <div
-                    className={`sticky top-[58px] z-20 flex min-h-[54px] flex-wrap items-center justify-between gap-2 border-b px-5 py-3 backdrop-blur-xl transition-colors duration-200 sm:px-8 ${
-                      hovShot && hovTheme
-                        ? `${hovTheme.stickyBg} ${hovTheme.stickyBorder}`
-                        : 'border-white/10 bg-[#121625]/92'
-                    }`}
-                  >
-                    {hovShot && hovScene && hovTheme ? (
-                      <>
-                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                  <div className="space-y-6">
+                    {STORYBOARD_SCENES.map((scene) => {
+                      const th = SCENE_THEMES[scene.theme];
+                      const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
+                      const spokenShots = sceneShots.filter(
+                        (s) => !getEffectiveShot(s).scriptLine.trim().startsWith('[')
+                      );
+                      const captionShots = sceneShots.filter((s) =>
+                        getEffectiveShot(s).scriptLine.trim().startsWith('[')
+                      );
+                      const sceneStartsWithEllipsis = scene.exactScript.trim().startsWith('«...');
+                      const sceneEndsWithEllipsis = scene.exactScript.trim().endsWith('...»');
+                      const isSceneHovered =
+                        hoveredScriptShotId !== null &&
+                        sceneShots.some((s) => s.id === hoveredScriptShotId);
+
+                      return (
+                        <div
+                          key={scene.id}
+                          className={`rounded-2xl px-4 py-3 -mx-4 transition-all duration-300 ${
+                            isSceneHovered
+                              ? th.scriptSceneTint
+                              : 'bg-transparent ring-1 ring-transparent'
+                          }`}
+                        >
+                          {showScriptSpeakers && (
+                            <div className="mb-2 flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${th.badgeBg}`}
+                              >
+                                {scene.number}
+                              </span>
+                              <span
+                                className={`text-[11px] font-bold uppercase tracking-[0.12em] ${th.accentText}`}
+                              >
+                                {scene.speakerSubtitle}
+                              </span>
+                            </div>
+                          )}
+
+                          <p className="text-[19px] font-normal leading-[1.88] tracking-[-0.004em] text-zinc-100 sm:text-[21px]">
+                            {spokenShots.map((rawShot, idx) => {
+                              const eff = getEffectiveShot(rawShot);
+                              const phrase = formatInlineScriptPhrase(
+                                eff.scriptLine,
+                                idx === 0,
+                                idx === spokenShots.length - 1,
+                                sceneStartsWithEllipsis,
+                                sceneEndsWithEllipsis
+                              );
+                              const isHov = hoveredScriptShotId === rawShot.id;
+                              const st = shotStates[rawShot.id]?.approvalStatus;
+
+                              return (
+                                <React.Fragment key={rawShot.id}>
+                                  <span
+                                    role="button"
+                                    tabIndex={0}
+                                    onMouseEnter={() => handleScriptPhraseEnter(rawShot.id)}
+                                    onMouseLeave={handleScriptPhraseLeave}
+                                    onFocus={() => handleScriptPhraseEnter(rawShot.id)}
+                                    onClick={() => setScriptPreviewShotId(rawShot.id)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setScriptPreviewShotId(rawShot.id);
+                                      }
+                                    }}
+                                    className={`inline cursor-pointer rounded-md px-1 -mx-0.5 py-0.5 transition-all duration-200 ${
+                                      isHov
+                                        ? th.scriptPhraseActive
+                                        : 'hover:text-white'
+                                    }`}
+                                  >
+                                    {showScriptCodes && (
+                                      <sup
+                                        className={`mr-1 inline-flex items-center gap-0.5 rounded px-1 py-0.2 font-mono text-[10px] font-bold align-super ${th.chipActive}`}
+                                      >
+                                        {rawShot.id}
+                                        {st === 'changes' && (
+                                          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#FFC557]" />
+                                        )}
+                                      </sup>
+                                    )}
+                                    {phrase}
+                                  </span>
+                                  {idx < spokenShots.length - 1 ? ' ' : ''}
+                                </React.Fragment>
+                              );
+                            })}
+                          </p>
+
+                          {captionShots.map((rawShot) => {
+                            const eff = getEffectiveShot(rawShot);
+                            const isHov = hoveredScriptShotId === rawShot.id;
+                            return (
+                              <div key={rawShot.id} className="mt-4">
+                                <button
+                                  type="button"
+                                  onMouseEnter={() => handleScriptPhraseEnter(rawShot.id)}
+                                  onMouseLeave={handleScriptPhraseLeave}
+                                  onClick={() => setScriptPreviewShotId(rawShot.id)}
+                                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 font-mono text-xs font-semibold transition-all duration-200 cursor-pointer ${
+                                    isHov
+                                      ? `${th.wrapperBorder} ${th.chipActive}`
+                                      : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:text-white'
+                                  }`}
+                                >
+                                  <Sparkles className={`h-3.5 w-3.5 ${th.accentText}`} />
+                                  <span>{eff.scriptLine}</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT: STICKY ANIMATED SIDE INSPECTOR (Zero text shift! Grace delay on hover!) */}
+              <aside
+                className="hidden lg:block lg:sticky lg:top-[84px]"
+                onMouseEnter={() => {
+                  if (hoverClearTimerRef.current !== null) {
+                    window.clearTimeout(hoverClearTimerRef.current);
+                    hoverClearTimerRef.current = null;
+                  }
+                }}
+                onMouseLeave={handleScriptPhraseLeave}
+              >
+                {(() => {
+                  const hovRaw = hoveredScriptShotId
+                    ? STORYBOARD_SHOTS.find((s) => s.id === hoveredScriptShotId) || null
+                    : null;
+                  const hovShot = hovRaw ? getEffectiveShot(hovRaw) : null;
+                  const hovScene = hovRaw
+                    ? STORYBOARD_SCENES.find((sc) => sc.id === hovRaw.sceneId) || null
+                    : null;
+                  const hovTheme = hovScene ? SCENE_THEMES[hovScene.theme] : null;
+                  const hovSpec = hovShot ? getCinematographySpec(hovShot) : null;
+                  const hovPlanos = hovRaw ? getActiveSequence(hovRaw).activePlanos : [];
+                  const hovStatus = hovRaw ? shotStates[hovRaw.id]?.approvalStatus : undefined;
+
+                  if (!hovRaw || !hovShot || !hovScene || !hovTheme) {
+                    return (
+                      <div className="rounded-3xl border border-dashed border-white/12 bg-[#0D1019]/75 p-6 text-center transition-all duration-300">
+                        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
+                          <Film className="h-5 w-5 text-[#FFC557]" />
+                        </div>
+                        <h3 className="mt-3.5 text-sm font-bold text-white">
+                          Vista en vivo de toma
+                        </h3>
+                        <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                          Pasa el cursor sobre cualquier frase del guion para previsualizar su encuadre, locación y preparación al instante.
+                        </p>
+                        <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10.5px] text-zinc-400">
+                          <Clock className="h-3 w-3 text-[#FFC557]" />
+                          <span>{STORYBOARD_META.estimatedDuration} · 6 escenas · 26 tomas</span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={hovShot.id}
+                      className={`animate-mango-pop overflow-hidden rounded-3xl border ${hovTheme.wrapperBorder} bg-[#0F121D] shadow-2xl transition-all duration-300`}
+                    >
+                      {/* Mini Cinema Frame */}
+                      <div className="relative aspect-video w-full overflow-hidden bg-black">
+                        {hovPlanos.length >= 2 ? (
+                          <div className="grid h-full w-full grid-cols-2 gap-[2px] bg-black">
+                            {hovPlanos.slice(0, 2).map((p, pi) => (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                key={p.id}
+                                src={p.src}
+                                alt={`${hovShot.id} P${pi + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={hovPlanos[0]?.src || ''}
+                            alt={hovShot.title}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
+
+                        <div className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase ${hovTheme.badgeBg}`}
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow ${hovTheme.badgeBg}`}
                           >
                             {hovScene.number}
                           </span>
-                          <span className="font-mono font-bold text-[#FFC557]">
+                          <span className="rounded-md bg-black/80 px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC557] backdrop-blur">
                             {hovShot.id} · {hovShot.timecode}
                           </span>
-                          <span className="truncate font-semibold text-white">
-                            {hovShot.title}
-                          </span>
-                          {hovSpec && (
-                            <span className="hidden rounded bg-black/45 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300 md:inline">
-                              {hovSpec.shotScale} · {hovSpec.movementLabel}
-                            </span>
-                          )}
-                          <span className="hidden text-zinc-300 lg:inline">
-                            · {hovShot.locationName}
-                          </span>
                         </div>
-                        <span className="shrink-0 text-[11px] font-semibold text-[#FFE09A]">
-                          Clic para abrir toma →
-                        </span>
-                      </>
-                    ) : (
-                      <div className="flex w-full items-center justify-between gap-2 text-xs text-zinc-400">
-                        <span>
-                          Pasa el cursor sobre cualquier frase para ver la preparación de su escena · Haz clic para ver o editar la toma.
-                        </span>
-                        <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
-                          {STORYBOARD_META.estimatedDuration} · 6 escenas
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
 
-              {/* Flowing, Highly Legible Clean Script Body (Optimal 19px–21px editorial reading scale) */}
-              <div className="mx-auto max-w-[68ch] px-6 py-8 sm:px-10 sm:py-11">
-                <div className="mb-8 border-b border-white/[0.08] pb-5">
-                  <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                    {STORYBOARD_META.heroMainTitle}
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Guion narrativo aprobado · Tono conversacional, cálido y seguro (arquetipo Héroe Cuidador)
-                  </p>
-                </div>
-
-                <div className="space-y-8">
-                  {STORYBOARD_SCENES.map((scene) => {
-                    const th = SCENE_THEMES[scene.theme];
-                    const sceneShots = STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id);
-                    const spokenShots = sceneShots.filter(
-                      (s) => !getEffectiveShot(s).scriptLine.trim().startsWith('[')
-                    );
-                    const captionShots = sceneShots.filter((s) =>
-                      getEffectiveShot(s).scriptLine.trim().startsWith('[')
-                    );
-                    const sceneStartsWithEllipsis = scene.exactScript.trim().startsWith('«...');
-                    const sceneEndsWithEllipsis = scene.exactScript.trim().endsWith('...»');
-                    const isSceneHovered =
-                      hoveredScriptShotId !== null &&
-                      sceneShots.some((s) => s.id === hoveredScriptShotId);
-
-                    return (
-                      <div
-                        key={scene.id}
-                        className={`rounded-2xl transition-colors duration-200 ${
-                          isSceneHovered ? 'bg-white/[0.025] -mx-3 px-3 py-2 -my-2' : ''
-                        }`}
-                      >
-                        {showScriptSpeakers && (
-                          <div className="mb-2 flex flex-wrap items-center gap-2">
-                            <span
-                              className={`text-[11px] font-bold uppercase tracking-[0.14em] ${th.accentText}`}
-                            >
-                              {scene.speakerSubtitle}
-                            </span>
-                            <span className="font-mono text-[10.5px] text-zinc-500">
-                              · {scene.timeRange}
-                            </span>
-                          </div>
+                        {hovSpec && (
+                          <span className="absolute right-2.5 bottom-2 rounded bg-black/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-200 backdrop-blur">
+                            {hovSpec.shotScale} · {hovSpec.movementLabel}
+                          </span>
                         )}
+                        {hovPlanos.length > 1 && (
+                          <span className="absolute bottom-2 left-2.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-[#FFE09A] backdrop-blur">
+                            {hovPlanos.length} planos
+                          </span>
+                        )}
+                      </div>
 
-                        <p className="text-[19px] font-normal leading-[1.88] tracking-[-0.004em] text-zinc-100 sm:text-[21px]">
-                          {spokenShots.map((rawShot, idx) => {
-                            const eff = getEffectiveShot(rawShot);
-                            const phrase = formatInlineScriptPhrase(
-                              eff.scriptLine,
-                              idx === 0,
-                              idx === spokenShots.length - 1,
-                              sceneStartsWithEllipsis,
-                              sceneEndsWithEllipsis
-                            );
-                            const isHov = hoveredScriptShotId === rawShot.id;
-                            const st = shotStates[rawShot.id]?.approvalStatus;
+                      {/* Clean Preparation Details */}
+                      <div className="space-y-3 p-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-[10.5px] font-bold uppercase tracking-wider ${hovTheme.accentText}`}>
+                              {hovScene.chapterName}
+                            </span>
+                            {hovStatus === 'approved' && (
+                              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300">
+                                <Check className="h-3 w-3" /> Aprobada
+                              </span>
+                            )}
+                            {hovStatus === 'changes' && (
+                              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#FFE09A]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#FFC557]" /> Ajuste
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="mt-1 text-sm font-bold leading-snug text-white">
+                            {hovShot.title}
+                          </h3>
+                        </div>
 
-                            return (
-                              <React.Fragment key={rawShot.id}>
-                                <span
-                                  role="button"
-                                  tabIndex={0}
-                                  onMouseEnter={() => setHoveredScriptShotId(rawShot.id)}
-                                  onMouseLeave={() =>
-                                    setHoveredScriptShotId((cur) =>
-                                      cur === rawShot.id ? null : cur
-                                    )
-                                  }
-                                  onFocus={() => setHoveredScriptShotId(rawShot.id)}
-                                  onClick={() => setScriptPreviewShotId(rawShot.id)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                      e.preventDefault();
-                                      setScriptPreviewShotId(rawShot.id);
-                                    }
-                                  }}
-                                  className={`inline cursor-pointer rounded-md px-0.5 py-0.5 transition-all duration-150 ${
-                                    isHov
-                                      ? 'bg-[#FFC557]/22 text-white underline decoration-[#FFC557] decoration-2 underline-offset-[5px] ring-1 ring-[#FFC557]/40'
-                                      : 'hover:bg-[#FFC557]/18 hover:text-white'
-                                  }`}
-                                >
-                                  {showScriptCodes && (
-                                    <sup className="mr-1 inline-flex items-center gap-0.5 rounded bg-[#FFC557]/18 px-1 py-0.2 font-mono text-[10px] font-bold text-[#FFC557] align-super">
-                                      {rawShot.id}
-                                      {st === 'changes' && (
-                                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#FFC557]" />
-                                      )}
-                                    </sup>
-                                  )}
-                                  {phrase}
-                                </span>
-                                {idx < spokenShots.length - 1 ? ' ' : ''}
-                              </React.Fragment>
-                            );
-                          })}
+                        <p className="text-xs leading-relaxed text-zinc-300">
+                          {hovShot.visualAction}
                         </p>
 
-                        {captionShots.map((rawShot) => {
-                          const eff = getEffectiveShot(rawShot);
-                          const isHov = hoveredScriptShotId === rawShot.id;
-                          return (
-                            <div key={rawShot.id} className="mt-4">
-                              <button
-                                type="button"
-                                onMouseEnter={() => setHoveredScriptShotId(rawShot.id)}
-                                onMouseLeave={() =>
-                                  setHoveredScriptShotId((cur) =>
-                                    cur === rawShot.id ? null : cur
-                                  )
-                                }
-                                onClick={() => setScriptPreviewShotId(rawShot.id)}
-                                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 font-mono text-xs font-semibold transition cursor-pointer ${
-                                  isHov
-                                    ? 'border-[#FFC557] bg-[#FFC557]/20 text-[#FFE09A]'
-                                    : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/55 hover:text-white'
-                                }`}
-                              >
-                                <Sparkles className="h-3.5 w-3.5 text-[#FFC557]" />
-                                <span>{eff.scriptLine}</span>
-                              </button>
-                            </div>
-                          );
-                        })}
+                        <div className="space-y-2 border-t border-white/[0.08] pt-2.5 text-[11.5px] text-zinc-300">
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${hovTheme.accentText}`} />
+                            <span>
+                              <strong className="text-white">Locación:</strong>{' '}
+                              {hovShot.locationName}
+                            </span>
+                          </div>
+                          <div className="rounded-xl border border-violet-400/20 bg-violet-500/[0.08] px-2.5 py-2 text-[11px] leading-relaxed text-violet-100">
+                            <span className="font-bold text-violet-300">Gráficos: </span>
+                            <span className="whitespace-pre-line">
+                              {getEffectiveEditorNote(hovRaw)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setScriptPreviewShotId(hovRaw.id)}
+                            className="flex-1 rounded-xl border border-white/15 bg-white/[0.05] py-1.5 text-xs font-semibold text-white transition hover:bg-white/12 cursor-pointer"
+                          >
+                            Ver tarjeta
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCatalogPickerForShot(hovRaw, 'planos')}
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-1.5 text-xs font-bold text-[#111428] transition hover:brightness-105 cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Editar</span>
+                          </button>
+                        </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    </div>
+                  );
+                })()}
+              </aside>
             </div>
           </div>
         )}
