@@ -244,7 +244,10 @@ interface ShotTextOverrideState {
   updatedAt?: string;
 }
 
-/** Smooth Drag-to-Scroll Carousel (hand cursor on background/photos, never hijacks buttons!) + left/right arrows */
+// Runs the subtle mobile horizontal swipe-peek hint once per page visit (never on desktop!)
+let mobileCarouselHintPlayed = false;
+
+/** Smooth Drag-to-Scroll Carousel (hand cursor on background/photos, never hijacks buttons!) + left/right arrows + mobile swipe peek */
 function DragCarousel({ children }: { children: React.ReactNode }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -276,6 +279,80 @@ function DragCarousel({ children }: { children: React.ReactNode }) {
       window.removeEventListener('resize', updateEdges);
     };
   }, [updateEdges, children]);
+
+  // Mobile-only gentle one-time horizontal swipe-peek nudge (0 → 74px → 0) so phone users immediately discover side-scrolling tomas
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    if (window.innerWidth >= 768) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (mobileCarouselHintPlayed) return;
+
+    let rafId: number | null = null;
+    let delayTimer: number | null = null;
+    let cancelled = false;
+
+    const cancelHint = () => {
+      cancelled = true;
+      if (delayTimer !== null) window.clearTimeout(delayTimer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+
+    const runPeek = () => {
+      if (cancelled || mobileCarouselHintPlayed) return;
+      if (el.scrollWidth <= el.clientWidth + 28 || el.scrollLeft > 4) return;
+      mobileCarouselHintPlayed = true;
+
+      const peekPx = 74;
+      const outMs = 420;
+      const pauseMs = 150;
+      const backMs = 500;
+      const startTs = performance.now();
+
+      const easeInOut = (t: number) =>
+        t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+      const step = (now: number) => {
+        if (cancelled) return;
+        const elapsed = now - startTs;
+        if (elapsed <= outMs) {
+          el.scrollLeft = peekPx * easeInOut(elapsed / outMs);
+          rafId = window.requestAnimationFrame(step);
+        } else if (elapsed <= outMs + pauseMs) {
+          el.scrollLeft = peekPx;
+          rafId = window.requestAnimationFrame(step);
+        } else if (elapsed <= outMs + pauseMs + backMs) {
+          const backT = (elapsed - outMs - pauseMs) / backMs;
+          el.scrollLeft = peekPx * (1 - easeInOut(backT));
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          el.scrollLeft = 0;
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    el.addEventListener('touchstart', cancelHint, { passive: true });
+    el.addEventListener('pointerdown', cancelHint, { passive: true });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !mobileCarouselHintPlayed) {
+          delayTimer = window.setTimeout(runPeek, 550);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.45 }
+    );
+    observer.observe(el);
+
+    return () => {
+      cancelHint();
+      observer.disconnect();
+      el.removeEventListener('touchstart', cancelHint);
+      el.removeEventListener('pointerdown', cancelHint);
+    };
+  }, []);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -4214,29 +4291,28 @@ export default function Zinc75StoryboardClient() {
 
                                   if (locEntries.length > 1) {
                                     return (
-                                      <div className="space-y-1.5">
-                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                                          <span>Locaciones ({locEntries.length}):</span>
-                                        </div>
-                                        <div className="flex flex-wrap gap-1.5">
-                                          {locEntries.map((le) => (
-                                            <a
-                                              key={le.locId}
-                                              href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
-                                              title={`Abrir ${le.label} resaltando #${le.ids.join(', #')}`}
-                                            >
-                                              <span className="truncate max-w-[200px]">{le.label}</span>
-                                              <span className="font-mono text-[10px] text-[#FFC557]">
-                                                #{le.ids.join(',')}
-                                              </span>
-                                              <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-70" />
-                                            </a>
+                                      <div className="flex items-start gap-1.5 px-1.5 py-1 -mx-1.5">
+                                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
+                                        <span className="flex-1 leading-relaxed">
+                                          <strong className="text-white">Locaciones:</strong>{' '}
+                                          {locEntries.map((le, idx) => (
+                                            <React.Fragment key={le.locId}>
+                                              {idx > 0 && (
+                                                <span className="text-zinc-500"> · </span>
+                                              )}
+                                              <a
+                                                href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-0.5 text-zinc-200 underline decoration-white/25 underline-offset-2 transition hover:text-[#FFE09A] hover:decoration-[#FFC557]"
+                                                title={`Abrir ${le.label} en el catálogo`}
+                                              >
+                                                <span>{le.label}</span>
+                                                <ExternalLink className="h-2.5 w-2.5 shrink-0 text-zinc-500" />
+                                              </a>
+                                            </React.Fragment>
                                           ))}
-                                        </div>
+                                        </span>
                                       </div>
                                     );
                                   }
@@ -6924,48 +7000,41 @@ export default function Zinc75StoryboardClient() {
                 <ChevronLeft className="h-5 w-5" />
               </button>
 
-              {/* CENTER STAGE WRAPPER (holds exiting shrinking card + incoming growing card smoothly!) */}
-              <div className="relative flex w-full max-w-[1160px] items-center justify-center">
+              {/* CENTER STAGE WRAPPER (Large vertical card + smooth outgoing-shrink & incoming-grow directional transitions!) */}
+              <div className="relative flex w-full max-w-[980px] items-center justify-center">
                 {/* Outgoing Ghost Card — visibly shrinks & glides toward side-peek as the new one arrives! */}
                 {exitingRaw && exitingEff && previewTransition && (
                   <div
                     key={`exit-${exitingRaw.id}-${rawShot.id}`}
                     aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 z-10 flex overflow-hidden rounded-3xl border ${exitingTh.wrapperBorder} bg-[#0E1018]/92 shadow-2xl ${
+                    className={`pointer-events-none absolute inset-0 z-10 flex flex-col overflow-hidden rounded-3xl border ${exitingTh.wrapperBorder} bg-[#0E1018]/92 shadow-2xl ${
                       previewTransition.dir === 'next'
                         ? 'animate-mango-stage-exit-left'
                         : 'animate-mango-stage-exit-right'
                     }`}
                   >
-                    <div className="flex w-full flex-col lg:flex-row">
-                      <div className="relative flex items-center justify-center bg-[#07080D] p-3 lg:w-[57%]">
-                        <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={exitingThumb}
-                            alt={exitingEff.title}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      </div>
-                      <div className="hidden lg:flex lg:w-[43%] flex-col justify-center gap-3 p-6 opacity-80">
-                        <span className="font-mono text-xs font-bold text-[#FFC557]">
-                          {exitingEff.id} · {exitingEff.timecode}
-                        </span>
-                        <div className="text-lg font-bold text-white">{exitingEff.title}</div>
-                        <p className="line-clamp-4 text-sm italic text-zinc-300">
-                          {exitingEff.scriptLine}
-                        </p>
-                      </div>
+                    <div className="relative aspect-video max-h-[46vh] w-full overflow-hidden bg-black">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={exitingThumb}
+                        alt={exitingEff.title}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="p-5 space-y-2 opacity-80">
+                      <span className="font-mono text-xs font-bold text-[#FFC557]">
+                        {exitingEff.id} · {exitingEff.timecode}
+                      </span>
+                      <div className="text-lg font-bold text-white">{exitingEff.title}</div>
                     </div>
                   </div>
                 )}
 
-                {/* CENTER MAIN ADAPTIVE 2-COLUMN CINEMA CARD (True 16:9 left + Editorial Info right — Zero Ultra-Wide Distortion!) */}
+                {/* CENTER MAIN LARGE VERTICAL CINEMA CARD (True 16:9 media on top, spacious info underneath!) */}
                 <div
                   key={rawShot.id}
                   onClick={(e) => e.stopPropagation()}
-                  className={`relative z-20 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-3xl border ${th.wrapperBorder} bg-[#0E1018] shadow-2xl ${enterStageAnimClass}`}
+                  className={`relative z-20 flex max-h-[93dvh] w-full flex-col overflow-hidden rounded-3xl border ${th.wrapperBorder} bg-[#0E1018] shadow-2xl ${enterStageAnimClass}`}
                 >
                   {/* Scene-Colored Header */}
                   <div
@@ -7014,14 +7083,14 @@ export default function Zinc75StoryboardClient() {
                     </div>
                   </div>
 
-                  {/* ADAPTIVE BODY: Side-by-Side 2-Column on Desktop (lg:flex-row), Clean Stack on Mobile/Tablet */}
-                  <div className="flex flex-1 min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-                    {/* LEFT COLUMN: TRUE 16:9 MEDIA SHOWCASE (Zero ultra-wide cropping!) */}
-                    <div className="relative flex shrink-0 flex-col justify-center bg-[#07080D] p-2.5 sm:p-3.5 lg:w-[57%] lg:overflow-y-auto">
+                  {/* VERTICAL BODY: True 16:9 Media Top + Generous Editorial Info Below */}
+                  <div className="flex-1 overflow-y-auto">
+                    {/* MEDIA STAGE — 100% authentic 16:9 (3 planos uses exact 2fr:1fr height-matched cinema grid!) */}
+                    <div className="relative w-full bg-[#07080D] p-2 sm:p-2.5">
                       {isSequence ? (
                         sequenceOptions.length === 3 ? (
-                          <div className="flex w-full flex-col gap-1.5">
-                            {/* Plano 1 — Authentic 16:9 Hero Frame */}
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[2fr_1fr]">
+                            {/* Plano 1 — Large Hero 16:9 Left (exact same height as 2 stacked 16:9 right!) */}
                             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
@@ -7032,13 +7101,9 @@ export default function Zinc75StoryboardClient() {
                               <span className="absolute bottom-2 left-2 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur-sm">
                                 Plano 1 {sequenceOptions[0].catalogId ? `· #${sequenceOptions[0].catalogId}` : ''}
                               </span>
-                              <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2 py-0.5 text-[10.5px] font-bold uppercase text-[#FFE09A] backdrop-blur">
-                                <Layers className="h-3 w-3 text-[#FFC557]" />
-                                3 planos
-                              </span>
                             </div>
-                            {/* Planos 2 & 3 — Side-by-side Authentic 16:9 Frames */}
-                            <div className="grid grid-cols-2 gap-1.5">
+                            {/* Planos 2 & 3 — Stacked True 16:9 Right */}
+                            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-1">
                               {[sequenceOptions[1], sequenceOptions[2]].map((sq, sIdx) => (
                                 <div
                                   key={sq.id}
@@ -7058,8 +7123,8 @@ export default function Zinc75StoryboardClient() {
                             </div>
                           </div>
                         ) : (
-                          /* 2 Planos — Clean 2-Up Authentic 16:9 Stack on Desktop, 2-col on Mobile */
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                          /* 2 Planos — Side-by-Side True 16:9 Frames */
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                             {sequenceOptions.map((sq, sIdx) => (
                               <div
                                 key={sq.id}
@@ -7074,19 +7139,13 @@ export default function Zinc75StoryboardClient() {
                                 <span className="absolute bottom-2 left-2 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur-sm">
                                   Plano {sIdx + 1} {sq.catalogId ? `· #${sq.catalogId}` : ''}
                                 </span>
-                                {sIdx === 0 && (
-                                  <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2 py-0.5 text-[10.5px] font-bold uppercase text-[#FFE09A] backdrop-blur">
-                                    <Layers className="h-3 w-3 text-[#FFC557]" />
-                                    2 planos
-                                  </span>
-                                )}
                               </div>
                             ))}
                           </div>
                         )
                       ) : (
-                        /* Single 16:9 Cinema Frame */
-                        <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black">
+                        /* Single Large 16:9 Cinema Frame */
+                        <div className="relative mx-auto aspect-video max-h-[47vh] w-full overflow-hidden rounded-xl border border-white/10 bg-black">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={primaryOpt?.src || ''}
@@ -7100,98 +7159,100 @@ export default function Zinc75StoryboardClient() {
                           )}
                         </div>
                       )}
+
+                      {isSequence && (
+                        <span className="absolute top-4 right-4 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/82 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#FFE09A] backdrop-blur">
+                          <Layers className="h-3.5 w-3.5 text-[#FFC557]" />
+                          {sequenceOptions.length} planos
+                        </span>
+                      )}
                     </div>
 
-                    {/* RIGHT COLUMN: EDITORIAL SCRIPT, ACTION, LOCATIONS & EDITOR NOTES */}
-                    <div className="flex flex-1 flex-col justify-between gap-3.5 border-t border-white/10 p-4 sm:p-5 lg:w-[43%] lg:overflow-y-auto lg:border-t-0 lg:border-l">
-                      <div className="space-y-3.5">
-                        <div>
-                          <h3 className="text-lg font-bold leading-snug text-white sm:text-xl">
-                            {effShot.title}
-                          </h3>
-                          <div
-                            className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-3.5 py-2.5 text-sm font-medium italic leading-relaxed text-white sm:text-[15px]`}
-                          >
-                            {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
-                              <div className="space-y-1.5">
-                                {effShot.scriptBeats.map((beat, bIdx) => (
-                                  <div key={bIdx} className="flex items-start gap-2">
-                                    <span
-                                      className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[10.5px] font-bold not-italic ${th.badgeBg}`}
-                                    >
-                                      {bIdx + 1}
-                                    </span>
-                                    <span>{beat}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              effShot.scriptLine
-                            )}
-                          </div>
-                        </div>
-
-                        <p className="text-xs leading-relaxed text-zinc-200 sm:text-sm">
-                          {effShot.visualAction}
-                        </p>
-
-                        {/* Locations & Gráficos / Editor neatly stacked in right editorial column */}
-                        <div className="space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
-                          <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-                            {locEntries.length > 1 ? (
-                              <div className="space-y-1.5">
-                                <div className="flex items-center gap-1.5 font-semibold text-white">
-                                  <MapPin className={`h-3.5 w-3.5 ${th.accentText}`} />
-                                  <span>Locaciones ({locEntries.length}):</span>
+                    {/* INFO SECTION BELOW (Large readable typography + unified Location style!) */}
+                    <div className="space-y-3.5 p-5 sm:px-6 sm:py-5">
+                      <div>
+                        <h3 className="text-xl font-bold leading-snug text-white sm:text-2xl">
+                          {effShot.title}
+                        </h3>
+                        <div
+                          className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-4 py-3 text-base font-medium italic leading-relaxed text-white sm:text-[17px]`}
+                        >
+                          {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
+                            <div className="space-y-1.5">
+                              {effShot.scriptBeats.map((beat, bIdx) => (
+                                <div key={bIdx} className="flex items-start gap-2">
+                                  <span
+                                    className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-bold not-italic ${th.badgeBg}`}
+                                  >
+                                    {bIdx + 1}
+                                  </span>
+                                  <span>{beat}</span>
                                 </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {locEntries.map((le) => (
+                              ))}
+                            </div>
+                          ) : (
+                            effShot.scriptLine
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
+                        {effShot.visualAction}
+                      </p>
+
+                      {/* Unified Location(s) + Gráficos / Editor */}
+                      <div className="grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs text-zinc-300 md:grid-cols-2">
+                        <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                          {locEntries.length > 1 ? (
+                            <div className="flex items-start gap-1.5">
+                              <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
+                              <span className="flex-1 leading-relaxed">
+                                <strong className="text-white">Locaciones:</strong>{' '}
+                                {locEntries.map((le, idx) => (
+                                  <React.Fragment key={le.locId}>
+                                    {idx > 0 && <span className="text-zinc-500"> · </span>}
                                     <a
-                                      key={le.locId}
                                       href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
+                                      className="inline-flex items-center gap-0.5 text-zinc-200 underline decoration-white/25 underline-offset-2 transition hover:text-[#FFE09A] hover:decoration-[#FFC557]"
                                     >
                                       <span>{le.label}</span>
-                                      <span className="font-mono text-[10px] text-[#FFC557]">
-                                        #{le.ids.join(',')}
-                                      </span>
-                                      <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                                      <ExternalLink className="h-2.5 w-2.5 shrink-0 text-zinc-500" />
                                     </a>
-                                  ))}
-                                </div>
-                              </div>
-                            ) : (
-                              <a
-                                href={`${STORYBOARD_META.catalogHref}${
-                                  locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
-                                }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="group/loc flex items-start gap-1.5 transition"
-                              >
-                                <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
-                                <span className="flex-1">
-                                  <strong className="text-white">Locación:</strong>{' '}
-                                  <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
-                                    {effShot.locationName}
-                                  </span>
-                                </span>
-                                <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
-                              </a>
-                            )}
-                          </div>
-
-                          <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] p-3 text-xs">
-                            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
-                              <Wand2 className="h-3 w-3" />
-                              <span>Gráficos / Editor</span>
+                                  </React.Fragment>
+                                ))}
+                              </span>
                             </div>
-                            <p className="mt-1 whitespace-pre-line leading-relaxed text-violet-100">
-                              {getEffectiveEditorNote(rawShot)}
-                            </p>
+                          ) : (
+                            <a
+                              href={`${STORYBOARD_META.catalogHref}${
+                                locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
+                              }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="group/loc flex items-start gap-1.5 transition"
+                            >
+                              <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
+                              <span className="flex-1">
+                                <strong className="text-white">Locación:</strong>{' '}
+                                <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
+                                  {effShot.locationName}
+                                </span>
+                              </span>
+                              <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
+                            </a>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] p-3 text-xs">
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                            <Wand2 className="h-3 w-3" />
+                            <span>Gráficos / Editor</span>
                           </div>
+                          <p className="mt-1 whitespace-pre-line leading-relaxed text-violet-100">
+                            {getEffectiveEditorNote(rawShot)}
+                          </p>
                         </div>
                       </div>
                     </div>

@@ -1337,7 +1337,7 @@ export default function ReviewWorkspace({
     return list;
   }, [visibleComments, filterTab]);
 
-  // Smooth drag scrubber with gentle, precision-first magnetic snap to comment markers
+  // Smooth drag scrubber with adaptive precision magnetic snap to ALL comment markers + auto-activate on land!
   const scrubFromClientX = useCallback(
     (clientX: number, disableMagnet = false) => {
       const track = scrubberTrackRef.current;
@@ -1349,8 +1349,7 @@ export default function ReviewWorkspace({
       let snappedId: string | null = null;
 
       if (!disableMagnet) {
-        const SNAP_RADIUS_PX = 7;
-        const CROWD_GUARD_PX = 14;
+        const MAX_SNAP_RADIUS_PX = 11;
         const timedMarkers = visibleComments
           .filter((c) => c.timestamp_sec != null)
           .map((c) => ({
@@ -1362,16 +1361,23 @@ export default function ReviewWorkspace({
         let best: { id: string; sec: number; px: number; dist: number } | null = null;
         for (const m of timedMarkers) {
           const dist = Math.abs(m.px - rawPx);
-          if (dist <= SNAP_RADIUS_PX && (!best || dist < best.dist)) {
+          if (dist <= MAX_SNAP_RADIUS_PX && (!best || dist < best.dist)) {
             best = { ...m, dist };
           }
         }
         if (best) {
-          // Precision guard: do NOT magnet-snap if another marker sits right next to it
-          const hasCloseNeighbor = timedMarkers.some(
-            (m) => m.id !== best!.id && Math.abs(m.px - best!.px) < CROWD_GUARD_PX
+          // Adaptive radius: every pin (even nearby ones!) gets its own non-overlapping magnetic pull
+          let nearestNeighborPx = Infinity;
+          for (const m of timedMarkers) {
+            if (m.id === best.id) continue;
+            const d = Math.abs(m.px - best.px);
+            if (d < nearestNeighborPx) nearestNeighborPx = d;
+          }
+          const adaptiveRadius = Math.min(
+            MAX_SNAP_RADIUS_PX,
+            Math.max(4, nearestNeighborPx * 0.44)
           );
-          if (!hasCloseNeighbor) {
+          if (best.dist <= adaptiveRadius) {
             targetSec = best.sec;
             snappedId = best.id;
           }
@@ -1379,6 +1385,11 @@ export default function ReviewWorkspace({
       }
 
       setSnappedMarkerId(snappedId);
+      if (snappedId) {
+        setActiveCommentId(snappedId);
+      } else {
+        setActiveCommentId(null);
+      }
       seekTo(targetSec, Boolean(snappedId));
     },
     [duration, visibleComments, seekTo]
@@ -2049,10 +2060,15 @@ export default function ReviewWorkspace({
               </div>
             )}
 
-            <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#FF6F57]/30 bg-[#12162A] px-2.5 py-1 shrink-0">
+            <div className="flex items-center gap-2 rounded-xl border border-[#FF6F57]/35 bg-[#12162A] px-3 py-2 shrink-0 shadow-sm">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/emblem-7.svg" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
-              <span className="text-xs font-bold tracking-tight text-white">Mango Review</span>
+              <img src="/brand/emblem-7.svg" alt="" aria-hidden="true" className="w-4 h-4 object-contain shrink-0" />
+              <span className="text-xs sm:text-sm font-bold tracking-tight text-white whitespace-nowrap">
+                Mango Review
+              </span>
+              <span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FFC557]">
+                v2.4
+              </span>
             </div>
 
             <div className="min-w-0 flex-1">
@@ -2804,6 +2820,18 @@ export default function ReviewWorkspace({
                         e.currentTarget.releasePointerCapture(e.pointerId);
                       }
                       setIsScrubbing(false);
+                      // Lock active selection if we landed on (or right next to) a comment marker so its square stays highlighted white!
+                      if (snappedMarkerId) {
+                        setActiveCommentId(snappedMarkerId);
+                      } else if (videoRef.current) {
+                        const landedSec = videoRef.current.currentTime;
+                        const match = visibleComments.find(
+                          (c) =>
+                            c.timestamp_sec != null &&
+                            Math.abs((c.timestamp_sec as number) - landedSec) <= 0.15
+                        );
+                        if (match) setActiveCommentId(match.id);
+                      }
                       setSnappedMarkerId(null);
                     }}
                     onPointerCancel={() => {

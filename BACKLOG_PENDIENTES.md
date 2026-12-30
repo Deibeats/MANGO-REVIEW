@@ -9,6 +9,7 @@
 
 - [ ] **Respuestas / comentarios rápidos predeterminados al redactar notas:** Chips de un clic en el compositor de comentarios para frases frecuentes (*"Buscar otra toma"*, *"Buscar otro ángulo"*, *"Cambiar momento del clip"*, *"Ajustar volumen / voz"*, *"Revisar ortografía / texto"*, etc.), con opción de seguir escribiendo encima.
 - [ ] **Activar envío de correos automáticos (`RESEND_API_KEY`):** El código (`src/lib/notify-email.ts`) ya está desplegado en producción. Pendiente que David agregue `RESEND_API_KEY` (Secret, Production) en Vercel + Redeploy cuando quiera recibir avisos en `david.blanco@mangoamargo.mx` cada vez que un cliente o editor haga un cambio.
+- [ ] **Notificaciones Push (Chrome escritorio + Celular) para cambios externos:** Evaluado — viable con Web Push nativo (`VAPID` + Service Worker + PWA, \$0/mes) o vía Telegram/ntfy.sh; pendiente confirmar si David quiere implementarlo.
 
 ---
 
