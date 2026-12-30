@@ -140,169 +140,26 @@ function getCinematographySpec(shot: StoryboardShot): CinematographySpec {
 
   if (/acercamiento|push|avanza|acerca|profundidad/.test(txt)) {
     movementKind = 'push-in';
-    movementLabel = 'Dolly In · Push-In';
+    movementLabel = 'Dolly In';
   } else if (/alejamiento|retroceso|pull|abre/.test(txt)) {
     movementKind = 'pull-out';
-    movementLabel = 'Dolly Out · Reveal';
+    movementLabel = 'Dolly Out';
   } else if (
     /caminata|recorrido|paneo|desplaza|avanzando|lateral|seguimiento|locomotora|tren|corredor|pasillo|grúa|montaje/.test(
       txt
     )
   ) {
     movementKind = 'track-right';
-    movementLabel = 'Tracking Lateral →';
+    movementLabel = 'Tracking';
   } else if (/vaciado|horno|sube|vertical|altura|silos/.test(txt)) {
     movementKind = 'tilt-up';
-    movementLabel = 'Tilt Up ↑';
+    movementLabel = 'Tilt Up';
   } else if (shot.visualRole === 'Aérea / Dron' || /aéreo|aérea|dron|panorámic/.test(txt)) {
     movementKind = 'orbit';
-    movementLabel = 'Dron · Orbital';
+    movementLabel = 'Dron Orbital';
   }
 
   return { shotScale, movementKind, movementLabel };
-}
-
-function CinemaSketchOverlay({ spec }: { spec: CinematographySpec }) {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-[5]">
-      {/* Subtle warm storyboard-paper tint + rule-of-thirds framing grid */}
-      <div className="absolute inset-0 bg-[#F3EDE0]/[0.14] mix-blend-multiply" />
-      <svg
-        viewBox="0 0 160 90"
-        preserveAspectRatio="none"
-        className="absolute inset-0 h-full w-full"
-        aria-hidden="true"
-      >
-        {/* Subtle 1/3 cinema composition lines */}
-        <g stroke="rgba(255,255,255,0.22)" strokeWidth="0.35" strokeDasharray="2 2">
-          <line x1="53.3" y1="0" x2="53.3" y2="90" />
-          <line x1="106.6" y1="0" x2="106.6" y2="90" />
-          <line x1="0" y1="30" x2="160" y2="30" />
-          <line x1="0" y1="60" x2="160" y2="60" />
-        </g>
-
-        {/* Authentic film storyboard camera movement vector notation */}
-        {spec.movementKind === 'push-in' && (
-          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-            {/* Inner target frame */}
-            <rect
-              x="44"
-              y="25"
-              width="72"
-              height="40"
-              stroke="rgba(17,20,40,0.75)"
-              strokeWidth="2.2"
-              strokeDasharray="4 3"
-            />
-            <rect
-              x="44"
-              y="25"
-              width="72"
-              height="40"
-              stroke="#FFC557"
-              strokeWidth="1.1"
-              strokeDasharray="4 3"
-            />
-            {/* Converging corner arrows (standard Push-In / Dolly-In storyboard notation) */}
-            {[
-              'M 16 14 L 40 24 M 33 25 L 40 24 L 36 18',
-              'M 144 14 L 120 24 M 127 25 L 120 24 L 124 18',
-              'M 16 76 L 40 66 M 33 65 L 40 66 L 36 72',
-              'M 144 76 L 120 66 M 127 65 L 120 66 L 124 72',
-            ].map((d, idx) => (
-              <React.Fragment key={idx}>
-                <path d={d} stroke="rgba(17,20,40,0.85)" strokeWidth="2.8" />
-                <path d={d} stroke="#FFC557" strokeWidth="1.4" />
-              </React.Fragment>
-            ))}
-          </g>
-        )}
-
-        {spec.movementKind === 'pull-out' && (
-          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-            {[
-              'M 42 26 L 18 15 M 25 14 L 18 15 L 22 21',
-              'M 118 26 L 142 15 M 135 14 L 142 15 L 138 21',
-              'M 42 64 L 18 75 M 25 76 L 18 75 L 22 69',
-              'M 118 64 L 142 75 M 135 76 L 142 75 L 138 69',
-            ].map((d, idx) => (
-              <React.Fragment key={idx}>
-                <path d={d} stroke="rgba(17,20,40,0.85)" strokeWidth="2.8" />
-                <path d={d} stroke="#FFC557" strokeWidth="1.4" />
-              </React.Fragment>
-            ))}
-          </g>
-        )}
-
-        {spec.movementKind === 'track-right' && (
-          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M 28 73 L 130 73 M 121 67 L 131 73 L 121 79"
-              stroke="rgba(17,20,40,0.85)"
-              strokeWidth="3.4"
-            />
-            <path
-              d="M 28 73 L 130 73 M 121 67 L 131 73 L 121 79"
-              stroke="#FFC557"
-              strokeWidth="1.6"
-            />
-          </g>
-        )}
-
-        {spec.movementKind === 'tilt-up' && (
-          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M 138 72 L 138 22 M 132 30 L 138 21 L 144 30"
-              stroke="rgba(17,20,40,0.85)"
-              strokeWidth="3.4"
-            />
-            <path
-              d="M 138 72 L 138 22 M 132 30 L 138 21 L 144 30"
-              stroke="#FFC557"
-              strokeWidth="1.6"
-            />
-          </g>
-        )}
-
-        {spec.movementKind === 'orbit' && (
-          <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M 36 68 Q 80 82 124 64 M 115 62 L 125 64 L 119 72"
-              stroke="rgba(17,20,40,0.85)"
-              strokeWidth="3.2"
-            />
-            <path
-              d="M 36 68 Q 80 82 124 64 M 115 62 L 125 64 L 119 72"
-              stroke="#FFC557"
-              strokeWidth="1.5"
-            />
-          </g>
-        )}
-
-        {spec.movementKind === 'static' && (
-          <g fill="none" strokeLinecap="round">
-            {/* Subtle cinema frame corner crop marks (locked-off tripod) */}
-            {[
-              'M 12 20 L 12 12 L 22 12',
-              'M 138 12 L 148 12 L 148 20',
-              'M 12 70 L 12 78 L 22 78',
-              'M 138 78 L 148 78 L 148 70',
-            ].map((d, idx) => (
-              <React.Fragment key={idx}>
-                <path d={d} stroke="rgba(17,20,40,0.8)" strokeWidth="2.4" />
-                <path d={d} stroke="rgba(255,197,87,0.9)" strokeWidth="1.1" />
-              </React.Fragment>
-            ))}
-          </g>
-        )}
-      </svg>
-
-      {/* Bottom-right concise cinematographic slate tag */}
-      <span className="absolute right-2 bottom-2 rounded-md border border-[#FFC557]/55 bg-[#0B0D14]/88 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-[#FFE09A] backdrop-blur">
-        {spec.shotScale} · {spec.movementLabel}
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -742,25 +599,6 @@ export default function Zinc75StoryboardClient() {
       }
     };
   }, []);
-  // Cinematographic Storyboard Sketch ("Dibujo") mode: global toggle + optional per-scene override
-  const [globalSketchMode, setGlobalSketchMode] = useState<boolean>(false);
-  const [sceneSketchOverrides, setSceneSketchOverrides] = useState<Record<string, boolean>>({});
-
-  const isSceneInSketchMode = useCallback(
-    (sceneId: string) =>
-      sceneSketchOverrides[sceneId] !== undefined ? sceneSketchOverrides[sceneId] : globalSketchMode,
-    [globalSketchMode, sceneSketchOverrides]
-  );
-
-  const toggleSceneSketchMode = useCallback(
-    (sceneId: string) => {
-      setSceneSketchOverrides((prev) => {
-        const cur = prev[sceneId] !== undefined ? prev[sceneId] : globalSketchMode;
-        return { ...prev, [sceneId]: !cur };
-      });
-    },
-    [globalSketchMode]
-  );
 
   useEffect(() => {
     try {
@@ -791,9 +629,9 @@ export default function Zinc75StoryboardClient() {
   >({});
   const [syncState, setSyncState] = useState<'loading' | 'cloud' | 'local'>('loading');
 
-  // Unified Split-Screen Toma Studio (Planos + Textos/Gráficos + Comentarios + Full Filtered Catalog)
+  // Unified Split-Screen Toma Studio (Planos + Textos/Gráficos + Comentarios + Full Filtered Catalog; mobile adds Catalog tab)
   const [catalogPickerShotId, setCatalogPickerShotId] = useState<string | null>(null);
-  const [studioTab, setStudioTab] = useState<'planos' | 'textos' | 'comentarios'>('planos');
+  const [studioTab, setStudioTab] = useState<'planos' | 'catalogo' | 'textos' | 'comentarios'>('planos');
   const [draftTitle, setDraftTitle] = useState('');
   const [draftScript, setDraftScript] = useState('');
   const [draftVisualAction, setDraftVisualAction] = useState('');
@@ -1823,7 +1661,7 @@ export default function Zinc75StoryboardClient() {
   );
 
   const openCatalogPickerForShot = useCallback(
-    (shot: StoryboardShot, initialTab: 'planos' | 'textos' | 'comentarios' = 'planos') => {
+    (shot: StoryboardShot, initialTab: 'planos' | 'catalogo' | 'textos' | 'comentarios' = 'planos') => {
       const eff = getEffectiveShot(shot);
       setCatalogPickerShotId(shot.id);
       setStudioTab(initialTab);
@@ -2649,25 +2487,27 @@ export default function Zinc75StoryboardClient() {
             : 'from-[#08090E]/92 via-[#08090E]/90 to-[#08090E]/92 border-white/10'
         }`}
       >
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5 sm:gap-3.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={STORYBOARD_META.agencyLogo}
-              alt="MANGOAMARGO"
-              className="h-3 w-auto sm:h-4"
-            />
-            <span className="h-4 w-px bg-white/20" />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={STORYBOARD_META.clientLogo}
-              alt="Zinc Nacional"
-              className="h-4 w-auto sm:h-5"
-            />
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 sm:px-6 sm:py-3">
+          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3.5">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={STORYBOARD_META.agencyLogo}
+                alt="MANGOAMARGO"
+                className="h-2.5 w-auto shrink-0 sm:h-4"
+              />
+              <span className="h-3.5 w-px shrink-0 bg-white/20 sm:h-4" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={STORYBOARD_META.clientLogo}
+                alt="Zinc Nacional"
+                className="h-3.5 w-auto shrink-0 sm:h-5"
+              />
+            </div>
 
             {/* Always-available Scene Selector + Fluidly Morphing Active Scene Badge */}
-            <div className="relative flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              <span className="h-4 w-px shrink-0 bg-white/20" />
+            <div className="relative flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <span className="hidden h-4 w-px shrink-0 bg-white/20 sm:inline-block" />
               <button
                 type="button"
                 onClick={() => {
@@ -2796,7 +2636,7 @@ export default function Zinc75StoryboardClient() {
             )}
           </div>
 
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <div className="flex w-full items-center justify-between gap-1.5 sm:ml-auto sm:w-auto sm:justify-end sm:gap-2">
             {/* Active User Indicator */}
             <button
               type="button"
@@ -2806,7 +2646,7 @@ export default function Zinc75StoryboardClient() {
                 setPendingAction(null);
                 setNameModalOpen(true);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition active:scale-[0.97] cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition active:scale-[0.97] sm:px-2.5 sm:text-xs cursor-pointer ${
                 reviewerName
                   ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-100 hover:border-emerald-400/60'
                   : 'border-white/15 bg-white/[0.05] text-zinc-300 hover:border-[#FFC557]/50 hover:text-white'
@@ -2814,7 +2654,9 @@ export default function Zinc75StoryboardClient() {
               title="Cambiar perfil activo (Sara / David / Invitado)"
             >
               <User className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span>{reviewerName ? reviewerName.split(' (')[0] : 'Usuario'}</span>
+              <span className="max-w-[72px] truncate sm:max-w-none">
+                {reviewerName ? reviewerName.split(' (')[0] : 'Usuario'}
+              </span>
             </button>
 
             {/* Audit History — ONLY visible when active user is David */}
@@ -2822,7 +2664,7 @@ export default function Zinc75StoryboardClient() {
               <button
                 type="button"
                 onClick={() => setHistoryOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] sm:gap-1.5 sm:px-2.5 sm:text-xs cursor-pointer"
                 title="Ver bitácora completa de cambios en texto (solo visible para David)"
               >
                 <History className="h-3.5 w-3.5 text-sky-300" />
@@ -2840,15 +2682,17 @@ export default function Zinc75StoryboardClient() {
             <button
               type="button"
               onClick={() => setPrepGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#FFC557]/35 bg-[#FFC557]/10 px-3 py-1.5 text-xs font-medium text-[#FFE09A] transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/20 active:scale-[0.97] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#FFC557]/35 bg-[#FFC557]/10 px-2.5 py-1.5 text-[11px] font-medium text-[#FFE09A] transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/20 active:scale-[0.97] sm:gap-1.5 sm:px-3 sm:text-xs cursor-pointer"
             >
               <ClipboardCheck className="h-3.5 w-3.5 text-[#FFC557]" />
-              <span>Guía de Rodaje</span>
+              <span className="sm:hidden">Guía</span>
+              <span className="hidden sm:inline">Guía de Rodaje</span>
             </button>
 
             <Link
               href={STORYBOARD_META.catalogHref}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] sm:px-3 sm:text-xs"
+              title="Abrir Catálogo de Locaciones"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#FFC557]" />
               <span className="hidden sm:inline">Catálogo</span>
@@ -2863,11 +2707,11 @@ export default function Zinc75StoryboardClient() {
                   setRoleMenuOpen(false);
                   setPillarsOpen(false);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-3.5 py-1.5 text-xs font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105 active:scale-[0.97] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-2.5 py-1.5 text-[11px] font-semibold text-[#111428] shadow-lg shadow-[#FF6F57]/20 transition hover:brightness-105 active:scale-[0.97] sm:gap-1.5 sm:px-3.5 sm:text-xs cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
                 <span>Descargar</span>
-                <ChevronDown className="h-3.5 w-3.5" />
+                <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
               </button>
 
               {pdfMenuOpen && (
@@ -3042,59 +2886,60 @@ export default function Zinc75StoryboardClient() {
             </div>
           </div>
 
-          {/* ELEVATED CENTERED PRIMARY NAVIGATION (Guion · Storyboard · Escaleta · Plan de Rodaje) */}
-          <div className="mt-8 flex justify-center print:hidden">
+          {/* ELEVATED CENTERED PRIMARY NAVIGATION — Always 1 crisp balanced row on mobile & desktop */}
+          <div className="mt-7 flex justify-center print:hidden">
             <nav
               aria-label="Secciones principales"
-              className="inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-white/15 bg-[#0E111C]/90 p-1.5 shadow-2xl backdrop-blur-xl"
+              className="grid w-full grid-cols-4 gap-1 rounded-2xl border border-white/15 bg-[#0E111C]/90 p-1 shadow-2xl backdrop-blur-xl sm:inline-flex sm:w-auto sm:p-1.5"
             >
               <button
                 type="button"
                 onClick={() => setViewMode('guion')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
+                className={`inline-flex flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition active:scale-[0.97] sm:flex-row sm:gap-2 sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'guion'
                     ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <FileText className="h-4 w-4" />
+                <FileText className="h-4 w-4 shrink-0" />
                 <span>Guion</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('storyboard')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
+                className={`inline-flex flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition active:scale-[0.97] sm:flex-row sm:gap-2 sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'storyboard'
                     ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <Layers className="h-4 w-4" />
+                <Layers className="h-4 w-4 shrink-0" />
                 <span>Storyboard</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('escaleta')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
+                className={`inline-flex flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition active:scale-[0.97] sm:flex-row sm:gap-2 sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'escaleta'
                     ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <Table2 className="h-4 w-4" />
+                <Table2 className="h-4 w-4 shrink-0" />
                 <span>Escaleta</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('rodaje')}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition active:scale-[0.97] sm:px-5 sm:text-sm cursor-pointer ${
+                className={`inline-flex flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition active:scale-[0.97] sm:flex-row sm:gap-2 sm:px-5 sm:text-sm cursor-pointer ${
                   viewMode === 'rodaje'
                     ? 'bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] shadow-lg'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <CalendarDays className="h-4 w-4" />
-                <span>Plan de Rodaje</span>
+                <CalendarDays className="h-4 w-4 shrink-0" />
+                <span className="sm:hidden">Rodaje</span>
+                <span className="hidden sm:inline">Plan de Rodaje</span>
               </button>
             </nav>
           </div>
@@ -3272,71 +3117,31 @@ export default function Zinc75StoryboardClient() {
             </div>
 
             {viewMode === 'storyboard' && (
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Global Foto / Dibujo (Cinematographic Sketch) Switch */}
-                <div
-                  className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5"
-                  title="Alternar entre fotografías de referencia y vista de storyboard dibujado con notación cinematográfica de cámara"
+              <div className="ml-auto inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStoryboardLayout('timeline')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                    storyboardLayout === 'timeline'
+                      ? 'bg-[#FFC557] text-[#111428] shadow'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGlobalSketchMode(false);
-                      setSceneSketchOverrides({});
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      !globalSketchMode && Object.values(sceneSketchOverrides).every((v) => !v)
-                        ? 'bg-white text-[#08090E] shadow'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <ImageIcon className="h-3.5 w-3.5" />
-                    <span>Foto</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGlobalSketchMode(true);
-                      setSceneSketchOverrides({});
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      globalSketchMode
-                        ? 'bg-[#FFC557] text-[#111428] shadow'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>Dibujo</span>
-                  </button>
-                </div>
-
-                {/* Layout Switch: Carrusel / Cuadrícula */}
-                <div className="inline-flex items-center rounded-lg border border-white/12 bg-white/[0.03] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setStoryboardLayout('timeline')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      storyboardLayout === 'timeline'
-                        ? 'bg-[#FFC557] text-[#111428] shadow'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <GalleryHorizontalEnd className="h-3.5 w-3.5" />
-                    <span>Carrusel</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStoryboardLayout('grid')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
-                      storyboardLayout === 'grid'
-                        ? 'bg-white text-[#08090E] shadow'
-                        : 'text-zinc-300 hover:text-white'
-                    }`}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    <span>Cuadrícula</span>
-                  </button>
-                </div>
+                  <GalleryHorizontalEnd className="h-3.5 w-3.5" />
+                  <span>Carrusel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStoryboardLayout('grid')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-[0.97] cursor-pointer ${
+                    storyboardLayout === 'grid'
+                      ? 'bg-white text-[#08090E] shadow'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span>Cuadrícula</span>
+                </button>
               </div>
             )}
           </div>
@@ -3399,8 +3204,8 @@ export default function Zinc75StoryboardClient() {
               </div>
             </div>
 
-            {/* 2-COLUMN EDITORIAL LAYOUT: Left Clean Script Sheet (NEVER shifts!) | Right Sticky Live Toma Inspector */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_350px] lg:items-start">
+            {/* 2-COLUMN EDITORIAL LAYOUT: Left Clean Script Sheet (NEVER shifts!) | Right Enlarged Pure Preview Card */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
               {/* LEFT: ONE SINGLE CLEAN EDITORIAL SCRIPT SHEET */}
               <div className="rounded-3xl border border-white/12 bg-[#0D1019] px-6 py-8 shadow-2xl sm:px-11 sm:py-10">
                 <div className="mx-auto max-w-[66ch]">
@@ -3630,34 +3435,34 @@ export default function Zinc75StoryboardClient() {
                         )}
                       </div>
 
-                      {/* Clean Preparation Details */}
-                      <div className="space-y-3 p-4">
+                      {/* Clean Preparation Details (Pure Preview Card — click the phrase in script to open full interactive scene modal) */}
+                      <div className="space-y-3.5 p-5">
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`text-[10.5px] font-bold uppercase tracking-wider ${hovTheme.accentText}`}>
+                            <span className={`text-[11px] font-bold uppercase tracking-wider ${hovTheme.accentText}`}>
                               {hovScene.chapterName}
                             </span>
                             {hovStatus === 'approved' && (
-                              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
                                 <Check className="h-3 w-3" /> Aprobada
                               </span>
                             )}
                             {hovStatus === 'changes' && (
-                              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#FFE09A]">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FFE09A]">
                                 <span className="h-1.5 w-1.5 rounded-full bg-[#FFC557]" /> Ajuste
                               </span>
                             )}
                           </div>
-                          <h3 className="mt-1 text-sm font-bold leading-snug text-white">
+                          <h3 className="mt-1.5 text-base font-bold leading-snug text-white">
                             {hovShot.title}
                           </h3>
                         </div>
 
-                        <p className="text-xs leading-relaxed text-zinc-300">
+                        <p className="text-[13px] leading-relaxed text-zinc-200">
                           {hovShot.visualAction}
                         </p>
 
-                        <div className="space-y-2 border-t border-white/[0.08] pt-2.5 text-[11.5px] text-zinc-300">
+                        <div className="space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
                           <div className="flex items-start gap-1.5">
                             <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${hovTheme.accentText}`} />
                             <span>
@@ -3665,7 +3470,7 @@ export default function Zinc75StoryboardClient() {
                               {hovShot.locationName}
                             </span>
                           </div>
-                          <div className="rounded-xl border border-violet-400/20 bg-violet-500/[0.08] px-2.5 py-2 text-[11px] leading-relaxed text-violet-100">
+                          <div className="rounded-xl border border-violet-400/20 bg-violet-500/[0.08] px-3 py-2 text-xs leading-relaxed text-violet-100">
                             <span className="font-bold text-violet-300">Gráficos: </span>
                             <span className="whitespace-pre-line">
                               {getEffectiveEditorNote(hovRaw)}
@@ -3673,22 +3478,8 @@ export default function Zinc75StoryboardClient() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setScriptPreviewShotId(hovRaw.id)}
-                            className="flex-1 rounded-xl border border-white/15 bg-white/[0.05] py-1.5 text-xs font-semibold text-white transition hover:bg-white/12 cursor-pointer"
-                          >
-                            Ver tarjeta
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openCatalogPickerForShot(hovRaw, 'planos')}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] py-1.5 text-xs font-bold text-[#111428] transition hover:brightness-105 cursor-pointer"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            <span>Editar</span>
-                          </button>
+                        <div className="pt-1 text-center text-[11px] font-medium text-zinc-400">
+                          Haz clic en la frase para abrir la escena completa
                         </div>
                       </div>
                     </div>
@@ -3737,21 +3528,21 @@ export default function Zinc75StoryboardClient() {
                     data-scene-section={scene.id}
                     className={`scroll-mt-20 rounded-3xl border ${th.wrapperBorder} bg-gradient-to-b ${th.headerBg} p-4 sm:p-6 space-y-5`}
                   >
-                    {/* Harmonious, Themed Scene Narrative Header */}
+                    {/* Prominent, Clear Themed Scene Header (Bigger Title, NO duplicated full scene script) */}
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span
-                            className={`rounded-lg px-2.5 py-1 text-xs font-bold uppercase tracking-[0.14em] ${th.badgeBg}`}
+                            className={`rounded-lg px-3 py-1 text-xs font-extrabold uppercase tracking-[0.14em] ${th.badgeBg}`}
                           >
                             {scene.number}
                           </span>
-                          <span className="rounded-md border border-white/15 bg-black/35 px-2.5 py-1 font-mono text-xs font-semibold text-white">
-                            Tomas {scene.shotsRange}
-                          </span>
-                          <h2 className="text-base font-bold text-white sm:text-lg">
+                          <h2 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
                             {scene.chapterName}
                           </h2>
+                          <span className="rounded-md border border-white/15 bg-black/35 px-2.5 py-0.5 font-mono text-xs font-semibold text-zinc-200">
+                            {scene.shotsRange}
+                          </span>
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                               SPEAKER_ACCENT[scene.speaker] ||
@@ -3761,45 +3552,11 @@ export default function Zinc75StoryboardClient() {
                             {scene.speakerSubtitle}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => toggleSceneSketchMode(scene.id)}
-                            title={
-                              isSceneInSketchMode(scene.id)
-                                ? 'Volver a fotos de referencia en esta escena'
-                                : 'Ver esta escena como storyboard dibujado con notación de cámara'
-                            }
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition active:scale-[0.97] cursor-pointer ${
-                              isSceneInSketchMode(scene.id)
-                                ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                                : 'border-white/12 bg-black/35 text-zinc-300 hover:border-white/25 hover:text-white'
-                            }`}
-                          >
-                            {isSceneInSketchMode(scene.id) ? (
-                              <>
-                                <ImageIcon className="h-3 w-3 text-[#FFC557]" />
-                                <span>Foto</span>
-                              </>
-                            ) : (
-                              <>
-                                <Pencil className="h-3 w-3 text-[#FFC557]" />
-                                <span>Dibujo</span>
-                              </>
-                            )}
-                          </button>
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/40 px-3 py-1 font-mono text-xs font-semibold text-zinc-200">
-                            <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
-                            {scene.timeRange} ({scene.durationLabel})
-                          </span>
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-black/40 px-3 py-1 font-mono text-xs font-semibold text-zinc-200">
+                          <Clock className={`h-3.5 w-3.5 ${th.accentText}`} />
+                          {scene.timeRange} ({scene.durationLabel})
+                        </span>
                       </div>
-
-                      <blockquote
-                        className={`border-l-[3px] ${th.quoteBorder} pl-4 text-sm font-medium leading-relaxed text-white sm:text-base`}
-                      >
-                        {scene.exactScript}
-                      </blockquote>
 
                       {/* Harmonious 2-Column Info Grid: Objetivo + Pilares | Observaciones Generales */}
                       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -3871,9 +3628,6 @@ export default function Zinc75StoryboardClient() {
                         const status: ApprovalStatus = st?.approvalStatus || 'pending';
                         const shotComments = commentsByShot[shot.id] || [];
 
-                        const sceneSketch = isSceneInSketchMode(scene.id);
-                        const cinemaSpec = getCinematographySpec(shot);
-
                         const renderSeqPhotoPanel = (
                           seqOpt: EffectiveShotOption,
                           seqIdx: number,
@@ -3899,10 +3653,6 @@ export default function Zinc75StoryboardClient() {
                                 draggable={false}
                                 className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.02] ${
                                   seqBlocked ? 'grayscale opacity-30' : ''
-                                } ${
-                                  sceneSketch
-                                    ? 'grayscale contrast-[1.7] brightness-[1.12]'
-                                    : ''
                                 }`}
                               />
                               <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/82 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] backdrop-blur">
@@ -3983,18 +3733,9 @@ export default function Zinc75StoryboardClient() {
                                     draggable={false}
                                     className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.03] ${
                                       activeBlocked ? 'grayscale opacity-30' : ''
-                                    } ${
-                                      sceneSketch
-                                        ? 'grayscale contrast-[1.7] brightness-[1.12]'
-                                        : ''
                                     }`}
                                   />
                                 </button>
-                              )}
-
-                              {/* Authentic Cinematographic Storyboard Sketch Overlay when Dibujo mode is active */}
-                              {sceneSketch && !activeBlocked && (
-                                <CinemaSketchOverlay spec={cinemaSpec} />
                               )}
 
                               {/* Translucent veil when single shot is excluded here or removed from catalog */}
@@ -5416,9 +5157,9 @@ export default function Zinc75StoryboardClient() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:flex-row"
+            className="flex h-[94dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0B0E16] shadow-2xl md:h-[92vh] md:flex-row"
           >
-            {/* ==================== LEFT SIDEBAR: UNIFIED TOMA EDITOR (Planos + Textos/Gráficos + Comentarios) ==================== */}
+            {/* ==================== LEFT SIDEBAR: UNIFIED TOMA EDITOR (Desktop Split-Screen; Mobile Full-Height Tabbed) ==================== */}
             {(() => {
               const effPickerShot = getEffectiveShot(activePickerShot);
               const { activePlanos } = getActiveSequence(activePickerShot);
@@ -5429,7 +5170,11 @@ export default function Zinc75StoryboardClient() {
               const shotCmts = commentsByShot[activePickerShot.id] || [];
 
               return (
-                <aside className="animate-mango-slide-left flex max-h-[45vh] w-full shrink-0 flex-col border-b border-white/12 bg-[#0F1320] md:max-h-none md:w-[390px] md:border-r md:border-b-0 lg:w-[445px]">
+                <aside
+                  className={`animate-mango-slide-left w-full shrink-0 flex-col bg-[#0F1320] md:flex md:w-[390px] md:border-r md:border-white/12 lg:w-[445px] ${
+                    studioTab === 'catalogo' ? 'hidden md:flex' : 'flex flex-1 min-h-0'
+                  }`}
+                >
                   {/* Take Editor Compact Single-Row Header: Escena + Toma | Icons (✓, ⚑, ↶ Undo, ‹ ›) */}
                   <div className="border-b border-white/10 bg-[#14192A] px-4 py-3">
                     <div className="flex items-center justify-between gap-2">
@@ -5536,8 +5281,8 @@ export default function Zinc75StoryboardClient() {
                       {effPickerShot.title}
                     </h3>
 
-                    {/* 3 Unified Editor Tabs: Planos | Ficha | Notas */}
-                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl bg-black/35 p-1">
+                    {/* Unified Editor Tabs: Mobile has 4 full-screen tabs (Planos | Catálogo | Ficha | Notas); Desktop uses 3 tabs + right split-screen */}
+                    <div className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl bg-black/35 p-1 md:grid-cols-3 md:gap-1.5">
                       <button
                         type="button"
                         onClick={() => setStudioTab('planos')}
@@ -5549,6 +5294,18 @@ export default function Zinc75StoryboardClient() {
                       >
                         <ImageIcon className="h-3.5 w-3.5" />
                         <span>Planos ({activePlanos.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudioTab('catalogo')}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold transition active:scale-[0.97] md:hidden cursor-pointer ${
+                          studioTab === 'catalogo'
+                            ? 'bg-[#FF6F57] text-white shadow'
+                            : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Catálogo</span>
                       </button>
                       <button
                         type="button"
@@ -5977,22 +5734,34 @@ export default function Zinc75StoryboardClient() {
               );
             })()}
 
-            {/* ==================== RIGHT PANEL: FULL FILTERED CATALOG ==================== */}
-            <div className="animate-mango-slide-right flex min-w-0 flex-1 flex-col overflow-hidden">
+            {/* ==================== RIGHT PANEL: FULL FILTERED CATALOG (Desktop always visible; Mobile full-height via Catálogo tab!) ==================== */}
+            <div
+              className={`animate-mango-slide-right min-w-0 flex-1 flex-col overflow-hidden ${
+                studioTab === 'catalogo' ? 'flex' : 'hidden md:flex'
+              }`}
+            >
               {/* Right Top Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#111522] px-5 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-white">
-                    Catálogo Completo · Zinc Nacional
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#111522] px-4 py-3 sm:px-5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStudioTab('planos')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-[#FFE09A] md:hidden cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Volver a {activePickerShot.id}</span>
+                  </button>
+                  <span className="truncate text-xs font-bold uppercase tracking-wider text-white">
+                    Catálogo · Zinc Nacional
                   </span>
-                  <span className="hidden text-xs text-zinc-400 sm:inline">
+                  <span className="hidden text-xs text-zinc-400 lg:inline">
                     — arrastra cualquier foto al Plano 1, 2 o 3 de la izquierda (o haz clic) · Ctrl+Z deshace
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={closeTakeEditor}
-                  className="rounded-lg border border-white/12 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="shrink-0 rounded-lg border border-white/12 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -6436,7 +6205,7 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* Quick Toma Preview Pop-up triggered from Interactive Guion */}
+      {/* ENLARGED SCENE-COLORED TOMA CAROUSEL MODAL triggered from Interactive Guion */}
       {scriptPreviewShotId && (() => {
         const rawShot = STORYBOARD_SHOTS.find((s) => s.id === scriptPreviewShotId);
         if (!rawShot) return null;
@@ -6444,6 +6213,9 @@ export default function Zinc75StoryboardClient() {
         const effShot = getEffectiveShot(rawShot);
         const scene = STORYBOARD_SCENES.find((sc) => sc.id === rawShot.sceneId);
         const th = scene ? SCENE_THEMES[scene.theme] : SCENE_THEMES.amber;
+        const sceneShots = scene
+          ? STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id)
+          : [rawShot];
         const { isSequence, sequenceOptions, activePlanos } = getActiveSequence(rawShot);
         const primaryOpt = activePlanos[0];
         const status = shotStates[rawShot.id]?.approvalStatus || 'pending';
@@ -6474,19 +6246,21 @@ export default function Zinc75StoryboardClient() {
 
         return (
           <div
-            className="fixed inset-0 z-[54] flex items-center justify-center bg-[#05050A]/78 p-4 backdrop-blur-md print:hidden"
+            className="fixed inset-0 z-[54] flex items-center justify-center bg-[#05050A]/82 p-3 backdrop-blur-md sm:p-5 print:hidden"
             onClick={() => setScriptPreviewShotId(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0E1018] shadow-2xl"
+              className={`animate-mango-pop flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border ${th.wrapperBorder} bg-[#0E1018] shadow-2xl`}
             >
-              {/* Pop-up Header with Scene badge + Prev/Next Toma arrows */}
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#121420] px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
+              {/* Scene-Colored Header with Scene Title + Prev/Next Toma arrows */}
+              <div
+                className={`flex items-center justify-between gap-2 border-b ${th.stickyBorder} bg-gradient-to-r ${th.stickyBg} px-4 py-3.5 sm:px-6`}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   {scene && (
                     <span
-                      className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${th.badgeBg}`}
+                      className={`rounded-md px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-wider ${th.badgeBg}`}
                     >
                       {scene.number}
                     </span>
@@ -6494,6 +6268,11 @@ export default function Zinc75StoryboardClient() {
                   <span className="font-mono text-xs font-bold text-[#FFC557]">
                     {effShot.id} · {effShot.timecode}
                   </span>
+                  {scene && (
+                    <span className="hidden truncate text-xs font-semibold text-zinc-200 sm:inline">
+                      — {scene.chapterName}
+                    </span>
+                  )}
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                       ROLE_BADGE_STYLES[effShot.visualRole]
@@ -6503,13 +6282,13 @@ export default function Zinc75StoryboardClient() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
                     disabled={!prevShot}
                     onClick={() => prevShot && setScriptPreviewShotId(prevShot.id)}
                     title={prevShot ? `Anterior (${prevShot.id})` : 'Primera toma'}
-                    className="rounded-lg border border-white/10 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                    className="rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-200 transition hover:bg-white/15 hover:text-white disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
@@ -6518,7 +6297,7 @@ export default function Zinc75StoryboardClient() {
                     disabled={!nextShot}
                     onClick={() => nextShot && setScriptPreviewShotId(nextShot.id)}
                     title={nextShot ? `Siguiente (${nextShot.id})` : 'Última toma'}
-                    className="rounded-lg border border-white/10 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:opacity-30 cursor-pointer"
+                    className="rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-200 transition hover:bg-white/15 hover:text-white disabled:opacity-30 cursor-pointer"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -6526,14 +6305,54 @@ export default function Zinc75StoryboardClient() {
                     type="button"
                     onClick={() => setScriptPreviewShotId(null)}
                     title="Cerrar (Esc)"
-                    className="ml-1 rounded-lg border border-white/10 p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white cursor-pointer"
+                    className="ml-1 rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-300 transition hover:bg-white/15 hover:text-white cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Scrollable Toma Card Body */}
+              {/* Scene-Colored Interactive Toma Carousel Strip (glide across all Tomas of this Scene!) */}
+              {sceneShots.length > 1 && (
+                <div className="border-b border-white/10 bg-[#0A0C14] px-4 py-2.5 sm:px-6">
+                  <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5">
+                    {sceneShots.map((scShot) => {
+                      const scEff = getEffectiveShot(scShot);
+                      const scThumb = getActiveSequence(scShot).activePlanos[0]?.src || '';
+                      const isCur = scShot.id === rawShot.id;
+                      return (
+                        <button
+                          key={scShot.id}
+                          type="button"
+                          onClick={() => setScriptPreviewShotId(scShot.id)}
+                          className={`group/thumb flex shrink-0 items-center gap-2.5 rounded-xl border p-1.5 pr-3 text-left transition cursor-pointer ${
+                            isCur
+                              ? `${th.wrapperBorder} ${th.chipActive} shadow-md`
+                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <div className="h-10 w-16 shrink-0 overflow-hidden rounded-lg bg-black">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={scThumb}
+                              alt={scEff.id}
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0 max-w-[140px]">
+                            <div className="font-mono text-[10.5px] font-bold">
+                              {scEff.id} · {scEff.timecode.split(' ')[0]}
+                            </div>
+                            <div className="truncate text-[11px] opacity-90">{scEff.title}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Scrollable Enlarged Toma Card Body */}
               <div className="flex-1 overflow-y-auto">
                 {/* Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout */}
                 <div
@@ -6604,23 +6423,27 @@ export default function Zinc75StoryboardClient() {
                   )}
 
                   {isSequence && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2 py-0.5 text-[10px] font-bold uppercase text-[#FFE09A] backdrop-blur">
-                      <Layers className="h-3 w-3 text-[#FFC557]" />
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#FFE09A] backdrop-blur">
+                      <Layers className="h-3.5 w-3.5 text-[#FFC557]" />
                       {sequenceOptions.length} planos
                     </span>
                   )}
                 </div>
 
-                {/* Details matching Storyboard Card */}
-                <div className="space-y-3.5 p-5">
+                {/* Details matching Storyboard Card with Scene Color Accent */}
+                <div className="space-y-4 p-5 sm:p-6">
                   <div>
-                    <h3 className="text-lg font-bold text-white">{effShot.title}</h3>
-                    <div className="mt-2 rounded-xl border border-[#FFC557]/25 border-l-2 border-l-[#FFC557] bg-[#FFC557]/[0.07] px-3.5 py-2.5 text-sm font-medium italic leading-relaxed text-[#FFE6AC] sm:text-base">
+                    <h3 className="text-xl font-bold text-white">{effShot.title}</h3>
+                    <div
+                      className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-4 py-3 text-base font-medium italic leading-relaxed text-white sm:text-lg`}
+                    >
                       {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           {effShot.scriptBeats.map((beat, bIdx) => (
                             <div key={bIdx} className="flex items-start gap-2">
-                              <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#FFC557] font-mono text-[10px] font-bold not-italic text-[#111428]">
+                              <span
+                                className={`mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold not-italic ${th.badgeBg}`}
+                              >
                                 {bIdx + 1}
                               </span>
                               <span>{beat}</span>
@@ -6633,56 +6456,60 @@ export default function Zinc75StoryboardClient() {
                     </div>
                   </div>
 
-                  <p className="text-sm leading-relaxed text-zinc-200">{effShot.visualAction}</p>
+                  <p className="text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
+                    {effShot.visualAction}
+                  </p>
 
-                  {/* Clickable Locations */}
-                  <div className="space-y-2.5 border-t border-white/[0.08] pt-3 text-xs text-zinc-300">
-                    {locEntries.length > 1 ? (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-1.5 font-semibold text-white">
-                          <MapPin className="h-3.5 w-3.5 text-[#FFC557]" />
-                          <span>Locaciones ({locEntries.length}):</span>
+                  {/* Clickable Locations + Gráficos / Editor */}
+                  <div className="grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs text-zinc-300 md:grid-cols-2">
+                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                      {locEntries.length > 1 ? (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 font-semibold text-white">
+                            <MapPin className={`h-3.5 w-3.5 ${th.accentText}`} />
+                            <span>Locaciones ({locEntries.length}):</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {locEntries.map((le) => (
+                              <a
+                                key={le.locId}
+                                href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
+                              >
+                                <span>{le.label}</span>
+                                <span className="font-mono text-[10px] text-[#FFC557]">
+                                  #{le.ids.join(',')}
+                                </span>
+                                <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                              </a>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {locEntries.map((le) => (
-                            <a
-                              key={le.locId}
-                              href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
-                            >
-                              <span>{le.label}</span>
-                              <span className="font-mono text-[10px] text-[#FFC557]">
-                                #{le.ids.join(',')}
-                              </span>
-                              <ExternalLink className="h-2.5 w-2.5 opacity-70" />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <a
-                        href={`${STORYBOARD_META.catalogHref}${
-                          locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
-                        }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group/loc flex items-start gap-1.5 rounded-lg px-1.5 py-1 -mx-1.5 transition hover:bg-white/[0.05]"
-                      >
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FFC557]" />
-                        <span className="flex-1">
-                          <strong className="text-white">Locación:</strong>{' '}
-                          <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
-                            {effShot.locationName}
+                      ) : (
+                        <a
+                          href={`${STORYBOARD_META.catalogHref}${
+                            locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
+                          }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group/loc flex items-start gap-1.5 transition"
+                        >
+                          <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
+                          <span className="flex-1">
+                            <strong className="text-white">Locación:</strong>{' '}
+                            <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
+                              {effShot.locationName}
+                            </span>
                           </span>
-                        </span>
-                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
-                      </a>
-                    )}
+                          <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
+                        </a>
+                      )}
+                    </div>
 
                     {/* Static Gráficos / Editor */}
-                    <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] px-3 py-2.5 text-xs">
+                    <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] p-3 text-xs">
                       <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
                         <Wand2 className="h-3 w-3" />
                         <span>Gráficos / Editor</span>
@@ -6695,8 +6522,8 @@ export default function Zinc75StoryboardClient() {
                 </div>
               </div>
 
-              {/* Action Footer: Aprobar + Abrir en Take Editor */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121420] px-5 py-3.5">
+              {/* Action Footer: Aprobar + Take Editor */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121420] px-5 py-3.5 sm:px-6">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -6743,7 +6570,7 @@ export default function Zinc75StoryboardClient() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-bold text-[#111428] shadow transition hover:brightness-105 cursor-pointer"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  <span>Abrir en Take Editor</span>
+                  <span>Take Editor</span>
                 </button>
               </div>
             </div>
@@ -6751,23 +6578,23 @@ export default function Zinc75StoryboardClient() {
         );
       })()}
 
-      {/* One-Time Confidentiality / Privacy Notice Modal ("Acepto") */}
+      {/* One-Time Confidentiality / Privacy Notice Modal ("Acepto") — Responsive mobile-safe logos! */}
       {privacyModalOpen && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#04050A]/88 p-4 backdrop-blur-lg print:hidden">
-          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#10131D] p-6 sm:p-7 shadow-2xl">
-            <div className="flex items-center justify-center gap-3.5">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/15 bg-[#10131D] p-5 shadow-2xl sm:p-7">
+            <div className="flex items-center justify-center gap-2.5 px-1 sm:gap-3.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={STORYBOARD_META.agencyLogo}
                 alt="MANGOAMARGO"
-                className="h-5 w-auto opacity-95"
+                className="h-3.5 max-w-[44%] w-auto object-contain opacity-95 sm:h-5"
               />
-              <span className="h-5 w-px bg-white/20" />
+              <span className="h-4 w-px shrink-0 bg-white/20 sm:h-5" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={STORYBOARD_META.clientLogo}
                 alt="Zinc Nacional"
-                className="h-6 w-auto"
+                className="h-4 max-w-[42%] w-auto object-contain sm:h-6"
               />
             </div>
 
@@ -6897,46 +6724,43 @@ export default function Zinc75StoryboardClient() {
       </div>
       {/* ==================== END INTERACTIVE SCREEN APP ==================== */}
 
-      {/* ==================== DEDICATED LANDSCAPE PDF LAYER (4 INDEPENDENT PDFs) ==================== */}
+      {/* ==================== DEDICATED LANDSCAPE PDF LAYER (4 INK-SAVER CLEAN PDFs — NO HEAVY DARK BLOCKS, NO PRIVACY BANNER) ==================== */}
       <div className="hidden print:block bg-white text-zinc-900">
-        {/* Shared Compact Editorial Print Header (used on first page of Escaleta, Rodaje, Guía) */}
+        {/* Shared Ink-Saver Editorial Print Header (used on first page of Escaleta, Rodaje, Guía) */}
         {activePrintDoc !== 'storyboard' && (
-          <div className="mb-3 rounded-xl bg-[#111428] px-4 py-3 text-white">
-            <div className="flex items-center justify-between gap-4">
+          <div className="mb-3 overflow-hidden rounded-xl border border-zinc-300 bg-white">
+            <div className="h-1 w-full bg-gradient-to-r from-[#FF6F57] via-[#FFC557] to-[#FF6F57]" />
+            <div className="flex items-center justify-between gap-4 px-4 py-2.5">
               <div className="flex items-center gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3.5 w-auto" />
-                <span className="h-4 w-px bg-white/25" />
+                <img src="/brand/wordmark-3.svg" alt="MANGOAMARGO" className="h-3.5 w-auto" />
+                <span className="h-4 w-px bg-zinc-300" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4.5 w-auto" />
+                <img src="/brand/zinc-nacional-navy.png" alt="Zinc Nacional" className="h-4.5 w-auto" />
               </div>
               <div className="text-right">
-                <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#FFC557]">
+                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">
                   {activePrintDoc === 'escaleta' &&
                     'Escaleta de producción en tabla · Formato horizontal'}
                   {activePrintDoc === 'rodaje' &&
-                    'Plan de rodaje (4+1 días) y validaciones · Formato horizontal'}
+                    'Plan de rodaje (4+1 días) · Formato horizontal'}
                   {activePrintDoc === 'guia' && 'Guía de preparación y consideraciones de rodaje'}
                 </div>
-                <div className="text-base font-bold text-white">
+                <div className="text-base font-extrabold text-zinc-950">
                   {STORYBOARD_META.heroMainTitle}{' '}
-                  <span className="font-normal text-zinc-300">
-                    · {STORYBOARD_META.proposalName} ✓
+                  <span className="font-medium text-zinc-500">
+                    · {STORYBOARD_META.proposalName}
                   </span>
                 </div>
               </div>
             </div>
-            <div className="mt-2 border-t border-white/15 pt-1.5 text-[9.5px] text-zinc-300">
-              🔒 {STORYBOARD_META.privacyNotice}
-            </div>
           </div>
         )}
 
-        {/* PRINT PDF 1: STORYBOARD VISUAL — SLIDE-BY-SLIDE PAGINATION (ZERO ORPHAN HEADERS, LARGE TEXT!) */}
+        {/* PRINT PDF 1: STORYBOARD VISUAL — INK-SAVER CLEAN SLIDES (NO DUPLICATE SCENE SCRIPT, LARGER SCENE TITLES) */}
         {activePrintDoc === 'storyboard' && (
           <div>
             {(() => {
-              // Build deliberate landscape presentation slides: 2 shots per page per scene (odd trailing shot gets full-width panoramic card)
               const slides: Array<{
                 key: string;
                 scene: (typeof STORYBOARD_SCENES)[number];
@@ -6965,75 +6789,67 @@ export default function Zinc75StoryboardClient() {
                   key={slide.key}
                   className={slideIdx > 0 ? 'print-page-break' : ''}
                 >
-                  {/* Slim brand header on every slide so every page looks like an intentional pitch deck */}
-                  <div className="mb-2.5 flex items-center justify-between rounded-lg bg-[#111428] px-4 py-2 text-white">
-                    <div className="flex items-center gap-2.5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={STORYBOARD_META.agencyLogo}
-                        alt="MANGOAMARGO"
-                        className="h-3 w-auto"
-                      />
-                      <span className="h-3.5 w-px bg-white/25" />
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={STORYBOARD_META.clientLogo}
-                        alt="Zinc Nacional"
-                        className="h-4 w-auto"
-                      />
-                      <span className="ml-2 text-[10px] text-zinc-300">
-                        🔒 Uso privado · {STORYBOARD_META.heroMainTitle}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 text-[10px]">
-                      <span className="font-semibold text-[#FFC557]">
-                        {STORYBOARD_META.proposalName} ✓
-                      </span>
-                      <span className="font-mono text-zinc-300">
-                        Hoja {slideIdx + 1} / {slides.length}
-                      </span>
+                  {/* Ink-Saver Slim Brand Bar */}
+                  <div className="mb-2 border-b-2 border-zinc-800 pb-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/brand/wordmark-3.svg"
+                          alt="MANGOAMARGO"
+                          className="h-3 w-auto"
+                        />
+                        <span className="h-3.5 w-px bg-zinc-300" />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/brand/zinc-nacional-navy.png"
+                          alt="Zinc Nacional"
+                          className="h-4 w-auto"
+                        />
+                        <span className="ml-2 text-[10.5px] font-semibold text-zinc-600">
+                          {STORYBOARD_META.heroMainTitle}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px]">
+                        <span className="font-semibold text-zinc-700">
+                          {STORYBOARD_META.proposalName}
+                        </span>
+                        <span className="font-mono font-bold text-zinc-600">
+                          Hoja {slideIdx + 1} / {slides.length}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Scene Header — ALWAYS paired on the same page with its shots (zero orphans!) */}
-                  <div className="mb-3 rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-2">
+                  {/* Prominent Ink-Saver Scene Divider Header (Bigger Title, NO duplicated full scene script!) */}
+                  <div className="mb-2.5 rounded-lg border border-zinc-300 border-l-4 border-l-[#FF6F57] bg-white px-3.5 py-2">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#FFC557]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded border border-zinc-800 px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950">
                           {slide.scene.number}
                           {!slide.isFirstOfScene ? ' (cont.)' : ''}
                         </span>
-                        <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-900">
-                          Tomas {slide.scene.shotsRange}
+                        <span className="text-[15.5px] font-extrabold tracking-tight text-zinc-950">
+                          {slide.scene.chapterName}
                         </span>
-                        <span className="text-[12.5px] font-bold text-zinc-900">
-                          {slide.scene.speakerSubtitle}
+                        <span className="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-700">
+                          {slide.scene.shotsRange}
                         </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        {slide.isFirstOverall && (
-                          <span className="text-[10px] font-semibold text-zinc-600">
-                            {STORYBOARD_META.estimatedDuration} · 6 Escenas · {STORYBOARD_SHOTS.length} Tomas ·{' '}
-                            {STORYBOARD_META.balanceLabel}
-                          </span>
-                        )}
-                        <span className="font-mono text-[11px] font-bold text-zinc-800">
-                          {slide.scene.timeRange} ({slide.scene.durationLabel})
+                        <span className="text-[11px] font-medium text-zinc-600">
+                          · {slide.scene.speakerSubtitle}
                         </span>
                       </div>
+                      <span className="shrink-0 font-mono text-[11px] font-bold text-zinc-800">
+                        {slide.scene.timeRange} ({slide.scene.durationLabel})
+                      </span>
                     </div>
                     {slide.isFirstOfScene && (
-                      <>
-                        <p className="mt-1.5 border-l-[3px] border-[#FF6F57] pl-3 text-[12px] font-medium leading-snug text-zinc-900">
-                          {slide.scene.exactScript}
-                        </p>
-                        <p className="mt-1.5 text-[10px] leading-snug text-zinc-700">
-                          <strong className="text-zinc-950">
-                            Observaciones ({slide.scene.shotsRange}):
-                          </strong>{' '}
-                          {slide.scene.sceneObservations}
-                        </p>
-                      </>
+                      <p className="mt-1 text-[10px] leading-snug text-zinc-700">
+                        <strong className="text-zinc-950">
+                          Observaciones ({slide.scene.shotsRange}):
+                        </strong>{' '}
+                        {slide.scene.sceneObservations}
+                      </p>
                     )}
                   </div>
 
@@ -7235,11 +7051,11 @@ export default function Zinc75StoryboardClient() {
           </div>
         )}
 
-        {/* PRINT PDF 2: ESCALETA EN TABLA HORIZONTAL (Enlarged typography & bold script) */}
+        {/* PRINT PDF 2: ESCALETA EN TABLA HORIZONTAL (Ink-Saver Light Headers + Prominent Scene Dividers) */}
         {activePrintDoc === 'escaleta' && (
           <table className="w-full border-collapse text-left text-[10.5px] leading-snug">
             <thead>
-              <tr className="bg-[#111428] text-[10px] uppercase tracking-wider text-white">
+              <tr className="border-b-2 border-zinc-800 bg-zinc-100 text-[10px] font-bold uppercase tracking-wider text-zinc-950">
                 <th className="border border-zinc-300 px-2 py-2">Toma / TC</th>
                 <th className="border border-zinc-300 px-2 py-2">Frame elegido</th>
                 <th className="border border-zinc-300 px-2 py-2">Título y guion</th>
@@ -7250,53 +7066,83 @@ export default function Zinc75StoryboardClient() {
               </tr>
             </thead>
             <tbody>
-              {STORYBOARD_SHOTS.map((rawS) => {
-                const s = getEffectiveShot(rawS);
-                const { option } = getActiveOption(rawS);
+              {STORYBOARD_SCENES.map((scene) => {
+                const sceneShots = STORYBOARD_SHOTS.filter((x) => x.sceneId === scene.id);
                 return (
-                  <tr key={s.id} className="align-top odd:bg-white even:bg-zinc-50/70">
-                    <td className="whitespace-nowrap border border-zinc-300 px-2 py-2 font-mono">
-                      <div className="text-[11.5px] font-bold text-zinc-950">{s.id}</div>
-                      <div className="text-[9.5px] text-zinc-700">{s.timecode}</div>
-                      <div className="text-[9px] text-zinc-500">
-                        {s.durationSec}s · {s.sceneId}
-                      </div>
-                    </td>
-                    <td className="w-28 border border-zinc-300 px-1.5 py-2">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={option?.src || ''}
-                        alt={s.id}
-                        className="aspect-video w-24 rounded object-cover"
-                      />
-                      <div className="mt-1 text-[8.5px] text-zinc-600">{option?.label}</div>
-                    </td>
-                    <td className="w-[22%] border border-zinc-300 px-2 py-2">
-                      <div className="text-[11px] font-bold text-zinc-950">{s.title}</div>
-                      <div className="mt-1 rounded bg-amber-50 px-1.5 py-1 text-[11.5px] font-semibold italic text-zinc-950">
-                        {s.scriptLine}
-                      </div>
-                    </td>
-                    <td className="w-[21%] border border-zinc-300 px-2 py-2 text-zinc-800">
-                      {s.visualAction}
-                    </td>
-                    <td className="w-[14%] border border-zinc-300 px-2 py-2 text-zinc-800">
-                      {s.locationName}
-                    </td>
-                    <td className="w-[18%] border border-zinc-300 px-2 py-2 text-violet-950">
-                      <div className="whitespace-pre-line rounded bg-violet-50 px-1.5 py-1 text-[10px] leading-snug">
-                        {getEffectiveEditorNote(s)}
-                      </div>
-                    </td>
-                    <td className="w-[12%] border border-zinc-300 px-2 py-2">
-                      <div className="inline-block rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[9.5px] font-bold text-zinc-900">
-                        {s.visualRole}
-                      </div>
-                      <div className="mt-1 text-[9px] text-zinc-600">
-                        {(STORYBOARD_SCENES.find((sc) => sc.id === s.sceneId)?.messagePillars || []).join(' · ')}
-                      </div>
-                    </td>
-                  </tr>
+                  <React.Fragment key={scene.id}>
+                    <tr className="bg-zinc-100/90">
+                      <td
+                        colSpan={7}
+                        className="border border-zinc-300 border-l-4 border-l-[#FF6F57] px-3 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded border border-zinc-800 bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-zinc-950">
+                              {scene.number}
+                            </span>
+                            <span className="text-[13px] font-extrabold text-zinc-950">
+                              {scene.chapterName}
+                            </span>
+                            <span className="text-[10.5px] font-medium text-zinc-600">
+                              · {scene.speakerSubtitle}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10.5px] font-bold text-zinc-700">
+                            {scene.shotsRange} · {scene.timeRange} ({scene.durationLabel})
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                    {sceneShots.map((rawS) => {
+                      const s = getEffectiveShot(rawS);
+                      const { option } = getActiveOption(rawS);
+                      return (
+                        <tr key={s.id} className="align-top bg-white">
+                          <td className="whitespace-nowrap border border-zinc-300 px-2 py-2 font-mono">
+                            <div className="text-[11.5px] font-bold text-zinc-950">{s.id}</div>
+                            <div className="text-[9.5px] text-zinc-700">{s.timecode}</div>
+                            <div className="text-[9px] text-zinc-500">
+                              {s.durationSec}s
+                            </div>
+                          </td>
+                          <td className="w-28 border border-zinc-300 px-1.5 py-2">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={option?.src || ''}
+                              alt={s.id}
+                              className="aspect-video w-24 rounded object-cover"
+                            />
+                            <div className="mt-1 text-[8.5px] text-zinc-600">{option?.label}</div>
+                          </td>
+                          <td className="w-[22%] border border-zinc-300 px-2 py-2">
+                            <div className="text-[11px] font-bold text-zinc-950">{s.title}</div>
+                            <div className="mt-1 border-l-2 border-zinc-400 pl-2 text-[11px] font-semibold italic text-zinc-900">
+                              {s.scriptLine}
+                            </div>
+                          </td>
+                          <td className="w-[21%] border border-zinc-300 px-2 py-2 text-zinc-800">
+                            {s.visualAction}
+                          </td>
+                          <td className="w-[14%] border border-zinc-300 px-2 py-2 text-zinc-800">
+                            {s.locationName}
+                          </td>
+                          <td className="w-[18%] border border-zinc-300 px-2 py-2 text-zinc-800">
+                            <div className="whitespace-pre-line text-[10px] leading-snug">
+                              {getEffectiveEditorNote(s)}
+                            </div>
+                          </td>
+                          <td className="w-[12%] border border-zinc-300 px-2 py-2">
+                            <div className="inline-block rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[9.5px] font-bold text-zinc-900">
+                              {s.visualRole}
+                            </div>
+                            <div className="mt-1 text-[9px] text-zinc-600">
+                              {scene.messagePillars.join(' · ')}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
                 );
               })}
             </tbody>
@@ -7513,20 +7359,20 @@ export default function Zinc75StoryboardClient() {
               )}
             </div>
 
-            {/* HOJA 2 / 2: Header compacto + Secciones 3 y 4 lado a lado + Sección 5 en 3 columnas */}
+            {/* HOJA 2 / 2: Ink-Saver Header + Secciones 3 y 4 lado a lado + Sección 5 en 3 columnas */}
             <div className="print-page-break space-y-3.5">
-              <div className="flex items-center justify-between rounded-lg bg-[#111428] px-4 py-2 text-white">
+              <div className="flex items-center justify-between border-b-2 border-zinc-800 pb-1.5 text-zinc-900">
                 <div className="flex items-center gap-2.5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={STORYBOARD_META.agencyLogo} alt="MANGOAMARGO" className="h-3 w-auto" />
-                  <span className="h-3.5 w-px bg-white/25" />
+                  <img src="/brand/wordmark-3.svg" alt="MANGOAMARGO" className="h-3 w-auto" />
+                  <span className="h-3.5 w-px bg-zinc-300" />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={STORYBOARD_META.clientLogo} alt="Zinc Nacional" className="h-4 w-auto" />
-                  <span className="ml-2 text-[10px] text-zinc-300">
+                  <img src="/brand/zinc-nacional-navy.png" alt="Zinc Nacional" className="h-4 w-auto" />
+                  <span className="ml-2 text-[10px] font-semibold text-zinc-600">
                     Guía de preparación y consideraciones de rodaje · {STORYBOARD_META.heroMainTitle}
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-[#FFC557]">Hoja 2 / 2</span>
+                <span className="font-mono text-[10px] font-bold text-zinc-600">Hoja 2 / 2</span>
               </div>
 
               {/* Secciones 3 y 4 lado a lado (misma altura visual) */}
