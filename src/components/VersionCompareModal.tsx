@@ -70,6 +70,132 @@ function renderShapesSvg(shapes: AnnotationShape[]) {
 const COLOR_A = '#FF6F57';
 const COLOR_B = '#38BDF8';
 
+interface SynopticItem {
+  comment: ReviewComment;
+  num: number;
+  rawX: number;
+  chipCenterX: number;
+  kneeY: number;
+}
+
+interface SynopticBlock {
+  id: string;
+  left: number;
+  items: SynopticItem[];
+}
+
+function buildSynopticLane(
+  timedComments: ReviewComment[],
+  duration: number,
+  trackWidth: number,
+  chipSize: number,
+  chipBottomY: number,
+  laneHeight: number,
+  kneeMinY: number,
+  kneeMaxY: number
+): { blocks: SynopticBlock[]; allItems: SynopticItem[] } {
+  if (duration <= 0 || timedComments.length === 0) return { blocks: [], allItems: [] };
+  const width = Math.max(180, trackWidth);
+  const chipGap = 2;
+  const blockPad = 2;
+  const blockGap = 6;
+  const margin = 4;
+
+  const blockW = (count: number) =>
+    count === 1 ? chipSize : count * chipSize + (count - 1) * chipGap + blockPad * 2;
+
+  type Work = { comment: ReviewComment; num: number; rawX: number };
+  const rawBlocks: Array<{ left: number; width: number; items: Work[] }> = timedComments.map(
+    (comment, idx) => {
+      const rawX = Math.max(
+        margin + 2,
+        Math.min(width - margin - 2, ((comment.timestamp_sec as number) / duration) * width)
+      );
+      const w = blockW(1);
+      const left = Math.max(margin, Math.min(width - margin - w, rawX - w / 2));
+      return { left, width: w, items: [{ comment, num: idx + 1, rawX }] };
+    }
+  );
+
+  // Merge colliding adjacent squares neatly side-by-side into a single horizontal block
+  let merged = true;
+  let guard = 0;
+  while (merged && guard < 120) {
+    merged = false;
+    guard++;
+    for (let i = 0; i < rawBlocks.length - 1; i++) {
+      const a = rawBlocks[i];
+      const b = rawBlocks[i + 1];
+      if (a.left + a.width + blockGap > b.left) {
+        const items = [...a.items, ...b.items];
+        const w = blockW(items.length);
+        const avgX = items.reduce((acc, it) => acc + it.rawX, 0) / items.length;
+        const left = Math.max(margin, Math.min(width - margin - w, avgX - w / 2));
+        rawBlocks.splice(i, 2, { left, width: w, items });
+        merged = true;
+        break;
+      }
+    }
+  }
+
+  for (let i = 1; i < rawBlocks.length; i++) {
+    const prev = rawBlocks[i - 1];
+    if (rawBlocks[i].left < prev.left + prev.width + blockGap) {
+      rawBlocks[i].left = prev.left + prev.width + blockGap;
+    }
+  }
+  if (rawBlocks.length > 0) {
+    const last = rawBlocks[rawBlocks.length - 1];
+    const overflow = last.left + last.width - (width - margin);
+    if (overflow > 0) {
+      for (let i = rawBlocks.length - 1; i >= 0; i--) {
+        rawBlocks[i].left = Math.max(margin, rawBlocks[i].left - overflow);
+      }
+    }
+  }
+
+  const blocks: SynopticBlock[] = rawBlocks.map((blk) => {
+    const isMulti = blk.items.length > 1;
+    const startX = blk.left + (isMulti ? blockPad : 0);
+    const withCenters = blk.items.map((it, idx) => ({
+      ...it,
+      chipCenterX: startX + idx * (chipSize + chipGap) + chipSize / 2,
+    }));
+
+    const goingLeft = withCenters
+      .map((it, idx) => ({ idx, dx: it.rawX - it.chipCenterX }))
+      .filter((d) => d.dx < -1.5);
+    const goingRight = withCenters
+      .map((it, idx) => ({ idx, dx: it.rawX - it.chipCenterX }))
+      .filter((d) => d.dx > 1.5);
+
+    const kneeMap = new Map<number, number>();
+    goingLeft.forEach((entry, order) => {
+      const t =
+        goingLeft.length <= 1 ? 0.5 : (goingLeft.length - 1 - order) / (goingLeft.length - 1);
+      kneeMap.set(entry.idx, kneeMinY + t * (kneeMaxY - kneeMinY));
+    });
+    goingRight.forEach((entry, order) => {
+      const t = goingRight.length <= 1 ? 0.5 : order / (goingRight.length - 1);
+      kneeMap.set(entry.idx, kneeMinY + t * (kneeMaxY - kneeMinY));
+    });
+
+    return {
+      id: `sblk_${blk.items[0].comment.id}`,
+      left: blk.left,
+      items: withCenters.map((it, idx) => ({
+        comment: it.comment,
+        num: it.num,
+        rawX: it.rawX,
+        chipCenterX: it.chipCenterX,
+        kneeY: Math.max(chipBottomY + 4, Math.min(laneHeight - 4, kneeMap.get(idx) ?? (kneeMinY + kneeMaxY) / 2)),
+      })),
+    };
+  });
+
+  return { blocks, allItems: blocks.flatMap((b) => b.items) };
+}
+
 export default function VersionCompareModal({
   versions,
   initialRightVersionId,
@@ -124,6 +250,25 @@ export default function VersionCompareModal({
   const scrubbingWipeRef = useRef(false);
   const scrubbingTimelineRef = useRef(false);
   const timelineRef = useRef<HTMLDivElement | null>(null);
+  const [timelineWidthPx, setTimelineWidthPx] = useState<number>(680);
+  const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = timelineRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 60) setTimelineWidthPx(w);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [layout, showComments]);
 
   const versionA = sorted.find((v) => v.id === versionAId) || sorted[0];
   const versionB = sorted.find((v) => v.id === versionBId) || sorted[sorted.length - 1];
@@ -387,6 +532,59 @@ export default function VersionCompareModal({
     [commentsB]
   );
 
+  // Independent 1..N numbering maps for Clip A and Clip B
+  const numMapA = useMemo(() => {
+    const map: Record<string, number> = {};
+    timedA.forEach((c, i) => {
+      map[c.id] = i + 1;
+    });
+    return map;
+  }, [timedA]);
+
+  const numMapB = useMemo(() => {
+    const map: Record<string, number> = {};
+    timedB.forEach((c, i) => {
+      map[c.id] = i + 1;
+    });
+    return map;
+  }, [timedB]);
+
+  // Shared synoptic lane geometry (full leader lines reaching ALL the way down to the scrub track!)
+  const CMP_LANE_H = 82;
+  const CMP_CHIP = 22;
+  const CMP_TOP_A = 2;
+  const CMP_TOP_B = 34;
+
+  const laneA = useMemo(
+    () =>
+      buildSynopticLane(
+        timedA,
+        duration,
+        timelineWidthPx,
+        CMP_CHIP,
+        CMP_TOP_A + CMP_CHIP,
+        CMP_LANE_H,
+        CMP_LANE_H - 22,
+        CMP_LANE_H - 12
+      ),
+    [timedA, duration, timelineWidthPx]
+  );
+
+  const laneB = useMemo(
+    () =>
+      buildSynopticLane(
+        timedB,
+        duration,
+        timelineWidthPx,
+        CMP_CHIP,
+        CMP_TOP_B + CMP_CHIP,
+        CMP_LANE_H,
+        CMP_TOP_B + CMP_CHIP + 6,
+        CMP_LANE_H - 5
+      ),
+    [timedB, duration, timelineWidthPx]
+  );
+
   const hasDraftShapes = draftShapesA.length > 0 || draftShapesB.length > 0;
 
   return (
@@ -571,8 +769,13 @@ export default function VersionCompareModal({
                     className="w-full text-left rounded-xl border border-[#FF6F57]/25 bg-[#FF6F57]/[0.05] hover:border-[#FF6F57]/60 p-2.5 space-y-1 transition cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                      <span className="font-semibold text-zinc-200 truncate">
-                        {cleanAuthor(c.author_name)}
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200 truncate">
+                        {numMapA[c.id] != null && (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[#FF6F57] text-[9.5px] font-extrabold text-white">
+                            {numMapA[c.id]}
+                          </span>
+                        )}
+                        <span className="truncate">{cleanAuthor(c.author_name)}</span>
                       </span>
                       <span className="font-mono font-bold text-[#FF8872] shrink-0">
                         {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
@@ -759,53 +962,164 @@ export default function VersionCompareModal({
             )}
           </div>
 
-          {/* SHARED TIMELINE WITH DUAL-COLOR NUMBERED SQUARE PINS ("CUADRO SINÓPTICO" STYLE) */}
+          {/* SHARED TIMELINE WITH ZERO-OVERLAP "CUADRO SINÓPTICO" PINS & FULL-LENGTH CONNECTOR LINES */}
           <div className="shrink-0 border-t border-white/10 bg-[#14172E] px-4 sm:px-6 py-3 space-y-2.5">
-            <div className="relative pt-14 pb-2 select-none">
-              {/* Top Lane: Clip A numbered squares (Red/Coral #FF6F57) */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-7">
-                {duration > 0 &&
-                  timedA.map((c, idx) => {
-                    const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
+            <div className="relative pb-2 select-none" style={{ paddingTop: `${CMP_LANE_H}px` }}>
+              {/* Full-height SVG leader lines reaching ALL the way down to the scrub track */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0"
+                style={{ height: `${CMP_LANE_H}px` }}
+              >
+                <svg
+                  width={Math.max(180, timelineWidthPx)}
+                  height={CMP_LANE_H}
+                  viewBox={`0 0 ${Math.max(180, timelineWidthPx)} ${CMP_LANE_H}`}
+                  className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+                >
+                  {/* Clip A lines (Red/Coral — drawn cleanly behind B chips, reaching all the way to track!) */}
+                  {laneA.allItems.map((it) => {
+                    const isHi = hoveredMarkerId === `a:${it.comment.id}`;
+                    const x1 = it.chipCenterX;
+                    const y1 = CMP_TOP_A + CMP_CHIP;
+                    const x2 = it.rawX;
+                    const y2 = CMP_LANE_H;
+                    const dx = x2 - x1;
+                    const ky = it.kneeY;
+                    const d =
+                      Math.abs(dx) < 1.5
+                        ? `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`
+                        : `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x1.toFixed(1)} ${ky.toFixed(1)} L ${x2.toFixed(1)} ${ky.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
                     return (
-                      <button
-                        key={`pinA-${c.id}`}
-                        type="button"
-                        onClick={() => seekBoth(c.timestamp_sec as number)}
-                        style={{ left: `${pct}%` }}
-                        title={`[A · ${versionA?.label}] #${idx + 1} · ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
-                        className="pointer-events-auto absolute top-0 -translate-x-1/2 flex flex-col items-center cursor-pointer group"
-                      >
-                        <span className="w-5 h-5 rounded-[5px] bg-[#FF6F57] text-white text-[10px] font-extrabold flex items-center justify-center shadow border border-white/40 group-hover:scale-115 transition">
-                          {idx + 1}
-                        </span>
-                        <span className="w-px h-2 bg-[#FF6F57]/70" />
-                      </button>
+                      <g key={`lineA-${it.comment.id}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={isHi ? '#FFFFFF' : COLOR_A}
+                          strokeWidth={isHi ? 2.1 : 1.3}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity={isHi ? 1 : 0.72}
+                        />
+                        <circle
+                          cx={x2}
+                          cy={y2}
+                          r={isHi ? 3 : 2.1}
+                          fill={isHi ? '#FFFFFF' : COLOR_A}
+                        />
+                      </g>
                     );
                   })}
-              </div>
 
-              {/* Second Lane: Clip B numbered squares (Sky Blue #38BDF8) */}
-              <div className="pointer-events-none absolute inset-x-0 top-7 h-7">
-                {duration > 0 &&
-                  timedB.map((c, idx) => {
-                    const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
+                  {/* Clip B lines (Sky Blue — reaching all the way to track!) */}
+                  {laneB.allItems.map((it) => {
+                    const isHi = hoveredMarkerId === `b:${it.comment.id}`;
+                    const x1 = it.chipCenterX;
+                    const y1 = CMP_TOP_B + CMP_CHIP;
+                    const x2 = it.rawX;
+                    const y2 = CMP_LANE_H;
+                    const dx = x2 - x1;
+                    const ky = it.kneeY;
+                    const d =
+                      Math.abs(dx) < 1.5
+                        ? `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`
+                        : `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x1.toFixed(1)} ${ky.toFixed(1)} L ${x2.toFixed(1)} ${ky.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
                     return (
-                      <button
-                        key={`pinB-${c.id}`}
-                        type="button"
-                        onClick={() => seekBoth(c.timestamp_sec as number)}
-                        style={{ left: `${pct}%` }}
-                        title={`[B · ${versionB?.label}] #${idx + 1} · ${formatTimecode(c.timestamp_sec as number)}: ${c.body}`}
-                        className="pointer-events-auto absolute top-0 -translate-x-1/2 flex flex-col items-center cursor-pointer group"
-                      >
-                        <span className="w-5 h-5 rounded-[5px] bg-sky-400 text-[#07131d] text-[10px] font-extrabold flex items-center justify-center shadow border border-white/50 group-hover:scale-115 transition">
-                          {idx + 1}
-                        </span>
-                        <span className="w-px h-2 bg-sky-400/75" />
-                      </button>
+                      <g key={`lineB-${it.comment.id}`}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={isHi ? '#FFFFFF' : COLOR_B}
+                          strokeWidth={isHi ? 2.1 : 1.3}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity={isHi ? 1 : 0.78}
+                        />
+                        <circle
+                          cx={x2}
+                          cy={y2}
+                          r={isHi ? 3 : 2.1}
+                          fill={isHi ? '#FFFFFF' : COLOR_B}
+                        />
+                      </g>
                     );
                   })}
+                </svg>
+
+                {/* Clip A joined square blocks (Top Row — independent 1..N numbering) */}
+                {laneA.blocks.map((blk) => {
+                  const isMulti = blk.items.length > 1;
+                  return (
+                    <div
+                      key={`blkA-${blk.id}`}
+                      style={{ left: `${blk.left}px`, top: `${CMP_TOP_A}px` }}
+                      className={`pointer-events-auto absolute flex items-center z-20 ${
+                        isMulti
+                          ? 'gap-[2px] rounded-md bg-[#111428]/95 border border-[#FF6F57]/35 p-[2px] shadow-md'
+                          : ''
+                      }`}
+                    >
+                      {blk.items.map((it) => {
+                        const isHi = hoveredMarkerId === `a:${it.comment.id}`;
+                        return (
+                          <button
+                            key={it.comment.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredMarkerId(`a:${it.comment.id}`)}
+                            onMouseLeave={() => setHoveredMarkerId(null)}
+                            onClick={() => seekBoth(it.comment.timestamp_sec as number)}
+                            style={{ width: `${CMP_CHIP}px`, height: `${CMP_CHIP}px` }}
+                            title={`[A · ${versionA?.label}] #${it.num} · ${formatTimecode(it.comment.timestamp_sec as number)}: ${it.comment.body}`}
+                            className={`flex items-center justify-center rounded-[5px] text-[10.5px] font-extrabold leading-none tabular-nums transition-transform cursor-pointer ${
+                              isHi
+                                ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110 z-30'
+                                : 'bg-[#FF6F57] text-white border border-white/35 shadow-sm'
+                            }`}
+                          >
+                            {it.num}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+
+                {/* Clip B joined square blocks (Second Row — independent 1..N numbering) */}
+                {laneB.blocks.map((blk) => {
+                  const isMulti = blk.items.length > 1;
+                  return (
+                    <div
+                      key={`blkB-${blk.id}`}
+                      style={{ left: `${blk.left}px`, top: `${CMP_TOP_B}px` }}
+                      className={`pointer-events-auto absolute flex items-center z-20 ${
+                        isMulti
+                          ? 'gap-[2px] rounded-md bg-[#0E1629]/95 border border-sky-400/35 p-[2px] shadow-md'
+                          : ''
+                      }`}
+                    >
+                      {blk.items.map((it) => {
+                        const isHi = hoveredMarkerId === `b:${it.comment.id}`;
+                        return (
+                          <button
+                            key={it.comment.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredMarkerId(`b:${it.comment.id}`)}
+                            onMouseLeave={() => setHoveredMarkerId(null)}
+                            onClick={() => seekBoth(it.comment.timestamp_sec as number)}
+                            style={{ width: `${CMP_CHIP}px`, height: `${CMP_CHIP}px` }}
+                            title={`[B · ${versionB?.label}] #${it.num} · ${formatTimecode(it.comment.timestamp_sec as number)}: ${it.comment.body}`}
+                            className={`flex items-center justify-center rounded-[5px] text-[10.5px] font-extrabold leading-none tabular-nums transition-transform cursor-pointer ${
+                              isHi
+                                ? 'bg-white text-[#07131d] ring-2 ring-sky-400 scale-110 z-30'
+                                : 'bg-sky-400 text-[#07131d] border border-white/45 shadow-sm'
+                            }`}
+                          >
+                            {it.num}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Shared Scrub Bar */}
@@ -950,8 +1264,13 @@ export default function VersionCompareModal({
                     className="w-full text-left rounded-xl border border-sky-400/25 bg-sky-500/[0.06] hover:border-sky-400/60 p-2.5 space-y-1 transition cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                      <span className="font-semibold text-zinc-200 truncate">
-                        {cleanAuthor(c.author_name)}
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200 truncate">
+                        {numMapB[c.id] != null && (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-sky-400 text-[9.5px] font-extrabold text-[#07131d]">
+                            {numMapB[c.id]}
+                          </span>
+                        )}
+                        <span className="truncate">{cleanAuthor(c.author_name)}</span>
                       </span>
                       <span className="font-mono font-bold text-sky-300 shrink-0">
                         {c.timestamp_sec != null ? formatTimecode(c.timestamp_sec) : 'Gral'}
