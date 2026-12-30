@@ -695,12 +695,31 @@ export default function ReviewWorkspace({
     setActiveCommentId(null);
   }, []);
 
-  // Clear any abandoned draftPin if user keeps navigating/playing without typing or drawing
+  // Clear any abandoned draftPin if user keeps navigating/playing OR clicks anywhere outside overlay & composer
   const clearUnusedDraftPin = useCallback(() => {
     if (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0) {
       setDraftPin(null);
     }
   }, [draftText, draftFiles.length, draftShapes.length]);
+
+  useEffect(() => {
+    if (!draftPin) return;
+    const onGlobalPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Keep draftPin alive while clicking inside the video overlay, composer, or drawing toolbar
+      if (
+        target.closest('[data-pin-stage="true"]') ||
+        target.closest('[data-comment-composer="true"]') ||
+        target.closest('[data-toolbar-popover="true"]')
+      ) {
+        return;
+      }
+      clearUnusedDraftPin();
+    };
+    document.addEventListener('pointerdown', onGlobalPointerDown);
+    return () => document.removeEventListener('pointerdown', onGlobalPointerDown);
+  }, [draftPin, clearUnusedDraftPin]);
 
   const seekTo = useCallback(
     (sec: number, keepActiveComment = false) => {
@@ -2637,6 +2656,7 @@ export default function ReviewWorkspace({
                     )}
                   </div>
                 )}
+                <div data-pin-stage="true" className="contents">
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
@@ -2651,6 +2671,7 @@ export default function ReviewWorkspace({
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
+                </div>
               </div>
             )}
 
@@ -2667,6 +2688,7 @@ export default function ReviewWorkspace({
                   className="block rounded-lg max-h-[54vh] lg:max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
                   style={zoom !== 1 ? { maxHeight: 'none', width: '100%' } : undefined}
                 />
+                <div data-pin-stage="true" className="contents">
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
@@ -2681,6 +2703,7 @@ export default function ReviewWorkspace({
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
+                </div>
               </div>
             )}
 
@@ -2692,6 +2715,7 @@ export default function ReviewWorkspace({
                   zoom={zoom}
                   onLoaded={(total) => setPdfTotalPages(total)}
                 />
+                <div data-pin-stage="true" className="contents">
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
@@ -2706,6 +2730,7 @@ export default function ReviewWorkspace({
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
+                </div>
               </div>
             )}
           </div>
@@ -4189,6 +4214,7 @@ export default function ReviewWorkspace({
 
           {/* COMMENT COMPOSER */}
           <form
+            data-comment-composer="true"
             onSubmit={handleSubmitComment}
             className="p-3.5 border-t border-white/10 bg-[#12141E] space-y-2.5 shrink-0"
           >

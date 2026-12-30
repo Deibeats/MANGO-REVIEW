@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pin } from 'lucide-react';
 import type { AnnotationPoint, AnnotationShape, AnnotationTool, ReviewComment } from '@/lib/types';
 
@@ -179,6 +179,29 @@ export default function AnnotationOverlay({
 }: AnnotationOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [drawingShape, setDrawingShape] = useState<AnnotationShape | null>(null);
+  const [vanishingPin, setVanishingPin] = useState<AnnotationPoint | null>(null);
+  const prevDraftPinRef = useRef<AnnotationPoint | null>(null);
+  const vanishTimerRef = useRef<number | null>(null);
+
+  // Trigger a crisp "pop-out" vanish burst whenever an unsent draftPin is dismissed
+  useEffect(() => {
+    if (prevDraftPinRef.current && !draftPin) {
+      const ghost = prevDraftPinRef.current;
+      setVanishingPin(ghost);
+      if (vanishTimerRef.current !== null) window.clearTimeout(vanishTimerRef.current);
+      vanishTimerRef.current = window.setTimeout(() => {
+        setVanishingPin(null);
+        vanishTimerRef.current = null;
+      }, 260);
+    }
+    prevDraftPinRef.current = draftPin;
+  }, [draftPin]);
+
+  useEffect(() => {
+    return () => {
+      if (vanishTimerRef.current !== null) window.clearTimeout(vanishTimerRef.current);
+    };
+  }, []);
 
   const getRelativePoint = (e: React.PointerEvent): AnnotationPoint => {
     const rect = containerRef.current!.getBoundingClientRect();
@@ -452,6 +475,21 @@ export default function AnnotationOverlay({
           <span className="absolute inset-0 rounded-full bg-[#FF6F57] animate-ping opacity-60" />
           <div className="relative w-8 h-8 rounded-full bg-[#FF6F57] border-2 border-white text-white font-bold text-sm flex items-center justify-center shadow-xl">
             +
+          </div>
+        </div>
+      )}
+
+      {/* Pop-out vanish ghost when an unused draft pin is dismissed */}
+      {vanishingPin && !draftPin && (
+        <div
+          style={{
+            left: `${vanishingPin.x * 100}%`,
+            top: `${vanishingPin.y * 100}%`,
+          }}
+          className="animate-mango-pin-popout absolute pointer-events-none z-20"
+        >
+          <div className="w-8 h-8 rounded-full bg-[#FF6F57]/90 border-2 border-white text-white font-bold text-sm flex items-center justify-center shadow-xl">
+            ×
           </div>
         </div>
       )}

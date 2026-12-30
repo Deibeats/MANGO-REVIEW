@@ -272,6 +272,26 @@ body {
   will-change: transform, opacity;
 }
 
+@keyframes mangoPinPopOut {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0);
+  }
+}
+
+.animate-mango-pin-popout {
+  animation: mangoPinPopOut 0.24s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+  will-change: transform, opacity;
+}
+
 /* Discreet modern card lift & tactile press */
 .mango-card {
   transition:
