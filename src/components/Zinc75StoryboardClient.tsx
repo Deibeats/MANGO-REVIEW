@@ -3036,8 +3036,10 @@ export default function Zinc75StoryboardClient() {
 
             <Link
               href={STORYBOARD_META.catalogHref}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:border-white/25 hover:bg-white/[0.08] active:scale-[0.97] sm:px-3 sm:text-xs"
-              title="Abrir Catálogo de Locaciones"
+              title="Abrir Catálogo de Locaciones en una pestaña nueva"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#FFC557]" />
               <span className="hidden sm:inline">Catálogo</span>
