@@ -24,6 +24,7 @@ import {
   FileDown,
   FileText,
   Film,
+  GitCompareArrows,
   Image as ImageIcon,
   Info,
   Layers,
@@ -59,6 +60,7 @@ import {
 } from 'lucide-react';
 import AnnotationOverlay, { type InteractionMode } from './AnnotationOverlay';
 import PdfPageCanvas from './PdfPageCanvas';
+import VersionCompareModal from './VersionCompareModal';
 import { formatTimecode } from '@/lib/premiere-export';
 import type { MediaTechInfo } from '@/lib/media-info';
 import {
@@ -602,6 +604,7 @@ export default function ReviewWorkspace({
 
   // Menus & Modals
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showCompareModal, setShowCompareModal] = useState(false);
   const [exportIncludeResolved, setExportIncludeResolved] = useState(false);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [lightboxAtt, setLightboxAtt] = useState<CommentAttachment | null>(null);
@@ -2252,6 +2255,28 @@ export default function ReviewWorkspace({
               </div>
             )}
           </div>
+
+          {/* Version Compare A/B button (Video deliverables) */}
+          {asset.media_type === 'video' && (
+            <button
+              type="button"
+              disabled={versions.length < 2}
+              onClick={() => setShowCompareModal(true)}
+              title={
+                versions.length >= 2
+                  ? 'Comparar dos versiones lado a lado o con cortina A/B sincronizada'
+                  : 'Sube una segunda versión (V2) para activar la comparativa A/B'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold transition whitespace-nowrap shrink-0 ${
+                versions.length >= 2
+                  ? 'bg-[#12162A] hover:bg-[#1C2342] border-sky-400/45 hover:border-sky-400 text-sky-200 cursor-pointer'
+                  : 'bg-white/[0.03] border-white/10 text-zinc-500 opacity-60 cursor-not-allowed'
+              }`}
+            >
+              <GitCompareArrows className="w-4 h-4 text-sky-300" />
+              <span className="hidden sm:inline">Comparar</span>
+            </button>
+          )}
 
           {/* Export Premiere Pro Markers (Studio only) */}
           {effectiveStudio && asset.media_type === 'video' && currentVersion && (
@@ -5174,6 +5199,25 @@ export default function ReviewWorkspace({
             </div>
           </form>
         </div>
+      )}
+
+      {/* VERSION COMPARE A/B MODAL */}
+      {showCompareModal && asset.media_type === 'video' && versions.length >= 2 && (
+        <VersionCompareModal
+          versions={versions}
+          initialRightVersionId={currentVersion?.id}
+          fps={fps}
+          reviewerName={reviewerName}
+          isVerticalVideo={Boolean(videoDimensions && videoDimensions.h > videoDimensions.w)}
+          onEnsureAuthor={(cb) => ensureReviewerName(cb)}
+          onCommentCreated={(vid) => {
+            if (currentVersion?.id === vid) {
+              void loadComments(vid);
+            }
+            showToast('Comentario guardado desde comparativa ✓');
+          }}
+          onClose={() => setShowCompareModal(false)}
+        />
       )}
 
       {/* TOAST */}

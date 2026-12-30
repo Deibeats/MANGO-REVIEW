@@ -26,6 +26,7 @@ export interface Project {
   open_comments_count?: number;
   latest_asset_token?: string | null;
   latest_asset_title?: string | null;
+  asset_titles?: string[];
 }
 
 export interface AssetVersion {

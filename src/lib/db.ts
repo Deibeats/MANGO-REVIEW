@@ -481,22 +481,36 @@ export async function listProjects(clientId?: string): Promise<Project[]> {
     ORDER BY p.created_at DESC
   `;
   const rows = clientId ? await db.all(sql, [clientId]) : await db.all(sql);
-  return rows.map((r) => ({
-    id: String(r.id),
-    client_id: String(r.client_id),
-    client_name: String(r.client_name),
-    client_color: String(r.client_color),
-    name: String(r.name),
-    description: r.description != null ? String(r.description) : null,
-    share_token: String(r.share_token),
-    has_password: Boolean(r.password_hash),
-    allow_download: Boolean(Number(r.allow_download)),
-    created_at: String(r.created_at),
-    asset_count: Number(r.asset_count ?? 0),
-    open_comments_count: Number(r.open_comments_count ?? 0),
-    latest_asset_token: r.latest_asset_token != null ? String(r.latest_asset_token) : null,
-    latest_asset_title: r.latest_asset_title != null ? String(r.latest_asset_title) : null,
-  }));
+  const allAssets = await db.all(
+    'SELECT project_id, title FROM assets ORDER BY created_at ASC'
+  );
+  const titlesByProject = new Map<string, string[]>();
+  for (const a of allAssets) {
+    const pid = String(a.project_id);
+    const list = titlesByProject.get(pid) || [];
+    list.push(String(a.title));
+    titlesByProject.set(pid, list);
+  }
+  return rows.map((r) => {
+    const pid = String(r.id);
+    return {
+      id: pid,
+      client_id: String(r.client_id),
+      client_name: String(r.client_name),
+      client_color: String(r.client_color),
+      name: String(r.name),
+      description: r.description != null ? String(r.description) : null,
+      share_token: String(r.share_token),
+      has_password: Boolean(r.password_hash),
+      allow_download: Boolean(Number(r.allow_download)),
+      created_at: String(r.created_at),
+      asset_count: Number(r.asset_count ?? 0),
+      open_comments_count: Number(r.open_comments_count ?? 0),
+      latest_asset_token: r.latest_asset_token != null ? String(r.latest_asset_token) : null,
+      latest_asset_title: r.latest_asset_title != null ? String(r.latest_asset_title) : null,
+      asset_titles: titlesByProject.get(pid) || [],
+    };
+  });
 }
 
 export async function getProjectById(id: string): Promise<Project | null> {
