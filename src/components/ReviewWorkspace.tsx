@@ -9,6 +9,7 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -16,6 +17,7 @@ import {
   Clock,
   Cloud,
   Download,
+  Eraser,
   ExternalLink,
   Eye,
   EyeOff,
@@ -331,35 +333,57 @@ export default function ReviewWorkspace({
   const [filterTab, setFilterTab] = useState<'open' | 'resolved' | 'all'>('open');
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
-  // Draggable magnetic scrubber + interactive scrub-to-pick cluster fan state
+  // Draggable magnetic scrubber + Cuadro Sinóptico timeline layout state
   const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
+  const [trackWidthPx, setTrackWidthPx] = useState<number>(680);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [snappedMarkerId, setSnappedMarkerId] = useState<string | null>(null);
-  const [openClusterId, setOpenClusterId] = useState<string | null>(null);
-  const clusterFanRef = useRef<HTMLDivElement | null>(null);
-  const lastClusterPickIdRef = useRef<string | null>(null);
+  const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
 
-  // Close open cluster fan on outside tap, scroll, or Escape (keeping whatever pin was selected!)
+  // Compact grouped bottom toolbar popovers (Drawing tools & Color picker)
+  const [showDrawToolsMenu, setShowDrawToolsMenu] = useState(false);
+  const [showColorMenu, setShowColorMenu] = useState(false);
+
+  // Measure live scrubber track pixel width for crisp elbow-connector math
   useEffect(() => {
-    if (!openClusterId) return;
+    const el = scrubberTrackRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 40) setTrackWidthPx(w);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(update);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [asset.media_type]);
+
+  // Close compact drawing/color popovers on outside click or Escape
+  useEffect(() => {
+    if (!showDrawToolsMenu && !showColorMenu) return;
     const closeOnOutside = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('[data-cluster-root="true"]')) return;
-      setOpenClusterId(null);
+      if (target?.closest('[data-toolbar-popover="true"]')) return;
+      setShowDrawToolsMenu(false);
+      setShowColorMenu(false);
     };
-    const closeOnScroll = () => setOpenClusterId(null);
     const closeOnEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenClusterId(null);
+      if (e.key === 'Escape') {
+        setShowDrawToolsMenu(false);
+        setShowColorMenu(false);
+      }
     };
     document.addEventListener('pointerdown', closeOnOutside);
-    window.addEventListener('scroll', closeOnScroll, { passive: true, capture: true });
     window.addEventListener('keydown', closeOnEsc);
     return () => {
       document.removeEventListener('pointerdown', closeOnOutside);
-      window.removeEventListener('scroll', closeOnScroll, true);
       window.removeEventListener('keydown', closeOnEsc);
     };
-  }, [openClusterId]);
+  }, [showDrawToolsMenu, showColorMenu]);
 
   // Mobile-optimized review UX (< lg): single-comment focus mode, fine finger pencil & harmonic keyboard handling
   const [isMobileViewport, setIsMobileViewport] = useState(false);
@@ -636,7 +660,6 @@ export default function ReviewWorkspace({
     const vid = videoRef.current;
     if (!vid) return;
     clearUnusedDraftPin();
-    setOpenClusterId(null);
     if (vid.paused) {
       setActiveCommentId(null);
       vid.play();
@@ -1353,60 +1376,215 @@ export default function ReviewWorkspace({
     [filteredComments]
   );
 
-  // Smart Cluster Grouping on timeline: nearby pins merge into 1 radial bubble with scrub-to-pick fan!
-  const timelineClusters = useMemo(() => {
-    if (duration <= 0) return [];
+  // Cuadro Sinóptico Timeline Layout:
+  // Every timed comment is ALWAYS shown as its own numbered square pin (1..N left-to-right).
+  // Nearby pins join side-by-side into neat compact blocks with thin orthogonal leader lines
+  // dropping down and routing cleanly to each comment's exact millisecond tick on the track.
+  const timelineSynopticLayout = useMemo(() => {
+    const empty = {
+      width: Math.max(120, trackWidthPx),
+      laneHeight: 46,
+      chipSize: 24,
+      blocks: [] as Array<{
+        id: string;
+        row: 0 | 1;
+        left: number;
+        width: number;
+        items: Array<{
+          comment: ReviewComment;
+          rawX: number;
+          chipCenterX: number;
+          kneeY: number;
+          chipBottomY: number;
+        }>;
+      }>,
+      allItems: [] as Array<{
+        comment: ReviewComment;
+        rawX: number;
+        chipCenterX: number;
+        kneeY: number;
+        chipBottomY: number;
+        row: 0 | 1;
+      }>,
+    };
+
+    if (duration <= 0) return empty;
+    const width = Math.max(160, trackWidthPx);
     const sorted = visibleComments
       .filter((c) => c.timestamp_sec != null)
       .slice()
-      .sort((a, b) => (a.timestamp_sec ?? 0) - (b.timestamp_sec ?? 0));
-    const thresholdPct = isMobileViewport ? 8.5 : 4.2;
-    const clusters: Array<{
-      id: string;
-      centerPct: number;
-      items: ReviewComment[];
-    }> = [];
+      .sort((a, b) => {
+        const dt = (a.timestamp_sec ?? 0) - (b.timestamp_sec ?? 0);
+        if (dt !== 0) return dt;
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      });
 
-    for (const c of sorted) {
-      const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
-      const last = clusters[clusters.length - 1];
-      if (last) {
-        const lastItem = last.items[last.items.length - 1];
-        const lastPct = Math.max(0, Math.min(100, ((lastItem.timestamp_sec as number) / duration) * 100));
-        if (pct - lastPct < thresholdPct) {
-          last.items.push(c);
-          const avg =
-            last.items.reduce(
-              (acc, item) => acc + Math.max(0, Math.min(100, ((item.timestamp_sec as number) / duration) * 100)),
-              0
-            ) / last.items.length;
-          last.centerPct = avg;
-          continue;
+    if (sorted.length === 0) return empty;
+
+    // Adapt chip size slightly for very dense timelines so every number stays crisp
+    const chipSize = isMobileViewport
+      ? sorted.length > 10
+        ? 22
+        : 25
+      : sorted.length > 24
+        ? 21
+        : 24;
+    const chipGap = 2;
+    const blockPad = 2; // padding inside a multi-chip block container
+    const blockGap = 6;
+    const margin = 4;
+
+    type WorkItem = { comment: ReviewComment; rawX: number };
+    type WorkBlock = {
+      items: WorkItem[];
+      width: number;
+      left: number;
+    };
+
+    const blockWidthFor = (count: number) =>
+      count === 1
+        ? chipSize
+        : count * chipSize + (count - 1) * chipGap + blockPad * 2;
+
+    const layoutRow = (rowItems: WorkItem[]): WorkBlock[] => {
+      const blocks: WorkBlock[] = rowItems.map((it) => {
+        const w = blockWidthFor(1);
+        const left = Math.max(margin, Math.min(width - margin - w, it.rawX - w / 2));
+        return { items: [it], width: w, left };
+      });
+
+      // Iteratively merge any adjacent blocks that collide into a single joined horizontal block
+      let merged = true;
+      let guard = 0;
+      while (merged && guard < 120) {
+        merged = false;
+        guard++;
+        for (let i = 0; i < blocks.length - 1; i++) {
+          const a = blocks[i];
+          const b = blocks[i + 1];
+          if (a.left + a.width + blockGap > b.left) {
+            const combinedItems = [...a.items, ...b.items];
+            const combinedW = blockWidthFor(combinedItems.length);
+            const avgX =
+              combinedItems.reduce((acc, it) => acc + it.rawX, 0) / combinedItems.length;
+            const left = Math.max(
+              margin,
+              Math.min(width - margin - combinedW, avgX - combinedW / 2)
+            );
+            blocks.splice(i, 2, {
+              items: combinedItems,
+              width: combinedW,
+              left,
+            });
+            merged = true;
+            break;
+          }
         }
       }
-      clusters.push({ id: `clu_${c.id}`, centerPct: pct, items: [c] });
-    }
-    return clusters;
-  }, [visibleComments, duration, isMobileViewport]);
 
-  // Scrub-to-pick handler inside an opened cluster fan (slide finger or pointer left/right across items!)
-  const selectClusterItemByPointerX = useCallback(
-    (clusterItems: ReviewComment[], clientX: number) => {
-      const fanEl = clusterFanRef.current;
-      if (!fanEl || clusterItems.length === 0) return;
-      const rect = fanEl.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const rel = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
-      const idx = Math.floor(rel * clusterItems.length);
-      const picked = clusterItems[idx];
-      if (picked && picked.id !== lastClusterPickIdRef.current) {
-        lastClusterPickIdRef.current = picked.id;
-        handleSelectComment(picked, false);
+      // Final gentle left-to-right clamp pass so nothing ever overflows right edge
+      for (let i = 1; i < blocks.length; i++) {
+        const prev = blocks[i - 1];
+        if (blocks[i].left < prev.left + prev.width + blockGap) {
+          blocks[i].left = prev.left + prev.width + blockGap;
+        }
       }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [duration, asset.media_type, filterTab]
-  );
+      if (blocks.length > 0) {
+        const last = blocks[blocks.length - 1];
+        const overflow = last.left + last.width - (width - margin);
+        if (overflow > 0) {
+          for (let i = blocks.length - 1; i >= 0; i--) {
+            blocks[i].left = Math.max(margin, blocks[i].left - overflow);
+          }
+        }
+      }
+
+      return blocks;
+    };
+
+    const allWork: WorkItem[] = sorted.map((comment) => ({
+      comment,
+      rawX: Math.max(
+        margin + 2,
+        Math.min(width - margin - 2, ((comment.timestamp_sec as number) / duration) * width)
+      ),
+    }));
+
+    // Check if everything fits comfortably in 1 clean row; otherwise split neatly across 2 rows
+    const totalNeeded = sorted.length * (chipSize + chipGap) + 16;
+    const useTwoRows = totalNeeded > width - margin * 2;
+    const row0Work = useTwoRows ? allWork.filter((_, idx) => idx % 2 === 0) : allWork;
+    const row1Work = useTwoRows ? allWork.filter((_, idx) => idx % 2 === 1) : [];
+
+    const stemZone = 18; // vertical space between bottom of bottom-row chip and timeline track
+    const row0Top = useTwoRows ? chipSize + 10 : 2;
+    const row1Top = 2;
+    const laneHeight = row0Top + chipSize + stemZone;
+
+    const finalizeBlocks = (rawBlocks: WorkBlock[], row: 0 | 1) => {
+      const chipTopY = row === 0 ? row0Top : row1Top;
+      const chipBottomY = chipTopY + chipSize + (row === 0 ? 0 : 0);
+      return rawBlocks.map((blk) => {
+        const isMulti = blk.items.length > 1;
+        const startX = blk.left + (isMulti ? blockPad : 0);
+        const withCenters = blk.items.map((it, idx) => ({
+          ...it,
+          chipCenterX: startX + idx * (chipSize + chipGap) + chipSize / 2,
+        }));
+
+        // Assign staggered elbow kneeY inside the stem zone so parallel leader lines never overlap
+        const goingLeft = withCenters
+          .map((it, idx) => ({ idx, dx: it.rawX - it.chipCenterX }))
+          .filter((d) => d.dx < -1.5);
+        const goingRight = withCenters
+          .map((it, idx) => ({ idx, dx: it.rawX - it.chipCenterX }))
+          .filter((d) => d.dx > 1.5);
+
+        const kneeMap = new Map<number, number>();
+        const yMin = row === 0 ? chipBottomY + 5 : chipBottomY + 4;
+        const yMax = row === 0 ? laneHeight - 4 : row0Top - 3;
+
+        // Going left: rightmost (inner) gets higher knee, leftmost (outer) gets lower knee → zero crossing!
+        goingLeft.forEach((entry, order) => {
+          const t =
+            goingLeft.length <= 1
+              ? 0.5
+              : (goingLeft.length - 1 - order) / (goingLeft.length - 1);
+          kneeMap.set(entry.idx, yMin + t * (yMax - yMin));
+        });
+        // Going right: leftmost (inner) gets higher knee, rightmost (outer) gets lower knee → zero crossing!
+        goingRight.forEach((entry, order) => {
+          const t = goingRight.length <= 1 ? 0.5 : order / (goingRight.length - 1);
+          kneeMap.set(entry.idx, yMin + t * (yMax - yMin));
+        });
+
+        const finalizedItems = withCenters.map((it, idx) => ({
+          comment: it.comment,
+          rawX: it.rawX,
+          chipCenterX: it.chipCenterX,
+          chipBottomY,
+          kneeY: kneeMap.get(idx) ?? (yMin + yMax) / 2,
+        }));
+
+        return {
+          id: `blk_${row}_${blk.items[0].comment.id}`,
+          row,
+          left: blk.left,
+          width: blk.width,
+          items: finalizedItems,
+        };
+      });
+    };
+
+    const row0Blocks = finalizeBlocks(layoutRow(row0Work), 0);
+    const row1Blocks = useTwoRows ? finalizeBlocks(layoutRow(row1Work), 1) : [];
+    const blocks = [...row1Blocks, ...row0Blocks];
+    const allItems = blocks.flatMap((blk) =>
+      blk.items.map((it) => ({ ...it, row: blk.row }))
+    );
+
+    return { width, laneHeight, chipSize, blocks, allItems };
+  }, [visibleComments, duration, trackWidthPx, isMobileViewport]);
 
   // Mobile single-comment view: ordered list + currently focused card
   const mobileOrderedComments = useMemo(
@@ -2254,11 +2432,11 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* CANVAS VIEWPORT (Zero micro-scroll on desktop: video always auto-fits exact available height/width!) */}
+          {/* CANVAS VIEWPORT (Zero micro-scroll on desktop; overflow-visible on media wrapper so callout cards never clip on 9:16 vertical videos) */}
           <div className="relative flex items-center justify-center overflow-hidden p-2 sm:p-3 lg:p-3 lg:flex-1 lg:min-h-0">
             {currentVersion && asset.media_type === 'video' && (
               <div
-                className={`relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black lg:max-h-full ${
+                className={`relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-visible bg-black lg:max-h-full ${
                   !videoDimensions || videoDimensions.w >= videoDimensions.h
                     ? 'w-full md:w-auto max-w-full'
                     : 'w-auto max-w-full'
@@ -2299,12 +2477,12 @@ export default function ReviewWorkspace({
                   }}
                   onPause={() => setIsPlaying(false)}
                   onEnded={() => setIsPlaying(false)}
-                  className={`block object-contain ${
+                  className={`block object-contain rounded-lg ${
                     !videoDimensions
-                      ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-290px)]'
+                      ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-285px)]'
                       : videoDimensions.w >= videoDimensions.h
-                        ? 'w-full md:w-auto h-auto max-w-full max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-290px)]'
-                        : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-290px)]'
+                        ? 'w-full md:w-auto h-auto max-w-full max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[64dvh] lg:max-h-[calc(100vh-285px)]'
+                        : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-285px)]'
                   }`}
                 />
                 <AnnotationOverlay
@@ -2326,7 +2504,7 @@ export default function ReviewWorkspace({
 
             {currentVersion && asset.media_type === 'image' && (
               <div
-                className="relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-hidden bg-black/40 transition-transform"
+                className="relative inline-flex items-center justify-center shadow-2xl rounded-lg overflow-visible bg-black/40 transition-transform"
                 style={{ width: zoom === 1 ? 'auto' : `${zoom * 100}%`, maxWidth: zoom === 1 ? '100%' : 'none' }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2334,7 +2512,7 @@ export default function ReviewWorkspace({
                   src={currentVersion.media_url}
                   alt={asset.title}
                   draggable={false}
-                  className="block max-h-[54vh] lg:max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
+                  className="block rounded-lg max-h-[54vh] lg:max-h-[calc(100vh-250px)] max-w-full w-auto h-auto object-contain select-none"
                   style={zoom !== 1 ? { maxHeight: 'none', width: '100%' } : undefined}
                 />
                 <AnnotationOverlay
@@ -2385,252 +2563,173 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Draggable Magnetic Scrubber with Larger Zero-Overlap Radial Cluster Bubbles + Scrub-to-Pick Fan */}
-                <div className="relative pt-12 md:pt-11 pb-2.5 select-none">
-                  {/* Single Clean Marker Lane ABOVE the track — nearby pins group into a radial bubble that fans open! */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-10 md:h-9">
-                    {timelineClusters.map((cluster) => {
-                      // CASE 1: Standalone Pin (no neighbors close by)
-                      if (cluster.items.length === 1) {
-                        const c = cluster.items[0];
-                        const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
-                        const isDraftMarker = Boolean(c.is_ai_draft);
-                        const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
-                        const chronoNum = timelineNumberMap[c.id];
-                        const tailColor = isActive
-                          ? '#FFFFFF'
-                          : c.resolved
-                            ? '#34D399'
-                            : isDraftMarker
+                {/* Draggable Magnetic Scrubber with "Cuadro Sinóptico" Square Pin Blocks & Elbow Leader Lines (strict 1..N chronological order) */}
+                <div
+                  className="relative pb-2 select-none"
+                  style={{ paddingTop: `${timelineSynopticLayout.laneHeight}px` }}
+                >
+                  {/* Cuadro Sinóptico Marker Lane ABOVE the track */}
+                  <div
+                    className="pointer-events-none absolute inset-x-0 top-0"
+                    style={{ height: `${timelineSynopticLayout.laneHeight}px` }}
+                  >
+                    {/* Crisp SVG Elbow Leader Lines connecting every square chip to its exact millisecond on the track */}
+                    {timelineSynopticLayout.allItems.length > 0 && (
+                      <svg
+                        width={timelineSynopticLayout.width}
+                        height={timelineSynopticLayout.laneHeight}
+                        viewBox={`0 0 ${timelineSynopticLayout.width} ${timelineSynopticLayout.laneHeight}`}
+                        className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+                      >
+                        {timelineSynopticLayout.allItems
+                          .slice()
+                          .sort((a, b) => {
+                            const aHi =
+                              a.comment.id === activeCommentId ||
+                              a.comment.id === snappedMarkerId ||
+                              a.comment.id === hoveredMarkerId
+                                ? 1
+                                : 0;
+                            const bHi =
+                              b.comment.id === activeCommentId ||
+                              b.comment.id === snappedMarkerId ||
+                              b.comment.id === hoveredMarkerId
+                                ? 1
+                                : 0;
+                            return aHi - bHi;
+                          })
+                          .map((item) => {
+                            const c = item.comment;
+                            const isHi =
+                              c.id === activeCommentId ||
+                              c.id === snappedMarkerId ||
+                              c.id === hoveredMarkerId;
+                            const isDraftMarker = Boolean(c.is_ai_draft);
+                            const strokeColor = isHi
                               ? '#FFC557'
-                              : '#FF6F57';
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenClusterId(null);
-                              handleSelectComment(c, true);
-                            }}
-                            style={{ left: `${cluster.centerPct}%` }}
-                            title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
-                            className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
-                              isActive ? 'z-30 scale-115' : 'z-10 hover:z-30 hover:scale-115'
-                            }`}
-                          >
-                            <span
-                              className={`flex items-center justify-center w-7 h-7 md:w-6.5 md:h-6.5 rounded-lg text-xs font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.7)] transition ${
-                                isActive
-                                  ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
-                                  : isDraftMarker
-                                    ? 'bg-[#12162A] text-[#FFC557] border border-[#FFC557]/80'
-                                    : c.resolved
-                                      ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/60'
-                                      : 'bg-[#FF6F57] text-white border border-white/60'
-                              }`}
-                            >
-                              {isDraftMarker ? (
-                                <Clapperboard className="w-3.5 h-3.5" />
-                              ) : c.resolved ? (
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              ) : chronoNum != null ? (
-                                chronoNum
-                              ) : (
-                                <MessageSquare className="w-3 h-3" />
-                              )}
-                            </span>
-                            <svg
-                              width="8"
-                              height="5"
-                              viewBox="0 0 8 5"
-                              className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
-                            >
-                              <path d="M4 5L0 0H8L4 5Z" fill={tailColor} />
-                            </svg>
-                          </button>
-                        );
-                      }
+                              : c.resolved
+                                ? 'rgba(52, 211, 153, 0.55)'
+                                : isDraftMarker
+                                  ? 'rgba(255, 197, 87, 0.55)'
+                                  : 'rgba(255, 111, 87, 0.55)';
+                            const x1 = item.chipCenterX;
+                            const y1 = item.chipBottomY;
+                            const x2 = item.rawX;
+                            const y2 = timelineSynopticLayout.laneHeight;
+                            const dx = x2 - x1;
+                            let d: string;
+                            if (Math.abs(dx) < 1.5) {
+                              d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+                            } else {
+                              const ky = item.kneeY;
+                              const dir = dx > 0 ? 1 : -1;
+                              const r = Math.min(3.5, Math.abs(dx) / 2, Math.max(1, ky - y1), Math.max(1, y2 - ky));
+                              d = [
+                                `M ${x1.toFixed(1)} ${y1.toFixed(1)}`,
+                                `L ${x1.toFixed(1)} ${(ky - r).toFixed(1)}`,
+                                `Q ${x1.toFixed(1)} ${ky.toFixed(1)} ${(x1 + dir * r).toFixed(1)} ${ky.toFixed(1)}`,
+                                `L ${(x2 - dir * r).toFixed(1)} ${ky.toFixed(1)}`,
+                                `Q ${x2.toFixed(1)} ${ky.toFixed(1)} ${x2.toFixed(1)} ${(ky + r).toFixed(1)}`,
+                                `L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+                              ].join(' ');
+                            }
+                            return (
+                              <g key={`stem-${c.id}`}>
+                                <path
+                                  d={d}
+                                  fill="none"
+                                  stroke={strokeColor}
+                                  strokeWidth={isHi ? 2.1 : 1.3}
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                                <circle
+                                  cx={x2}
+                                  cy={y2}
+                                  r={isHi ? 3 : 2}
+                                  fill={isHi ? '#FFFFFF' : strokeColor}
+                                />
+                              </g>
+                            );
+                          })}
+                      </svg>
+                    )}
 
-                      // CASE 2: Multi-Pin Cluster Bubble (with N radial spokes + scrub-to-pick interactive fan!)
-                      const isOpen = openClusterId === cluster.id;
-                      const activeItemInCluster = cluster.items.find(
-                        (item) => item.id === activeCommentId || item.id === snappedMarkerId
+                    {/* Square Pin Blocks (individual or neatly joined side-by-side when nearby) */}
+                    {timelineSynopticLayout.blocks.map((block) => {
+                      const isMulti = block.items.length > 1;
+                      const hasHi = block.items.some(
+                        (it) =>
+                          it.comment.id === activeCommentId ||
+                          it.comment.id === snappedMarkerId ||
+                          it.comment.id === hoveredMarkerId
                       );
-                      const hasOnlyResolved = cluster.items.every((item) => item.resolved);
-                      const spokeCount = Math.min(cluster.items.length, 6);
-                      const fanAlignClass =
-                        cluster.centerPct < 24
-                          ? 'left-0'
-                          : cluster.centerPct > 76
-                            ? 'right-0'
-                            : 'left-1/2 -translate-x-1/2';
+                      const topPx =
+                        block.row === 1
+                          ? 2
+                          : timelineSynopticLayout.laneHeight - 18 - timelineSynopticLayout.chipSize;
 
                       return (
                         <div
-                          key={cluster.id}
-                          data-cluster-root="true"
-                          style={{ left: `${cluster.centerPct}%` }}
-                          className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 flex flex-col items-center ${
-                            isOpen ? 'z-40' : activeItemInCluster ? 'z-30' : 'z-20 hover:z-30'
+                          key={block.id}
+                          style={{
+                            left: `${block.left}px`,
+                            top: `${topPx}px`,
+                          }}
+                          className={`pointer-events-auto absolute flex items-center ${
+                            hasHi ? 'z-30' : 'z-10 hover:z-30'
+                          } ${
+                            isMulti
+                              ? 'gap-[2px] rounded-lg bg-[#0E1226]/95 border border-white/15 p-[2px] shadow-[0_4px_14px_rgba(0,0,0,0.75)]'
+                              : ''
                           }`}
                         >
-                          {/* Opened Scrub-to-Pick Horizontal Fan right above the bubble */}
-                          {isOpen && (
-                            <div
-                              ref={clusterFanRef}
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                                e.currentTarget.setPointerCapture(e.pointerId);
-                                selectClusterItemByPointerX(cluster.items, e.clientX);
-                              }}
-                              onPointerMove={(e) => {
-                                if (e.buttons === 0 && e.pointerType === 'mouse') return;
-                                e.stopPropagation();
-                                selectClusterItemByPointerX(cluster.items, e.clientX);
-                              }}
-                              className={`absolute bottom-full mb-2 ${fanAlignClass} flex items-center gap-1 rounded-2xl border border-[#FFC557]/45 bg-[#101426]/96 backdrop-blur-xl p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.85)] touch-none`}
-                            >
-                              {cluster.items.map((item) => {
-                                const selected = item.id === activeCommentId;
-                                const num = timelineNumberMap[item.id];
-                                const isDraft = Boolean(item.is_ai_draft);
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    onMouseEnter={() => {
-                                      if (!isMobileViewport) {
-                                        handleSelectComment(item, false);
-                                      }
-                                    }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleSelectComment(item, true);
-                                    }}
-                                    className={`inline-flex flex-col items-center justify-center min-w-[42px] px-2 py-1 rounded-xl text-xs font-bold transition cursor-pointer border ${
-                                      selected
-                                        ? 'bg-[#FF6F57] border-white text-white scale-105 shadow-md'
-                                        : isDraft
-                                          ? 'bg-[#171D35] border-[#FFC557]/45 text-[#FFC557] hover:bg-[#1E2646]'
-                                          : item.resolved
-                                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                                            : 'bg-white/[0.06] border-white/10 text-zinc-200 hover:bg-white/15'
-                                    }`}
-                                  >
-                                    <span className="leading-none flex items-center gap-0.5">
-                                      {isDraft ? (
-                                        <Clapperboard className="w-3 h-3" />
-                                      ) : (
-                                        <span>{num ?? '•'}</span>
-                                      )}
-                                    </span>
-                                    <span
-                                      className={`font-mono text-[9.5px] mt-0.5 leading-none ${
-                                        selected ? 'text-white/90' : 'text-zinc-400'
-                                      }`}
-                                    >
-                                      {formatTimecode(item.timestamp_sec as number)}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Radial Cluster Bubble (with N subtle outward spokes — 2 spokes for 2, 3 for 3, etc.) */}
-                          <button
-                            type="button"
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              lastClusterPickIdRef.current = null;
-                              if (isOpen) {
-                                setOpenClusterId(null);
-                                return;
-                              }
-                              setOpenClusterId(cluster.id);
-                              // Immediately preview the first or active comment in the cluster
-                              const initial = activeItemInCluster || cluster.items[0];
-                              if (initial) {
-                                lastClusterPickIdRef.current = initial.id;
-                                handleSelectComment(initial, false);
-                              }
-                              if (e.pointerType !== 'mouse') {
-                                e.currentTarget.setPointerCapture(e.pointerId);
-                              }
-                            }}
-                            onPointerMove={(e) => {
-                              if (!isOpen || e.pointerType === 'mouse') return;
-                              e.stopPropagation();
-                              selectClusterItemByPointerX(cluster.items, e.clientX);
-                            }}
-                            onPointerUp={(e) => {
-                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                                e.currentTarget.releasePointerCapture(e.pointerId);
-                              }
-                            }}
-                            title={`${cluster.items.length} comentarios agrupados aquí — toca o desliza para elegir`}
-                            className="relative flex flex-col items-center cursor-pointer touch-none group/clu"
-                          >
-                            {/* Subtle radial spokes matching exact item count */}
-                            <svg
-                              width="38"
-                              height="28"
-                              viewBox="0 0 38 28"
-                              className="pointer-events-none absolute -top-[5px] left-1/2 -translate-x-1/2 overflow-visible"
-                            >
-                              {Array.from({ length: spokeCount }).map((_, idx) => {
-                                // Spread spokes cleanly on upper-left to upper-right arc (-145° to -35°)
-                                const spreadDeg =
-                                  spokeCount === 2
-                                    ? idx === 0
-                                      ? -142
-                                      : -38
-                                    : -150 + (idx / (spokeCount - 1)) * 120;
-                                const rad = (spreadDeg * Math.PI) / 180;
-                                const x1 = 19 + Math.cos(rad) * 11;
-                                const y1 = 16 + Math.sin(rad) * 11;
-                                const x2 = 19 + Math.cos(rad) * 17;
-                                const y2 = 16 + Math.sin(rad) * 17;
-                                return (
-                                  <line
-                                    key={idx}
-                                    x1={x1}
-                                    y1={y1}
-                                    x2={x2}
-                                    y2={y2}
-                                    stroke={isOpen || activeItemInCluster ? '#FFC557' : '#FF6F57'}
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    opacity={isOpen ? 1 : 0.85}
-                                  />
-                                );
-                              })}
-                            </svg>
-
-                            <span
-                              className={`relative flex items-center justify-center w-7 h-7 md:w-6.5 md:h-6.5 rounded-full text-xs font-extrabold shadow-[0_3px_10px_rgba(0,0,0,0.75)] transition ${
-                                isOpen || activeItemInCluster
-                                  ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110'
-                                  : hasOnlyResolved
-                                    ? 'bg-emerald-500 text-[#071610] border border-emerald-200/70'
-                                    : 'bg-[#171D35] text-[#FFC557] border-2 border-[#FF6F57] group-hover/clu:scale-110'
-                              }`}
-                            >
-                              {cluster.items.length}
-                            </span>
-                            <svg
-                              width="8"
-                              height="5"
-                              viewBox="0 0 8 5"
-                              className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
-                            >
-                              <path
-                                d="M4 5L0 0H8L4 5Z"
-                                fill={isOpen || activeItemInCluster ? '#FFFFFF' : '#FF6F57'}
-                              />
-                            </svg>
-                          </button>
+                          {block.items.map((item) => {
+                            const c = item.comment;
+                            const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
+                            const isHovered = c.id === hoveredMarkerId;
+                            const isDraftMarker = Boolean(c.is_ai_draft);
+                            const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
+                            const chronoNum = timelineNumberMap[c.id];
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onMouseEnter={() => setHoveredMarkerId(c.id)}
+                                onMouseLeave={() =>
+                                  setHoveredMarkerId((prev) => (prev === c.id ? null : prev))
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelectComment(c, true);
+                                }}
+                                style={{
+                                  width: `${timelineSynopticLayout.chipSize}px`,
+                                  height: `${timelineSynopticLayout.chipSize}px`,
+                                }}
+                                title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
+                                className={`flex items-center justify-center rounded-[6px] text-[11px] font-extrabold leading-none tabular-nums transition-transform cursor-pointer ${
+                                  isActive
+                                    ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110 shadow-[0_2px_10px_rgba(255,111,87,0.65)] z-20'
+                                    : isHovered
+                                      ? 'bg-[#FFC557] text-[#111428] scale-110 z-20 shadow-md'
+                                      : isDraftMarker
+                                        ? 'bg-[#161B33] text-[#FFC557] border border-[#FFC557]/75'
+                                        : c.resolved
+                                          ? 'bg-emerald-500/90 text-[#071610] border border-emerald-200/50'
+                                          : 'bg-[#FF6F57] text-white border border-white/35 shadow-sm'
+                                }`}
+                              >
+                                {isDraftMarker ? (
+                                  <Clapperboard className="w-3 h-3" />
+                                ) : chronoNum != null ? (
+                                  chronoNum
+                                ) : (
+                                  <MessageSquare className="w-3 h-3" />
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                       );
                     })}
@@ -2890,77 +2989,182 @@ export default function ReviewWorkspace({
               </div>
             )}
 
-            {/* ANNOTATION DRAWING TOOLBAR (Full suite on md+/desktop; mobile uses clean pencil button in transport bar) */}
-            <div className="hidden md:flex items-center justify-between gap-2 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar">
-              <div className="flex items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { id: 'pin', label: 'Señalar', icon: <MousePointerClick className="w-4 h-4" /> },
-                    { id: 'freehand', label: 'Lápiz', icon: <Pencil className="w-4 h-4" /> },
-                    { id: 'arrow', label: 'Flecha', icon: <ArrowUpRight className="w-4 h-4" /> },
-                    { id: 'rect', label: 'Cuadro', icon: <Square className="w-4 h-4" /> },
-                    { id: 'circle', label: 'Círculo', icon: <Circle className="w-4 h-4" /> },
-                  ] as const
-                ).map((tool) => (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    onClick={() => setDrawMode(tool.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                      drawMode === tool.id
-                        ? 'bg-[#FF6F57] text-white font-semibold shadow'
-                        : 'bg-[#2A2F56]/70 text-zinc-200 hover:bg-[#2A2F56] border border-white/10'
-                    }`}
-                  >
-                    {tool.icon}
-                    <span>{tool.label}</span>
-                  </button>
-                ))}
-              </div>
+            {/* COMPACT GROUPED ANNOTATION TOOLBAR (Zero layout shift: Señalar + Dibujar ▾ + Color ▾ fixed left; Undo/Clear cleanly docked right) */}
+            {(() => {
+              const drawingTools = [
+                { id: 'freehand' as const, label: 'Lápiz', icon: <Pencil className="w-3.5 h-3.5" /> },
+                { id: 'arrow' as const, label: 'Flecha', icon: <ArrowUpRight className="w-3.5 h-3.5" /> },
+                { id: 'rect' as const, label: 'Cuadro', icon: <Square className="w-3.5 h-3.5" /> },
+                { id: 'circle' as const, label: 'Círculo', icon: <Circle className="w-3.5 h-3.5" /> },
+              ];
+              const activeDrawTool = drawingTools.find((t) => t.id === drawMode) || null;
+              const activeColorObj = DRAW_COLORS.find((c) => c.value === drawColor) || DRAW_COLORS[0];
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 bg-[#111428] px-2.5 py-1.5 rounded-xl border border-white/10">
-                  {DRAW_COLORS.map((c) => (
+              return (
+                <div className="hidden md:flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  {/* LEFT FIXED CONTROLS (never shift horizontally) */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {/* 1. Primary default tool: Señalar */}
                     <button
-                      key={c.value}
                       type="button"
-                      onClick={() => setDrawColor(c.value)}
-                      title={c.name}
-                      className={`w-5 h-5 rounded-full cursor-pointer transition shrink-0 ${
-                        drawColor === c.value ? 'ring-2 ring-white scale-115' : 'opacity-75 hover:opacity-100'
+                      onClick={() => {
+                        setDrawMode('pin');
+                        setShowDrawToolsMenu(false);
+                        setShowColorMenu(false);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap ${
+                        drawMode === 'pin'
+                          ? 'bg-[#FF6F57] text-white font-semibold shadow'
+                          : 'bg-[#2A2F56]/70 text-zinc-200 hover:bg-[#2A2F56] border border-white/10'
                       }`}
-                      style={{ backgroundColor: c.value }}
-                    />
-                  ))}
-                </div>
+                    >
+                      <MousePointerClick className="w-4 h-4" />
+                      <span>Señalar</span>
+                    </button>
 
-                {draftShapes.length > 0 && (
-                  <>
+                    {/* 2. Grouped Drawing Tools Popover: Lápiz · Flecha · Cuadro · Círculo */}
+                    <div className="relative" data-toolbar-popover="true">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDrawToolsMenu((v) => !v);
+                          setShowColorMenu(false);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap border ${
+                          activeDrawTool
+                            ? 'bg-[#FF6F57] border-[#FF6F57] text-white font-semibold shadow'
+                            : showDrawToolsMenu
+                              ? 'bg-[#2A2F56] border-[#FFC557]/50 text-white'
+                              : 'bg-[#2A2F56]/70 border-white/10 text-zinc-200 hover:bg-[#2A2F56]'
+                        }`}
+                      >
+                        {activeDrawTool ? activeDrawTool.icon : <Pencil className="w-3.5 h-3.5" />}
+                        <span>{activeDrawTool ? activeDrawTool.label : 'Dibujar'}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 opacity-80 transition-transform ${
+                            showDrawToolsMenu ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {showDrawToolsMenu && (
+                        <div className="absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl p-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
+                          {drawingTools.map((tool) => {
+                            const selected = drawMode === tool.id;
+                            return (
+                              <button
+                                key={tool.id}
+                                type="button"
+                                onClick={() => {
+                                  setDrawMode(tool.id);
+                                  setShowDrawToolsMenu(false);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                                  selected
+                                    ? 'bg-[#FF6F57] text-white font-semibold shadow'
+                                    : 'text-zinc-200 hover:bg-white/10'
+                                }`}
+                              >
+                                {tool.icon}
+                                <span>{tool.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Compact Color Picker Popover */}
+                    <div className="relative" data-toolbar-popover="true">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowColorMenu((v) => !v);
+                          setShowDrawToolsMenu(false);
+                        }}
+                        title={`Color de trazo: ${activeColorObj.name}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
+                          showColorMenu
+                            ? 'bg-[#2A2F56] border-[#FFC557]/50 text-white'
+                            : 'bg-[#111428] border-white/10 text-zinc-300 hover:border-white/25'
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full ring-2 ring-white/75 shrink-0"
+                          style={{ backgroundColor: drawColor }}
+                        />
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                            showColorMenu ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {showColorMenu && (
+                        <div className="absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl px-2.5 py-2 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
+                          {DRAW_COLORS.map((c) => (
+                            <button
+                              key={c.value}
+                              type="button"
+                              onClick={() => {
+                                setDrawColor(c.value);
+                                setShowColorMenu(false);
+                              }}
+                              title={c.name}
+                              className={`w-6 h-6 rounded-full cursor-pointer transition shrink-0 ${
+                                drawColor === c.value
+                                  ? 'ring-2 ring-white scale-115'
+                                  : 'opacity-80 hover:opacity-100 hover:scale-110'
+                              }`}
+                              style={{ backgroundColor: c.value }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* RIGHT DEDICATED SLOT FOR STROKE UNDO / CLEAR (zero shift on left buttons!) */}
+                  <div
+                    className={`flex items-center gap-1.5 shrink-0 transition-opacity ${
+                      draftShapes.length > 0
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none select-none'
+                    }`}
+                    aria-hidden={draftShapes.length === 0}
+                  >
+                    <span className="text-[11px] font-mono text-zinc-400 mr-1">
+                      {draftShapes.length} {draftShapes.length === 1 ? 'trazo' : 'trazos'}
+                    </span>
                     <button
                       type="button"
+                      tabIndex={draftShapes.length > 0 ? 0 : -1}
                       onClick={() => setDraftShapes((s) => s.slice(0, -1))}
                       title="Deshacer último trazo"
-                      className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer"
                     >
-                      <Undo2 className="w-4 h-4" />
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Deshacer</span>
                     </button>
                     <button
                       type="button"
+                      tabIndex={draftShapes.length > 0 ? 0 : -1}
                       onClick={() => setDraftShapes([])}
                       title="Limpiar dibujo"
-                      className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs sm:text-sm font-medium cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer"
                     >
-                      Limpiar
+                      <Eraser className="w-3.5 h-3.5" />
+                      <span>Limpiar</span>
                     </button>
-                  </>
-                )}
-              </div>
-            </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </section>
 
-        {/* RIGHT SIDEBAR: Natural full-flow on mobile, fixed-width scrollable column on desktop (lg:) */}
-        <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0">
+        {/* RIGHT SIDEBAR: Expanded room for dense adjustment lists on desktop (lg+) */}
+        <aside className="w-full lg:w-[450px] xl:w-[500px] 2xl:w-[540px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#14172E] flex flex-col lg:min-h-0">
           {/* Compact, integrated filter tabs (no parentheses, no search bar) */}
           <div className="px-3 py-2 border-b border-white/10 shrink-0">
             <div className="grid grid-cols-3 gap-1 bg-[#101326] p-0.5 rounded-lg border border-white/[0.08] text-xs">

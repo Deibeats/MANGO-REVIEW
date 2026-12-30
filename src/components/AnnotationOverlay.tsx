@@ -123,6 +123,45 @@ function renderSvgShape(shape: AnnotationShape, opacity = 1) {
   return null;
 }
 
+function buildPinSnippet(raw: string): string {
+  const clean = raw
+    .replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  if (clean.length <= 105) return clean;
+
+  // Try stopping cleanly at the first sentence/clause boundary (period, semicolon, comma, or dash)
+  // provided it gives meaningful context (>= 22 chars) and stays comfortably readable (<= 125 chars).
+  const firstBreak = clean.search(/[.;!?](?:\s|$)|,\s/);
+  if (firstBreak >= 22 && firstBreak <= 120) {
+    const ch = clean[firstBreak];
+    const end = ch === ',' ? firstBreak : firstBreak + 1;
+    const head = clean.slice(0, end).trim();
+    return end < clean.length ? `${head}${ch === ',' ? '…' : ''}` : head;
+  }
+
+  // If the first break was very early (< 22 chars, e.g. "Aquí,"), look for a second clause break
+  if (firstBreak > 0 && firstBreak < 22) {
+    const rest = clean.slice(firstBreak + 1);
+    const secondRel = rest.search(/[.;!?](?:\s|$)|,\s/);
+    if (secondRel > 0) {
+      const secondIdx = firstBreak + 1 + secondRel;
+      if (secondIdx >= 24 && secondIdx <= 125) {
+        const ch = clean[secondIdx];
+        const end = ch === ',' ? secondIdx : secondIdx + 1;
+        const head = clean.slice(0, end).trim();
+        return end < clean.length ? `${head}${ch === ',' ? '…' : ''}` : head;
+      }
+    }
+  }
+
+  // Fallback: break on clean word boundary around 110 chars
+  const slice = clean.slice(0, 112);
+  const lastSpace = slice.lastIndexOf(' ');
+  return `${(lastSpace > 60 ? slice.slice(0, lastSpace) : slice).trim()}…`;
+}
+
 export default function AnnotationOverlay({
   mode,
   color,
@@ -224,17 +263,39 @@ export default function AnnotationOverlay({
         {drawingShape && renderSvgShape(drawingShape, 0.95)}
       </svg>
 
-      {/* Existing comment pins (exact frame match or active selected comment) + compact change caption */}
+      {/* Existing comment pins: precision anchor reticle + sleek cinema callout tag */}
       {visibleComments.map((comment) => {
         if (comment.pin_x == null || comment.pin_y == null) return null;
         const isActive = comment.id === activeCommentId;
         const displayNum = timelineNumbers?.[comment.id] ?? comment.pin_number;
-        const cleanCaption = comment.body
-          .replace(/^\[(Sugerencia|Prioridad alta|Prioridad media|Prioridad baja)\]\s*/i, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        const showCaptionLeft = comment.pin_x > 0.56;
-        const showCaptionAlways = isActive || visibleComments.length === 1;
+        const snippet = buildPinSnippet(comment.body);
+        const unfoldLeft = comment.pin_x > 0.52;
+        const alignVerticalClass =
+          comment.pin_y > 0.8
+            ? 'bottom-0 translate-y-1'
+            : comment.pin_y < 0.16
+              ? 'top-0 -translate-y-1'
+              : 'top-1/2 -translate-y-1/2';
+        const showFullCard = isActive || visibleComments.length === 1;
+
+        const accentDot = isActive
+          ? 'bg-[#FFC557] ring-[#FFC557]/35'
+          : comment.resolved
+            ? 'bg-emerald-400 ring-emerald-400/30'
+            : 'bg-[#FF6F57] ring-[#FF6F57]/35';
+
+        const badgeCls = isActive
+          ? 'bg-[#FFC557] text-[#111428]'
+          : comment.resolved
+            ? 'bg-emerald-500 text-[#071610]'
+            : 'bg-[#FF6F57] text-white';
+
+        const cardBorderCls = isActive
+          ? 'border-[#FFC557]/60 shadow-[0_12px_32px_rgba(0,0,0,0.82)]'
+          : comment.resolved
+            ? 'border-emerald-400/40 shadow-[0_10px_26px_rgba(0,0,0,0.72)]'
+            : 'border-white/20 hover:border-[#FF6F57]/70 shadow-[0_10px_26px_rgba(0,0,0,0.75)]';
+
         return (
           <div
             key={comment.id}
@@ -247,42 +308,63 @@ export default function AnnotationOverlay({
               isActive ? 'z-30' : 'z-20 hover:z-30'
             }`}
           >
+            {/* Precision Target Anchor Dot right at the exact annotated pixel */}
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectComment(comment);
               }}
-              title={`#${displayNum ?? ''} ${comment.author_name}: ${cleanCaption}`}
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sm sm:text-base font-extrabold shadow-xl border-2 transition cursor-pointer ${
-                isActive
-                  ? 'bg-[#FFC557] text-[#14172E] border-white scale-110 ring-4 ring-[#FF6F57]/50'
-                  : comment.resolved
-                    ? 'bg-emerald-500/85 text-[#14172E] border-white/85 opacity-85 hover:opacity-100'
-                    : 'bg-[#FF6F57] text-white border-white hover:scale-110'
+              title={`#${displayNum ?? ''} ${comment.author_name}: ${snippet}`}
+              className={`relative flex items-center justify-center rounded-full border-2 border-white transition cursor-pointer ${accentDot} ${
+                showFullCard
+                  ? 'w-3.5 h-3.5 ring-4 scale-100'
+                  : 'w-7 h-7 rounded-lg ring-2 text-xs font-extrabold text-white hover:scale-110'
               }`}
             >
-              {displayNum ?? '•'}
+              {!showFullCard && <span>{displayNum ?? '•'}</span>}
             </button>
 
-            {/* Compact floating change caption right next to the pin (desktop & mobile) */}
-            {cleanCaption && (
+            {/* Sleek Cinema Callout Card (integrated square number + full first sentence/clause) */}
+            {snippet ? (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectComment(comment);
                 }}
-                className={`absolute top-1/2 -translate-y-1/2 ${
-                  showCaptionLeft ? 'right-full mr-2 text-right' : 'left-full ml-2 text-left'
-                } max-w-[145px] sm:max-w-[215px] rounded-lg border border-[#FFC557]/40 bg-[#0B0E1C]/90 backdrop-blur-md px-2 py-1 text-[10px] sm:text-[11px] font-medium leading-snug text-zinc-100 shadow-[0_6px_18px_rgba(0,0,0,0.75)] transition-opacity cursor-pointer ${
-                  showCaptionAlways
-                    ? 'opacity-100'
-                    : 'pointer-events-none opacity-0 group-hover/pin:opacity-100 group-hover/pin:pointer-events-auto'
+                className={`absolute ${alignVerticalClass} ${
+                  unfoldLeft ? 'right-full mr-2.5 flex-row-reverse text-right' : 'left-full ml-2.5 flex-row text-left'
+                } inline-flex items-start gap-2 rounded-xl border bg-[#0B0E1D]/92 backdrop-blur-md px-2.5 py-2 transition-all cursor-pointer min-w-[165px] max-w-[230px] sm:min-w-[205px] sm:max-w-[295px] ${cardBorderCls} ${
+                  showFullCard
+                    ? 'opacity-100 scale-100'
+                    : 'pointer-events-none opacity-0 scale-95 group-hover/pin:opacity-100 group-hover/pin:scale-100 group-hover/pin:pointer-events-auto'
                 }`}
               >
-                <span className="line-clamp-2">{cleanCaption}</span>
+                <span
+                  className={`shrink-0 flex items-center justify-center w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-md text-xs font-extrabold shadow-sm ${badgeCls}`}
+                >
+                  {displayNum ?? '•'}
+                </span>
+                <span className="text-[11.5px] sm:text-[12.5px] font-medium leading-[1.35] text-zinc-50 line-clamp-3 break-words">
+                  {snippet}
+                </span>
               </button>
+            ) : (
+              showFullCard && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectComment(comment);
+                  }}
+                  className={`absolute ${alignVerticalClass} ${
+                    unfoldLeft ? 'right-full mr-2' : 'left-full ml-2'
+                  } flex items-center justify-center w-7 h-7 rounded-lg text-xs font-extrabold border border-white/60 shadow-lg cursor-pointer ${badgeCls}`}
+                >
+                  {displayNum ?? '•'}
+                </button>
+              )
             )}
           </div>
         );
