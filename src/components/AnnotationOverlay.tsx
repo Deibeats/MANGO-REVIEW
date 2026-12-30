@@ -10,6 +10,7 @@ interface AnnotationOverlayProps {
   color: string;
   strokeWidth?: number;
   visibleComments: ReviewComment[];
+  timelineNumbers?: Record<string, number>;
   activeCommentId: string | null;
   draftPin: AnnotationPoint | null;
   draftShapes: AnnotationShape[];
@@ -127,6 +128,7 @@ export default function AnnotationOverlay({
   color,
   strokeWidth = 5,
   visibleComments,
+  timelineNumbers,
   activeCommentId,
   draftPin,
   draftShapes,
@@ -226,6 +228,7 @@ export default function AnnotationOverlay({
       {visibleComments.map((comment) => {
         if (comment.pin_x == null || comment.pin_y == null) return null;
         const isActive = comment.id === activeCommentId;
+        const displayNum = timelineNumbers?.[comment.id] ?? comment.pin_number;
         return (
           <button
             key={comment.id}
@@ -239,7 +242,7 @@ export default function AnnotationOverlay({
               left: `${comment.pin_x * 100}%`,
               top: `${comment.pin_y * 100}%`,
             }}
-            title={`#${comment.pin_number ?? ''} ${comment.author_name}: ${comment.body}`}
+            title={`#${displayNum ?? ''} ${comment.author_name}: ${comment.body}`}
             className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shadow-xl border-2 transition cursor-pointer ${
               isActive
                 ? 'bg-[#FFC557] text-[#14172E] border-white scale-115 z-20 ring-4 ring-[#FF6F57]/50'
@@ -248,7 +251,7 @@ export default function AnnotationOverlay({
                   : 'bg-[#FF6F57] text-white border-white hover:scale-110'
             }`}
           >
-            {comment.pin_number ?? '•'}
+            {displayNum ?? '•'}
           </button>
         );
       })}

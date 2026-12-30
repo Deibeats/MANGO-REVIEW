@@ -29,6 +29,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Maximize2,
   MessageSquare,
   MousePointerClick,
   Paperclip,
@@ -338,10 +339,53 @@ export default function ReviewWorkspace({
   // Mobile-optimized review UX (< lg): single-comment focus mode, fine finger pencil & harmonic keyboard handling
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [mobileCommentsMode, setMobileCommentsMode] = useState<'single' | 'all'>('single');
+  const [immersiveMode, setImmersiveMode] = useState(false);
   const [mobileKeyboardInset, setMobileKeyboardInset] = useState(0);
   const mobileFeedAnchorRef = useRef<HTMLDivElement | null>(null);
   const scrollBeforeKeyboardRef = useRef<number | null>(null);
   const keyboardRestoreTimerRef = useRef<number | null>(null);
+
+  const enterImmersiveMode = useCallback(() => {
+    setImmersiveMode(true);
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // iOS Safari fallback: fixed full-viewport app mode still works seamlessly
+    }
+  }, []);
+
+  const exitImmersiveMode = useCallback(() => {
+    setImmersiveMode(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        // Keep user in sync if they pressed browser Escape in native fullscreen
+        setImmersiveMode((cur) => (cur ? false : cur));
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && immersiveMode) {
+        exitImmersiveMode();
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [immersiveMode, exitImmersiveMode]);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1023px)');
@@ -1232,15 +1276,61 @@ export default function ReviewWorkspace({
     [duration, visibleComments, seekTo]
   );
 
-  // Filestage-style split: General comments (no timecode / no page) stay pinned cleanly at the top
+  // Chronological timeline numbering (1, 2, 3... strictly left-to-right on the timeline!)
+  const timelineNumberMap = useMemo(() => {
+    const timed = visibleComments
+      .filter((c) => !c.is_ai_draft && (c.timestamp_sec != null || c.page_number != null))
+      .slice()
+      .sort((a, b) => {
+        const aVal = a.timestamp_sec ?? (a.page_number != null ? a.page_number * 1000 : 999999);
+        const bVal = b.timestamp_sec ?? (b.page_number != null ? b.page_number * 1000 : 999999);
+        if (aVal !== bVal) return aVal - bVal;
+        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      });
+    const map: Record<string, number> = {};
+    timed.forEach((c, idx) => {
+      map[c.id] = idx + 1;
+    });
+    return map;
+  }, [visibleComments]);
+
+  // Filestage-style split: General comments pinned at top; timed comments strictly chronological left-to-right
   const generalComments = useMemo(
     () => filteredComments.filter((c) => !c.is_ai_draft && c.timestamp_sec == null && c.page_number == null),
     [filteredComments]
   );
   const timedComments = useMemo(
-    () => filteredComments.filter((c) => c.is_ai_draft || c.timestamp_sec != null || c.page_number != null),
+    () =>
+      filteredComments
+        .filter((c) => c.is_ai_draft || c.timestamp_sec != null || c.page_number != null)
+        .slice()
+        .sort((a, b) => {
+          const aVal = a.timestamp_sec ?? (a.page_number != null ? a.page_number * 1000 : 999999);
+          const bVal = b.timestamp_sec ?? (b.page_number != null ? b.page_number * 1000 : 999999);
+          if (aVal !== bVal) return aVal - bVal;
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        }),
     [filteredComments]
   );
+
+  // Staggered timeline pin layout so close pins (e.g. #1 and #2) never overlap each other
+  const timelinePinsLayout = useMemo(() => {
+    if (duration <= 0) return [];
+    const sorted = visibleComments
+      .filter((c) => c.timestamp_sec != null)
+      .slice()
+      .sort((a, b) => (a.timestamp_sec ?? 0) - (b.timestamp_sec ?? 0));
+    const minGapPct = isMobileViewport ? 7.5 : 3.2;
+    let lastRow0Pct = -100;
+    return sorted.map((c) => {
+      const pct = Math.max(0, Math.min(100, ((c.timestamp_sec as number) / duration) * 100));
+      const elevated = pct - lastRow0Pct < minGapPct;
+      if (!elevated) {
+        lastRow0Pct = pct;
+      }
+      return { comment: c, pct, elevated };
+    });
+  }, [visibleComments, duration, isMobileViewport]);
 
   // Mobile single-comment view: ordered list + currently focused card
   const mobileOrderedComments = useMemo(
@@ -1583,15 +1673,45 @@ export default function ReviewWorkspace({
 
   return (
     <div
-      className="min-h-screen lg:h-screen w-full max-w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-[#0E1022] text-white transition-[padding] duration-300 ease-out"
+      className={`${
+        immersiveMode
+          ? 'fixed inset-0 z-[80] h-[100dvh] w-screen overflow-y-auto lg:overflow-hidden bg-[#07080D]'
+          : 'min-h-screen lg:h-screen w-full max-w-full overflow-x-hidden lg:overflow-hidden bg-[#0E1022]'
+      } flex flex-col text-white transition-[padding] duration-300 ease-out`}
       style={
         isMobileViewport && mobileKeyboardInset > 0
           ? { paddingBottom: `${Math.min(mobileKeyboardInset, 340)}px` }
           : undefined
       }
     >
+      {/* IMMERSIVE FULLSCREEN APP TOP BAR (Big unmistakable "Cerrar" button) */}
+      {immersiveMode && (
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-white/10 bg-[#101325] px-3.5 sm:px-5 py-2.5 z-40">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/emblem-7.svg" alt="Mango Review" className="w-5 h-5 shrink-0" />
+            <span className="text-sm sm:text-base font-bold text-white truncate">
+              {asset.title}
+            </span>
+            {currentVersion && (
+              <span className="rounded-md bg-[#FFC557]/15 border border-[#FFC557]/35 px-2 py-0.5 text-[11px] font-bold text-[#FFC557] shrink-0">
+                {currentVersion.label}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={exitImmersiveMode}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] active:scale-95 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-[#FF6F57]/30 transition cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4 stroke-[2.5]" />
+            <span>Cerrar</span>
+          </button>
+        </div>
+      )}
+
       {/* CLIENT PREVIEW BANNER (only when David toggles preview) */}
-      {isStudio && clientPreviewMode && (
+      {!immersiveMode && isStudio && clientPreviewMode && (
         <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-white">
           <span className="flex items-center gap-2">
             <Eye className="w-4 h-4 text-[#FFC557] shrink-0" />
@@ -1608,7 +1728,8 @@ export default function ReviewWorkspace({
         </div>
       )}
 
-      {/* RESPONSIVE TOP BAR (Clean 2-row stack on mobile portrait, compact single row on landscape/desktop md+) */}
+      {/* RESPONSIVE TOP BAR (Hidden in Fullscreen App Mode for maximum canvas space) */}
+      {!immersiveMode && (
       <header className="shrink-0 border-b border-white/10 bg-[#1B1F3B] px-3 sm:px-4 lg:px-5 py-2 md:py-0 md:h-14 lg:h-16 flex flex-col md:flex-row md:items-center md:justify-between gap-2 z-30">
         {/* Row 1: Brand/Back + Breadcrumb & Title */}
         <div className="flex items-center justify-between gap-2 min-w-0 md:max-w-[38%] lg:max-w-[42%]">
@@ -2017,6 +2138,17 @@ export default function ReviewWorkspace({
             </div>
           )}
 
+          {/* Fullscreen App Mode trigger (visible on mobile & desktop for everyone) */}
+          <button
+            type="button"
+            onClick={enterImmersiveMode}
+            title="Abrir en modo pantalla completa tipo app"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-[#FFC557]" />
+            <span className="sm:hidden">Pantalla</span>
+          </button>
+
           {/* Desktop / Landscape Reviewer identity pill */}
           <button
             onClick={() => {
@@ -2031,6 +2163,7 @@ export default function ReviewWorkspace({
           </button>
         </div>
       </header>
+      )}
 
       {/* MAIN BODY: Natural vertical stack on mobile/tablet, locked split-screen on desktop (lg:) */}
       <div className="flex-1 flex flex-col lg:flex-row w-full max-w-full lg:min-h-0 lg:overflow-hidden">
@@ -2103,6 +2236,7 @@ export default function ReviewWorkspace({
                   color={drawColor}
                   strokeWidth={isMobileViewport ? 3.2 : 5}
                   visibleComments={overlayComments}
+                  timelineNumbers={timelineNumberMap}
                   activeCommentId={activeCommentId}
                   draftPin={draftPin}
                   draftShapes={draftShapes}
@@ -2130,13 +2264,15 @@ export default function ReviewWorkspace({
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
+                  strokeWidth={isMobileViewport ? 3.2 : 5}
                   visibleComments={overlayComments}
+                  timelineNumbers={timelineNumberMap}
                   activeCommentId={activeCommentId}
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
                   onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
-                  onSelectComment={handleSelectComment}
+                  onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
               </div>
@@ -2153,13 +2289,15 @@ export default function ReviewWorkspace({
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
+                  strokeWidth={isMobileViewport ? 3.2 : 5}
                   visibleComments={overlayComments}
+                  timelineNumbers={timelineNumberMap}
                   activeCommentId={activeCommentId}
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
                   onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
-                  onSelectComment={handleSelectComment}
+                  onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
               </div>
@@ -2171,16 +2309,15 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Draggable Magnetic Scrubber with Spacious, Easy-Tap Above-Track Comment Badges */}
-                <div className="relative pt-10 md:pt-9 pb-2.5 select-none">
-                  {/* Dedicated Marker Lane well ABOVE the track — generous finger hit area on mobile */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-8 md:h-7">
-                    {visibleComments.map((c) => {
-                      if (c.timestamp_sec == null || duration <= 0) return null;
-                      const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
+                {/* Draggable Magnetic Scrubber with Anti-Overlap Chronological Badges (1, 2, 3... left-to-right) */}
+                <div className="relative pt-12 md:pt-11 pb-2.5 select-none">
+                  {/* Dedicated 2-Tier Marker Lane well ABOVE the track so nearby pins (#1 & #2) stay separated */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-10 md:h-9">
+                    {timelinePinsLayout.map(({ comment: c, pct, elevated }) => {
                       const isActive = c.id === activeCommentId || c.id === snappedMarkerId;
                       const isDraftMarker = Boolean(c.is_ai_draft);
                       const cleanTitle = stripLegacySeverityPrefix(c.body).clean;
+                      const chronoNum = timelineNumberMap[c.id];
                       const tailColor = isActive
                         ? '#FFFFFF'
                         : c.resolved
@@ -2197,10 +2334,10 @@ export default function ReviewWorkspace({
                             handleSelectComment(c, true);
                           }}
                           style={{ left: `${pct}%` }}
-                          title={`${formatTimecode(c.timestamp_sec)} · ${isDraftMarker ? 'Mango AI' : c.author_name}: ${cleanTitle}`}
-                          className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 p-1.5 -mb-1 md:p-0 md:mb-0.5 flex flex-col items-center cursor-pointer transition-transform ${
-                            isActive ? 'z-30 scale-115' : 'z-10 hover:z-30 hover:scale-115'
-                          }`}
+                          title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
+                          className={`pointer-events-auto absolute -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
+                            elevated ? 'bottom-4 md:bottom-3.5' : 'bottom-0'
+                          } ${isActive ? 'z-30 scale-115' : elevated ? 'z-20 hover:z-30 hover:scale-115' : 'z-10 hover:z-30 hover:scale-115'}`}
                         >
                           <span
                             className={`flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-md text-[10.5px] md:text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
@@ -2217,20 +2354,27 @@ export default function ReviewWorkspace({
                               <Clapperboard className="w-3 h-3" />
                             ) : c.resolved ? (
                               <Check className="w-3 h-3 stroke-[3]" />
-                            ) : c.pin_number != null ? (
-                              c.pin_number
+                            ) : chronoNum != null ? (
+                              chronoNum
                             ) : (
                               <MessageSquare className="w-2.5 h-2.5" />
                             )}
                           </span>
-                          <svg
-                            width="8"
-                            height="5"
-                            viewBox="0 0 8 5"
-                            className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
-                          >
-                            <path d="M4 5L0 0H8L4 5Z" fill={tailColor} />
-                          </svg>
+                          {elevated ? (
+                            <span
+                              className="w-[1.5px] h-3.5 rounded-full opacity-80"
+                              style={{ backgroundColor: tailColor }}
+                            />
+                          ) : (
+                            <svg
+                              width="8"
+                              height="5"
+                              viewBox="0 0 8 5"
+                              className="-mt-[1px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                            >
+                              <path d="M4 5L0 0H8L4 5Z" fill={tailColor} />
+                            </svg>
+                          )}
                         </button>
                       );
                     })}
@@ -2649,58 +2793,100 @@ export default function ReviewWorkspace({
               </div>
             )}
 
-            {/* Mobile Single-Comment Focus Navigator (lg:hidden) */}
+            {/* Mobile Single-Comment Focus Navigator + Effortless Numbered Jump Chips */}
             {isMobileViewport && mobileOrderedComments.length > 0 && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#101326] border border-white/[0.08] px-2.5 py-1.5">
-                {mobileCommentsMode === 'single' ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={mobileOrderedComments.length <= 1}
-                      onClick={() => {
-                        const prevIdx =
-                          (activeMobileIndex - 1 + mobileOrderedComments.length) %
-                          mobileOrderedComments.length;
-                        handleSelectComment(mobileOrderedComments[prevIdx]);
-                      }}
-                      className="p-1 rounded-lg bg-white/[0.06] text-zinc-200 disabled:opacity-30 cursor-pointer"
-                      aria-label="Comentario anterior"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <span className="text-xs font-semibold text-zinc-200 tabular-nums px-1">
-                      Nota <strong className="text-[#FFC557]">{activeMobileIndex + 1}</strong> / {mobileOrderedComments.length}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#101326] border border-white/[0.08] px-2.5 py-1.5">
+                  {mobileCommentsMode === 'single' ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={mobileOrderedComments.length <= 1}
+                        onClick={() => {
+                          const prevIdx =
+                            (activeMobileIndex - 1 + mobileOrderedComments.length) %
+                            mobileOrderedComments.length;
+                          handleSelectComment(mobileOrderedComments[prevIdx]);
+                        }}
+                        className="p-1.5 rounded-lg bg-white/[0.07] active:scale-95 text-zinc-200 disabled:opacity-30 cursor-pointer"
+                        aria-label="Comentario anterior"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="text-xs font-semibold text-zinc-200 tabular-nums px-1">
+                        Nota <strong className="text-[#FFC557]">{activeMobileIndex + 1}</strong> / {mobileOrderedComments.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={mobileOrderedComments.length <= 1}
+                        onClick={() => {
+                          const nextIdx = (activeMobileIndex + 1) % mobileOrderedComments.length;
+                          handleSelectComment(mobileOrderedComments[nextIdx]);
+                        }}
+                        className="p-1.5 rounded-lg bg-white/[0.07] active:scale-95 text-zinc-200 disabled:opacity-30 cursor-pointer"
+                        aria-label="Siguiente comentario"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-semibold text-zinc-300">
+                      Viendo los {mobileOrderedComments.length} comentarios
                     </span>
-                    <button
-                      type="button"
-                      disabled={mobileOrderedComments.length <= 1}
-                      onClick={() => {
-                        const nextIdx = (activeMobileIndex + 1) % mobileOrderedComments.length;
-                        handleSelectComment(mobileOrderedComments[nextIdx]);
-                      }}
-                      className="p-1 rounded-lg bg-white/[0.06] text-zinc-200 disabled:opacity-30 cursor-pointer"
-                      aria-label="Siguiente comentario"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <span className="text-xs font-semibold text-zinc-300">
-                    Viendo los {mobileOrderedComments.length} comentarios
-                  </span>
-                )}
+                  )}
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMobileCommentsMode((m) => (m === 'single' ? 'all' : 'single'))
-                  }
-                  className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-[#FFC557] transition cursor-pointer"
-                >
-                  {mobileCommentsMode === 'single'
-                    ? `Mostrar todos (${mobileOrderedComments.length})`
-                    : 'Individual'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobileCommentsMode((m) => (m === 'single' ? 'all' : 'single'))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-[#FFC557] transition cursor-pointer shrink-0"
+                  >
+                    {mobileCommentsMode === 'single'
+                      ? `Mostrar todos (${mobileOrderedComments.length})`
+                      : 'Individual'}
+                  </button>
+                </div>
+
+                {/* Finger-friendly horizontal jump strip (solves tapping #1 vs #2 when pins are tight on timeline!) */}
+                {mobileCommentsMode === 'single' && mobileOrderedComments.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {mobileOrderedComments.map((item, idx) => {
+                      const selected = idx === activeMobileIndex;
+                      const num = timelineNumberMap[item.id];
+                      const isGen = !item.is_ai_draft && item.timestamp_sec == null && item.page_number == null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectComment(item)}
+                          className={`inline-flex items-center gap-1 shrink-0 h-8 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer border ${
+                            selected
+                              ? 'bg-[#FF6F57] border-[#FF6F57] text-white shadow'
+                              : item.is_ai_draft
+                                ? 'bg-[#12162A] border-[#FFC557]/40 text-[#FFC557]'
+                                : item.resolved
+                                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                                  : 'bg-white/[0.05] border-white/10 text-zinc-300'
+                          }`}
+                        >
+                          {item.is_ai_draft ? (
+                            <Clapperboard className="w-3 h-3" />
+                          ) : isGen ? (
+                            <Pin className="w-3 h-3" />
+                          ) : (
+                            <span>{num ?? idx + 1}</span>
+                          )}
+                          {item.timestamp_sec != null && (
+                            <span className={`font-mono text-[10px] font-medium ${selected ? 'text-white/90' : 'text-zinc-400'}`}>
+                              {formatTimecode(item.timestamp_sec)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -3007,7 +3193,7 @@ export default function ReviewWorkspace({
                                 : 'bg-amber-500 text-black'
                             }`}
                           >
-                            {comment.pin_number ?? getInitials(comment.author_name)}
+                            {timelineNumberMap[comment.id] ?? getInitials(cleanAuthorName(comment.author_name))}
                           </span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
