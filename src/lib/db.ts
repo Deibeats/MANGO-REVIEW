@@ -345,15 +345,21 @@ async function getDb(): Promise<SqlAdapter> {
 async function seedInitialClientsIfEmpty(db: SqlAdapter): Promise<void> {
   const countRow = await db.get('SELECT COUNT(*) as cnt FROM clients');
   const count = Number(countRow?.cnt ?? 0);
-  if (count > 0) return;
+  if (count > 0) {
+    // Sync legacy default starter colors to each client's distinct brand palette (non-destructive)
+    await db.run("UPDATE clients SET color = '#E30613' WHERE LOWER(name) = 'calidra' AND color = '#FFC557'");
+    await db.run("UPDATE clients SET color = '#84CC16' WHERE LOWER(name) = 'red ambiental' AND color = '#10B981'");
+    await db.run("UPDATE clients SET color = '#F96302' WHERE LOWER(name) LIKE '%home depot%' AND color = '#FF6F57'");
+    return;
+  }
 
   const now = new Date().toISOString();
   const starterClients = [
-    { name: 'Calidra', color: '#FFC557', notes: 'Videos de capacitación, onboarding y plantas' },
+    { name: 'Calidra', color: '#E30613', notes: 'Videos de capacitación, onboarding y plantas' },
     { name: 'Zinc Nacional', color: '#3B82F6', notes: 'Comunicación interna, diseño y producción corporativa' },
-    { name: 'Red Ambiental', color: '#10B981', notes: 'Institucionales, animación y dron' },
+    { name: 'Red Ambiental', color: '#84CC16', notes: 'Institucionales, animación y dron' },
     { name: 'Celestica', color: '#8B5CF6', notes: 'NDA estricto — usar contraseña y bloquear descarga' },
-    { name: 'The Home Depot', color: '#FF6F57', notes: 'Fotografía SKU y Content Lab' },
+    { name: 'The Home Depot', color: '#F96302', notes: 'Fotografía SKU y Content Lab' },
   ];
 
   for (const c of starterClients) {
