@@ -556,7 +556,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           <div className="mb-7 space-y-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-6 w-auto" />
-            <p className="text-sm text-[#FFC557] font-semibold">Mango Review · Studio Privado</p>
+            <p className="text-sm text-[#FFC557] font-semibold">Mango Admin</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -609,7 +609,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/wordmark-2.svg" alt="MANGOAMARGO" className="h-5 w-auto" />
           <div className="text-[11px] uppercase tracking-wider text-[#FFC557] font-semibold">
-            Mango Review · Studio
+            Mango Admin
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -1380,7 +1380,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                           {proj.latest_asset_token ? (
                             <>
                               <Link
-                                href={`/r/${proj.latest_asset_token}`}
+                                href={`/review/${proj.latest_asset_token}`}
                                 title={
                                   proj.latest_asset_title
                                     ? `Abrir visor directo: ${proj.latest_asset_title}`
@@ -1396,7 +1396,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                                   copyLink(
                                     (proj.asset_count ?? 0) > 1
                                       ? `/p/${proj.share_token}`
-                                      : `/r/${proj.latest_asset_token}`,
+                                      : `/review/${proj.latest_asset_token}`,
                                     'Enlace para Cliente / Editor'
                                   )
                                 }
@@ -1581,7 +1581,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <Link
-                              href={`/r/${asset.share_token}`}
+                              href={`/review/${asset.share_token}`}
                               className="text-base font-semibold text-white hover:text-amber-300 transition truncate"
                             >
                               {asset.title}
@@ -1626,13 +1626,13 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
 
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
-                          href={`/r/${asset.share_token}`}
+                          href={`/review/${asset.share_token}`}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF6F57] hover:bg-[#ff826d] text-white font-semibold px-4 py-2.5 text-sm transition"
                         >
                           <ExternalLink className="w-4 h-4" /> Abrir visor
                         </Link>
                         <button
-                          onClick={() => copyLink(`/r/${asset.share_token}`, 'Enlace para Cliente / Editor')}
+                          onClick={() => copyLink(`/review/${asset.share_token}`, 'Enlace para Cliente / Editor')}
                           title="Copiar enlace para Cliente y Editor"
                           className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 hover:text-[#FFC557] transition cursor-pointer"
                         >
@@ -2142,7 +2142,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               <div className="rounded-xl bg-[#0B0D12] border border-white/10 p-4">
                 <div className="font-semibold text-white mb-1">3. Privacidad entre clientes</div>
                 <p className="text-zinc-400 text-xs leading-relaxed">
-                  Tus clientes <strong>nunca</strong> tienen acceso a este panel ni ven a otros clientes. Solo pueden abrir el enlace específico (<code className="text-amber-300">/r/...</code> o <code className="text-amber-300">/p/...</code>) que les compartas.
+                  Tus clientes <strong>nunca</strong> tienen acceso a este panel ni ven a otros clientes. Solo pueden abrir el enlace específico (<code className="text-amber-300">/review/...</code> o <code className="text-amber-300">/p/...</code>) que les compartas.
                 </p>
               </div>
             </div>

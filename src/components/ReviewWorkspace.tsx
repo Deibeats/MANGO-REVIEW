@@ -543,11 +543,52 @@ export default function ReviewWorkspace({
   const [pdfPage, setPdfPage] = useState(1);
   const [pdfTotalPages, setPdfTotalPages] = useState(1);
 
-  // Annotation / Draft state
+  // Annotation / Draft state + full undo history stack (so "Limpiar" can be undone step-by-step!)
   const [drawMode, setDrawMode] = useState<InteractionMode>('pin');
   const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0].value);
   const [draftPin, setDraftPin] = useState<AnnotationPoint | null>(null);
   const [draftShapes, setDraftShapes] = useState<AnnotationShape[]>([]);
+  const [shapeHistory, setShapeHistory] = useState<AnnotationShape[][]>([]);
+  const draftShapesRef = useRef<AnnotationShape[]>([]);
+  const shapeHistoryRef = useRef<AnnotationShape[][]>([]);
+
+  const handleAddDraftShape = useCallback((shape: AnnotationShape) => {
+    const prev = draftShapesRef.current;
+    const nextHist = [...shapeHistoryRef.current.slice(-29), prev];
+    shapeHistoryRef.current = nextHist;
+    setShapeHistory(nextHist);
+    const next = [...prev, shape];
+    draftShapesRef.current = next;
+    setDraftShapes(next);
+  }, []);
+
+  const handleClearDraftShapes = useCallback(() => {
+    const prev = draftShapesRef.current;
+    if (prev.length === 0) return;
+    const nextHist = [...shapeHistoryRef.current.slice(-29), prev];
+    shapeHistoryRef.current = nextHist;
+    setShapeHistory(nextHist);
+    draftShapesRef.current = [];
+    setDraftShapes([]);
+  }, []);
+
+  const handleUndoDraftShape = useCallback(() => {
+    const hist = shapeHistoryRef.current;
+    if (hist.length === 0) return;
+    const previous = hist[hist.length - 1];
+    const nextHist = hist.slice(0, -1);
+    shapeHistoryRef.current = nextHist;
+    setShapeHistory(nextHist);
+    draftShapesRef.current = previous;
+    setDraftShapes(previous);
+  }, []);
+
+  const resetDraftShapesAndHistory = useCallback(() => {
+    shapeHistoryRef.current = [];
+    setShapeHistory([]);
+    draftShapesRef.current = [];
+    setDraftShapes([]);
+  }, []);
   const [includeTimestamp, setIncludeTimestamp] = useState(true);
   const [draftText, setDraftText] = useState('');
   const [draftFiles, setDraftFiles] = useState<File[]>([]);
@@ -597,7 +638,7 @@ export default function ReviewWorkspace({
       loadComments(currentVersion.id);
       setActiveCommentId(null);
       setDraftPin(null);
-      setDraftShapes([]);
+      resetDraftShapesAndHistory();
       setCurrentTime(0);
       setPdfPage(1);
       setFps(currentVersion.fps || 24);
@@ -831,7 +872,7 @@ export default function ReviewWorkspace({
     return pool;
   }, [comments, filterTab, asset.media_type, activeCommentId, currentTime, pdfPage]);
 
-  // Mango AI Video Review & Learning Criteria Memory (Studio only)
+  // Mango Intelligence Video Review & Learning Criteria Memory (Studio only)
   const [showAiModal, setShowAiModal] = useState(false);
   const [aiModalTab, setAiModalTab] = useState<'analyze' | 'rules'>('analyze');
   const [showDpGuide, setShowDpGuide] = useState(false);
@@ -924,7 +965,7 @@ export default function ReviewWorkspace({
     }
   }, [isStudio, loadAiRules]);
 
-  // Lock navigation / warn before closing tab + live elapsed timer while Mango AI is running
+  // Lock navigation / warn before closing tab + live elapsed timer while Mango Intelligence is running
   useEffect(() => {
     if (!aiRunning) {
       setAiElapsedSec(0);
@@ -956,7 +997,7 @@ export default function ReviewWorkspace({
       phase: 'downloading',
       step: 1,
       totalSteps: 5,
-      label: 'Conectando con Mango AI',
+      label: 'Conectando con Mango Intelligence',
       detail: 'Preparando sesión segura y cargando tu criterio cinematográfico…',
       percent: 6,
     });
@@ -983,7 +1024,7 @@ export default function ReviewWorkspace({
 
       if (!res.ok || !contentType.includes('application/x-ndjson') || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setAiError(data.error || `No se pudo iniciar Mango AI (código ${res.status}).`);
+        setAiError(data.error || `No se pudo iniciar Mango Intelligence (código ${res.status}).`);
         failed = true;
         return;
       }
@@ -1033,14 +1074,14 @@ export default function ReviewWorkspace({
           );
           setFilterTab('open');
           showToast(
-            `Mango AI generó ${Number(event.findingsCount ?? 0)} nota(s) privadas para tu visto bueno`
+            `Mango Intelligence generó ${Number(event.findingsCount ?? 0)} nota(s) privadas para tu visto bueno`
           );
         } else if (event.type === 'error') {
           failed = true;
           setAiError(
             typeof event.error === 'string' && event.error
               ? event.error
-              : 'Error inesperado durante el análisis de Mango AI.'
+              : 'Error inesperado durante el análisis de Mango Intelligence.'
           );
         }
       };
@@ -1063,11 +1104,11 @@ export default function ReviewWorkspace({
         // Connection closed early; refresh comments in case drafts finished saving on server
         await loadComments(currentVersion.id);
         setAiError(
-          'La conexión se cerró antes de recibir el resumen final. Recargamos el timeline por si las notas ya se guardaron; si no aparecen, vuelve a ejecutar Mango AI.'
+          'La conexión se cerró antes de recibir el resumen final. Recargamos el timeline por si las notas ya se guardaron; si no aparecen, vuelve a ejecutar Mango Intelligence.'
         );
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Mango AI.');
+      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Mango Intelligence.');
     } finally {
       setAiRunning(false);
     }
@@ -1118,7 +1159,7 @@ export default function ReviewWorkspace({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          author_name: c.author_name || (c.is_ai_draft ? 'Mango AI' : reviewerName || 'David'),
+          author_name: c.author_name || (c.is_ai_draft ? 'Mango Intelligence' : reviewerName || 'David'),
           body: c.body,
           timestamp_sec: c.timestamp_sec,
           page_number: c.page_number,
@@ -1180,14 +1221,18 @@ export default function ReviewWorkspace({
     }
   }, [currentVersion, undoBusy, undoStack, restoreCommentToServer, loadComments, showToast]);
 
-  // Global Ctrl+Z / Cmd+Z undo shortcut for Studio (when not typing inside an input/textarea)
+  // Global Ctrl+Z / Cmd+Z undo shortcut: prioritizes local drawing stroke history (for everyone), then Studio comment undo
   useEffect(() => {
-    if (!effectiveStudio) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (undoStack.length > 0) {
+        if (shapeHistoryRef.current.length > 0) {
+          e.preventDefault();
+          handleUndoDraftShape();
+          return;
+        }
+        if (effectiveStudio && undoStack.length > 0) {
           e.preventDefault();
           handleUndo();
         }
@@ -1195,7 +1240,7 @@ export default function ReviewWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [effectiveStudio, undoStack.length, handleUndo]);
+  }, [effectiveStudio, undoStack.length, handleUndo, handleUndoDraftShape]);
 
   const executeDiscardAllAiDrafts = async () => {
     if (!currentVersion || undoBusy) return;
@@ -1738,7 +1783,7 @@ export default function ReviewWorkspace({
         composerRef.current?.blur();
         restoreMobileScrollAfterKeyboard();
         setDraftPin(null);
-        setDraftShapes([]);
+        resetDraftShapesAndHistory();
         setDraftFiles([]);
         setDrawMode('pin');
         await loadComments(currentVersion.id);
@@ -1903,7 +1948,7 @@ export default function ReviewWorkspace({
   const copyShareUrl = async () => {
     const publicUrl = buildPublicShareUrl(`${window.location.pathname}${window.location.search}`);
     await navigator.clipboard.writeText(publicUrl);
-    showToast('Enlace copiado · Mismo link para Cliente y Editor (comentan y marcan ✓; Mango AI sigue privado)');
+    showToast('Enlace copiado · Mismo link para Cliente y Editor (comentan y marcan ✓; Mango Intelligence sigue privado)');
   };
 
   const statusMeta =
@@ -1985,17 +2030,17 @@ export default function ReviewWorkspace({
       {/* RESPONSIVE TOP BAR (Hidden in Fullscreen App Mode for maximum canvas space) */}
       {!immersiveMode && (
       <header className="shrink-0 border-b border-white/10 bg-[#1B1F3B] px-3 sm:px-4 lg:px-5 py-2 md:py-0 md:h-14 lg:h-16 flex flex-col md:flex-row md:items-center md:justify-between gap-2 z-30">
-        {/* Row 1: Brand/Back + Breadcrumb & Title */}
-        <div className="flex items-center justify-between gap-2 min-w-0 md:max-w-[38%] lg:max-w-[42%]">
+        {/* Row 1: Brand/Back + Mango Review app badge + Breadcrumb & Title */}
+        <div className="flex items-center justify-between gap-2 min-w-0 md:max-w-[44%] lg:max-w-[46%]">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {effectiveStudio ? (
               <Link
                 href="/studio"
                 className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-200 hover:text-[#FFC557] px-2.5 sm:px-3 py-2 rounded-xl bg-[#2A2F56] hover:bg-[#353b6b] transition shrink-0"
-                title="Volver al Panel Studio"
+                title="Volver a Mango Admin"
               >
                 <ArrowLeft className="w-4 h-4 text-[#FF6F57]" />
-                <span className="hidden sm:inline">Studio</span>
+                <span className="hidden sm:inline">Admin</span>
               </Link>
             ) : (
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#2A2F56] border border-[#FF6F57]/35 flex items-center justify-center p-2 shrink-0 shadow">
@@ -2003,6 +2048,12 @@ export default function ReviewWorkspace({
                 <img src="/brand/emblem-7.svg" alt="MANGOAMARGO" className="w-full h-full object-contain" />
               </div>
             )}
+
+            <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#FF6F57]/30 bg-[#12162A] px-2.5 py-1 shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/emblem-7.svg" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" />
+              <span className="text-xs font-bold tracking-tight text-white">Mango Review</span>
+            </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-300 truncate">
@@ -2237,7 +2288,7 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* Mango AI (Studio only — NEVER shown in client view) */}
+          {/* Mango Intelligence (Studio only — NEVER shown in client view) */}
           {effectiveStudio && currentVersion && (
             <button
               type="button"
@@ -2247,7 +2298,7 @@ export default function ReviewWorkspace({
                 setShowAiModal(true);
                 loadAiRules();
               }}
-              title="Mango AI · Revisión cinematográfica automatizada con tu memoria de criterio MANGOAMARGO"
+              title="Mango Intelligence · Revisión cinematográfica automatizada con tu memoria de criterio MANGOAMARGO"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-[#12162A] hover:bg-[#1A203B] border border-[#FFC557]/45 hover:border-[#FFC557] text-xs sm:text-sm font-semibold text-white shadow-sm transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {aiRunning ? (
@@ -2255,7 +2306,7 @@ export default function ReviewWorkspace({
               ) : (
                 <Clapperboard className="w-4 h-4 text-[#FFC557]" />
               )}
-              <span className="tracking-tight">{aiRunning ? 'Mango AI…' : 'Mango AI'}</span>
+              <span className="tracking-tight">{aiRunning ? 'Mango Intelligence…' : 'Mango Intelligence'}</span>
               {aiDraftCount > 0 && (
                 <span className="rounded-full bg-[#FFC557] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#111428]">
                   {aiDraftCount}
@@ -2297,7 +2348,7 @@ export default function ReviewWorkspace({
           {effectiveStudio && (
             <button
               onClick={copyShareUrl}
-              title="Copiar enlace para Cliente y Editor (comentan y marcan ✓ resueltos; Mango AI sigue privado)"
+              title="Copiar enlace para Cliente y Editor (comentan y marcan ✓ resueltos; Mango Intelligence sigue privado)"
               className="p-2 sm:p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-[#FFC557] transition cursor-pointer shrink-0"
             >
               <Link2 className="w-4 h-4" />
@@ -2495,7 +2546,7 @@ export default function ReviewWorkspace({
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
-                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onAddDraftShape={handleAddDraftShape}
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
@@ -2525,7 +2576,7 @@ export default function ReviewWorkspace({
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
-                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onAddDraftShape={handleAddDraftShape}
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
@@ -2550,7 +2601,7 @@ export default function ReviewWorkspace({
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
-                  onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
+                  onAddDraftShape={handleAddDraftShape}
                   onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
@@ -2707,7 +2758,7 @@ export default function ReviewWorkspace({
                                   width: `${timelineSynopticLayout.chipSize}px`,
                                   height: `${timelineSynopticLayout.chipSize}px`,
                                 }}
-                                title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango AI' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
+                                title={`${chronoNum != null ? `#${chronoNum} · ` : ''}${formatTimecode(c.timestamp_sec as number)} · ${isDraftMarker ? 'Mango Intelligence' : cleanAuthorName(c.author_name)}: ${cleanTitle}`}
                                 className={`flex items-center justify-center rounded-[6px] text-[11px] font-extrabold leading-none tabular-nums transition-transform cursor-pointer ${
                                   isActive
                                     ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57] scale-110 shadow-[0_2px_10px_rgba(255,111,87,0.65)] z-20'
@@ -2886,10 +2937,10 @@ export default function ReviewWorkspace({
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
-                    {draftShapes.length > 0 && (
+                    {(draftShapes.length > 0 || shapeHistory.length > 0) && (
                       <button
                         type="button"
-                        onClick={() => setDraftShapes((s) => s.slice(0, -1))}
+                        onClick={handleUndoDraftShape}
                         title="Deshacer último trazo"
                         className="md:hidden h-9 w-9 rounded-xl bg-white/10 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
                       >
@@ -3022,13 +3073,18 @@ export default function ReviewWorkspace({
                       <span>Señalar</span>
                     </button>
 
-                    {/* 2. Grouped Drawing Tools Popover: Lápiz · Flecha · Cuadro · Círculo */}
+                    {/* 2. Grouped Drawing Tools Popover: arms Lápiz by default immediately while opening menu! */}
                     <div className="relative" data-toolbar-popover="true">
                       <button
                         type="button"
                         onClick={() => {
-                          setShowDrawToolsMenu((v) => !v);
                           setShowColorMenu(false);
+                          if (drawMode === 'pin') {
+                            setDrawMode('freehand');
+                            setShowDrawToolsMenu(true);
+                          } else {
+                            setShowDrawToolsMenu((v) => !v);
+                          }
                         }}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap border ${
                           activeDrawTool
@@ -3124,34 +3180,36 @@ export default function ReviewWorkspace({
                     </div>
                   </div>
 
-                  {/* RIGHT DEDICATED SLOT FOR STROKE UNDO / CLEAR (zero shift on left buttons!) */}
+                  {/* RIGHT DEDICATED SLOT FOR STROKE UNDO / CLEAR (zero shift on left buttons; Deshacer also restores Limpiar!) */}
                   <div
                     className={`flex items-center gap-1.5 shrink-0 transition-opacity ${
-                      draftShapes.length > 0
+                      draftShapes.length > 0 || shapeHistory.length > 0
                         ? 'opacity-100 pointer-events-auto'
                         : 'opacity-0 pointer-events-none select-none'
                     }`}
-                    aria-hidden={draftShapes.length === 0}
+                    aria-hidden={draftShapes.length === 0 && shapeHistory.length === 0}
                   >
                     <span className="text-[11px] font-mono text-zinc-400 mr-1">
                       {draftShapes.length} {draftShapes.length === 1 ? 'trazo' : 'trazos'}
                     </span>
                     <button
                       type="button"
-                      tabIndex={draftShapes.length > 0 ? 0 : -1}
-                      onClick={() => setDraftShapes((s) => s.slice(0, -1))}
-                      title="Deshacer último trazo"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer"
+                      disabled={shapeHistory.length === 0}
+                      tabIndex={shapeHistory.length > 0 ? 0 : -1}
+                      onClick={handleUndoDraftShape}
+                      title="Deshacer último cambio de dibujo (también recupera lo limpiado · Ctrl+Z)"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                     >
                       <Undo2 className="w-3.5 h-3.5" />
                       <span>Deshacer</span>
                     </button>
                     <button
                       type="button"
+                      disabled={draftShapes.length === 0}
                       tabIndex={draftShapes.length > 0 ? 0 : -1}
-                      onClick={() => setDraftShapes([])}
-                      title="Limpiar dibujo"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer"
+                      onClick={handleClearDraftShapes}
+                      title="Limpiar dibujo actual (puedes deshacerlo con Deshacer o Ctrl+Z)"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-medium cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                       <span>Limpiar</span>
@@ -3224,13 +3282,13 @@ export default function ReviewWorkspace({
 
           {/* COMMENTS FEED */}
           <div ref={mobileFeedAnchorRef} className="flex-1 overflow-y-auto p-3 sm:p-3.5 space-y-2.5 sm:space-y-3 min-h-0">
-            {/* Private Mango AI Drafts Banner (Studio only) */}
+            {/* Private Mango Intelligence Drafts Banner (Studio only) */}
             {effectiveStudio && aiDraftCount > 0 && (
               <div className="rounded-2xl border border-[#FFC557]/30 bg-[#13172B] px-3.5 py-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
                     <Clapperboard className="w-3.5 h-3.5 text-[#FFC557]" />
-                    {aiDraftCount} {aiDraftCount === 1 ? 'nota privada' : 'notas privadas'} · Mango AI
+                    {aiDraftCount} {aiDraftCount === 1 ? 'nota privada' : 'notas privadas'} · Mango Intelligence
                   </span>
                   <span className="text-[10.5px] text-zinc-400">Solo tú las ves</span>
                 </div>
@@ -3820,7 +3878,7 @@ export default function ReviewWorkspace({
                       </p>
                     )}
 
-                    {/* Clean Private Mango AI Draft Action Bar (1-click Discard, Ctrl+Z to undo) */}
+                    {/* Clean Private Mango Intelligence Draft Action Bar (1-click Discard, Ctrl+Z to undo) */}
                     {isDraft && !isEditingThisDraft && (
                       <div
                         onClick={(e) => e.stopPropagation()}
@@ -3960,10 +4018,10 @@ export default function ReviewWorkspace({
                                 setLearnRuleCategory(comment.ai_category || 'General');
                                 setLearnRuleScope(asset.client_id ? 'client' : 'global');
                               }}
-                              title="Guardar este comentario como criterio aprendido para que Mango AI revise futuros videos igual que tú"
+                              title="Guardar este comentario como criterio aprendido para que Mango Intelligence revise futuros videos igual que tú"
                               className="inline-flex items-center gap-1 text-xs font-medium text-[#FFC557]/80 hover:text-[#FFC557] cursor-pointer"
                             >
-                              <Brain className="w-3.5 h-3.5" /> Recordar criterio
+                              <Brain className="w-3.5 h-3.5" /> Añadir a Mango Intelligence
                             </button>
                           )}
                         </div>
@@ -4067,7 +4125,7 @@ export default function ReviewWorkspace({
                   <Pencil className="w-3.5 h-3.5" /> {draftShapes.length} trazo(s)
                   <button
                     type="button"
-                    onClick={() => setDraftShapes([])}
+                    onClick={handleClearDraftShapes}
                     className="ml-0.5 hover:text-white cursor-pointer"
                   >
                     <X className="w-3 h-3" />
@@ -4579,7 +4637,7 @@ export default function ReviewWorkspace({
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
                   <Clapperboard className="w-4 h-4 text-[#FF6F57]" />
-                  <span>Mango AI · Dirección de Fotografía & Montaje</span>
+                  <span>Mango Intelligence · Dirección de Fotografía & Montaje</span>
                 </div>
                 <h2 className="text-lg font-bold text-white mt-0.5">
                   {asset.title} · {currentVersion.label}
@@ -4598,7 +4656,7 @@ export default function ReviewWorkspace({
               </button>
             </div>
 
-            {/* 2 Clean Tabs: Mango AI | Memoria de criterio */}
+            {/* 2 Clean Tabs: Mango Intelligence | Memoria de criterio */}
             <div className="grid grid-cols-2 gap-1.5 bg-[#0B0E1B] px-5 py-2.5 border-b border-white/10">
               <button
                 type="button"
@@ -4610,7 +4668,7 @@ export default function ReviewWorkspace({
                 }`}
               >
                 <Clapperboard className="w-4 h-4" />
-                <span>Ejecutar Mango AI</span>
+                <span>Ejecutar Mango Intelligence</span>
               </button>
               <button
                 type="button"
@@ -4719,7 +4777,7 @@ export default function ReviewWorkspace({
                       disabled={aiRunning}
                       value={aiScriptText}
                       onChange={(e) => setAiScriptText(e.target.value)}
-                      placeholder="Pega aquí el guion aprobado si quieres que Mango AI verifique que las tomas acompañen el mensaje..."
+                      placeholder="Pega aquí el guion aprobado si quieres que Mango Intelligence verifique que las tomas acompañen el mensaje..."
                       className="w-full rounded-xl bg-[#090B14] border border-white/12 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#FFC557]"
                     />
                   </div>
@@ -4777,7 +4835,7 @@ export default function ReviewWorkspace({
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] font-bold text-xs sm:text-sm shadow-lg transition hover:brightness-105 disabled:opacity-60 cursor-pointer"
                     >
                       <Clapperboard className="w-4 h-4" />
-                      <span>Ejecutar Mango AI</span>
+                      <span>Ejecutar Mango Intelligence</span>
                     </button>
                   </div>
                 </>
@@ -4786,7 +4844,7 @@ export default function ReviewWorkspace({
                 <div className="space-y-4">
                   <form onSubmit={handleAddAiRule} className="rounded-xl border border-white/12 bg-[#090B14] p-4 space-y-3">
                     <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                      Enseñar nueva regla a Mango AI
+                      Enseñar nueva regla a Mango Intelligence
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
@@ -4835,7 +4893,7 @@ export default function ReviewWorkspace({
                     ) : aiRules.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-white/12 p-6 text-center text-xs text-zinc-400">
                         Todavía no has guardado reglas personalizadas. Agrega una arriba o haz clic en{' '}
-                        <strong className="text-[#FFC557]">Recordar criterio</strong> en cualquiera de tus comentarios manuales.
+                        <strong className="text-[#FFC557]">Añadir a Mango Intelligence</strong> en cualquiera de tus comentarios manuales.
                       </div>
                     ) : (
                       aiRules.map((rule) => (
@@ -4886,7 +4944,7 @@ export default function ReviewWorkspace({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Mango AI analizando entrega"
+          aria-label="Mango Intelligence analizando entrega"
           className="fixed inset-0 z-[90] flex items-center justify-center bg-[#060812]/92 backdrop-blur-xl p-4 select-none"
         >
           <div className="w-full max-w-md rounded-3xl border border-[#FFC557]/30 bg-[#0F1326]/95 p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.85)] space-y-6">
@@ -4926,7 +4984,7 @@ export default function ReviewWorkspace({
 
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557]">
-                  Mango AI
+                  Mango Intelligence
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-white mt-0.5">
                   {aiProgress?.label || 'Analizando entrega…'}
@@ -5018,10 +5076,10 @@ export default function ReviewWorkspace({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                  <Brain className="w-4 h-4 text-[#FF6F57]" /> Enseñar criterio a Mango AI
+                  <Brain className="w-4 h-4 text-[#FF6F57]" /> Enseñar criterio a Mango Intelligence
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Mango AI aplicará este criterio automáticamente en futuros videos.
+                  Mango Intelligence aplicará este criterio automáticamente en futuros videos.
                 </p>
               </div>
               <button

@@ -180,7 +180,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ versionId: str
       title: `${access.asset.title} (${access.version.label})`,
       actionSummary: parentId ? `Respondió a un comentario${tc}` : `Dejó un comentario${tc}`,
       detailText: comment.body,
-      url: `https://app.mangoamargo.mx/r/${encodeURIComponent(access.asset.share_token)}`,
+      url: `https://app.mangoamargo.mx/review/${encodeURIComponent(access.asset.share_token)}`,
     });
   }
 

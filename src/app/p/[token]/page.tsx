@@ -161,7 +161,7 @@ export default function ProjectSharePage() {
           {assets.map((asset) => (
             <Link
               key={asset.id}
-              href={`/r/${asset.share_token}`}
+              href={`/review/${asset.share_token}`}
               className="group rounded-2xl bg-[#1B1F3B] hover:bg-[#24294D] border border-white/10 hover:border-[#FF6F57]/60 p-5 transition flex flex-col justify-between shadow-lg"
             >
               <div>

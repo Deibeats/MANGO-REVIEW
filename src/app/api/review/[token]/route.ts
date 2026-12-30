@@ -97,7 +97,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ token: string
     source: 'Mango Review',
     title: `${asset.title}${project?.name ? ` · ${project.name}` : ''}`,
     actionSummary: statusLabels[body.status],
-    url: `https://app.mangoamargo.mx/r/${encodeURIComponent(token)}`,
+    url: `https://app.mangoamargo.mx/review/${encodeURIComponent(token)}`,
   });
   return NextResponse.json({ asset: updated, project_name: project?.name });
 }

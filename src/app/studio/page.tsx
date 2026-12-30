@@ -5,7 +5,7 @@ import StudioDashboard from '@/components/StudioDashboard';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Mango Review · Studio',
+  title: 'MANGOAMARGO Studio',
   robots: {
     index: false,
     follow: false,
