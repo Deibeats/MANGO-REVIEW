@@ -3048,7 +3048,7 @@ export default function ReviewWorkspace({
                       </button>
 
                       {showDrawToolsMenu && (
-                        <div className="absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl p-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
+                        <div className="animate-mango-popover-up absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl p-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
                           {drawingTools.map((tool) => {
                             const selected = drawMode === tool.id;
                             return (
@@ -3101,7 +3101,7 @@ export default function ReviewWorkspace({
                       </button>
 
                       {showColorMenu && (
-                        <div className="absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl px-2.5 py-2 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
+                        <div className="animate-mango-popover-up absolute bottom-full left-0 mb-2 z-50 flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#111529]/98 backdrop-blur-xl px-2.5 py-2 shadow-[0_16px_44px_rgba(0,0,0,0.85)]">
                           {DRAW_COLORS.map((c) => (
                             <button
                               key={c.value}

@@ -31,8 +31,8 @@ export default function MangoSplash({
   const [phase, setPhase] = useState<'visible' | 'fading' | 'gone'>('visible');
 
   useEffect(() => {
-    const tFade = window.setTimeout(() => setPhase('fading'), 1550);
-    const tGone = window.setTimeout(() => setPhase('gone'), 2000);
+    const tFade = window.setTimeout(() => setPhase('fading'), 1400);
+    const tGone = window.setTimeout(() => setPhase('gone'), 1820);
     return () => {
       window.clearTimeout(tFade);
       window.clearTimeout(tGone);
@@ -46,7 +46,7 @@ export default function MangoSplash({
   return (
     <div
       onClick={() => setPhase('gone')}
-      className={`fixed inset-0 z-[120] flex cursor-pointer flex-col items-center justify-center bg-[#07080D] px-6 transition-opacity duration-500 print:hidden ${
+      className={`fixed inset-0 z-[120] flex cursor-pointer flex-col items-center justify-center bg-[#07080D] px-6 transition-opacity duration-400 print:hidden ${
         phase === 'fading' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
       style={{

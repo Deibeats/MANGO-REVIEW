@@ -298,7 +298,7 @@ export default function AnnotationOverlay({
                   e.stopPropagation();
                   onSelectComment(comment);
                 }}
-                className={`pointer-events-auto inline-flex items-start gap-2.5 rounded-xl border bg-[#0A0D1B]/94 backdrop-blur-md px-3 py-2 text-left transition cursor-pointer max-w-[min(92%,360px)] ${cardBorderCls}`}
+                className={`animate-mango-popover-up pointer-events-auto inline-flex items-start gap-2.5 rounded-xl border bg-[#0A0D1B]/94 backdrop-blur-md px-3 py-2 text-left transition cursor-pointer max-w-[min(92%,360px)] ${cardBorderCls}`}
               >
                 <span
                   className={`shrink-0 flex items-center justify-center w-6.5 h-6.5 rounded-md text-xs font-extrabold shadow-sm ${badgeCls}`}
@@ -384,9 +384,9 @@ export default function AnnotationOverlay({
                   unfoldLeft
                     ? 'right-full mr-3 flex-row-reverse text-right'
                     : 'left-full ml-3 flex-row text-left'
-                } inline-flex items-start gap-2 rounded-xl border bg-[#0B0E1D]/94 backdrop-blur-md px-2.5 py-2 transition-all cursor-pointer min-w-[175px] max-w-[240px] sm:min-w-[215px] sm:max-w-[300px] ${cardBorderCls} ${
+                } inline-flex items-start gap-2 rounded-xl border bg-[#0B0E1D]/94 backdrop-blur-md px-2.5 py-2 transition-all duration-200 cursor-pointer min-w-[175px] max-w-[240px] sm:min-w-[215px] sm:max-w-[300px] ${cardBorderCls} ${
                   showFullCard
-                    ? 'opacity-100 scale-100'
+                    ? 'animate-mango-pop opacity-100 scale-100'
                     : 'pointer-events-none opacity-0 scale-95 group-hover/pin:opacity-100 group-hover/pin:scale-100 group-hover/pin:pointer-events-auto'
                 }`}
               >

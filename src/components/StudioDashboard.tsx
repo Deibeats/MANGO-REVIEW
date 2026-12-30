@@ -861,7 +861,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
         )}
         {activeSection === 'catalogs' ? (
           /* PRIVATE CLIENT LOCATION CATALOGS HUB */
-          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+          <div key="sec-catalogs" className="animate-mango-tab flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
               <div>
                 <div className="inline-flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#FFC557] mb-1">
@@ -880,7 +880,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
               {CLIENT_CATALOGS.map((cat) => (
                 <div
                   key={cat.slug}
-                  className="group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 transition flex flex-col"
+                  className="mango-card group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 flex flex-col"
                 >
                   <div className="relative aspect-video w-full bg-[#0A0A0D] overflow-hidden">
                     {cat.coverImage && (
@@ -1008,7 +1008,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           </div>
         ) : activeSection === 'storyboards' ? (
           /* PRIVATE STORYBOARDS & ESCALETAS HUB */
-          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+          <div key="sec-storyboards" className="animate-mango-tab flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
               <div>
                 <div className="inline-flex items-center gap-2 text-xs uppercase tracking-wider font-semibold text-[#FFC557] mb-1">
@@ -1024,7 +1024,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 transition flex flex-col">
+              <div className="mango-card group overflow-hidden rounded-2xl border border-white/10 bg-[#1B1F3B] hover:border-[#FF6F57]/50 flex flex-col">
                 <div className="relative aspect-video w-full bg-[#0A0A0D] overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -1143,7 +1143,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           </div>
         ) : !selectedProject ? (
           /* PROJECTS OVERVIEW */
-          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+          <div key={`sec-projects-${selectedClientId || 'all'}`} className="animate-mango-tab flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
               <div>
                 <div className="flex items-center gap-2.5">
@@ -1264,7 +1264,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {showZincStoryboardProject && (
-                      <div className="rounded-2xl bg-gradient-to-br from-[#1B1F3B] to-[#131628] border border-[#FFC557]/25 hover:border-[#FFC557]/55 p-5 transition flex flex-col justify-between gap-4">
+                      <div className="mango-card rounded-2xl bg-gradient-to-br from-[#1B1F3B] to-[#131628] border border-[#FFC557]/25 hover:border-[#FFC557]/55 p-5 flex flex-col justify-between gap-4">
                         <div>
                           <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                             <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-white/8 text-zinc-200">
@@ -1328,7 +1328,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
                       <div
                         key={proj.id}
                         onClick={() => loadProjectDetail(proj.id)}
-                        className="group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 transition cursor-pointer flex flex-col justify-between gap-4"
+                        className="mango-card group rounded-2xl bg-[#131620] hover:bg-[#171B28] border border-white/10 hover:border-amber-500/40 p-5 cursor-pointer flex flex-col justify-between gap-4"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2 mb-3">
@@ -1433,7 +1433,7 @@ export default function StudioDashboard({ initialAuthenticated }: { initialAuthe
           </div>
         ) : (
           /* SELECTED PROJECT DETAIL */
-          <div className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
+          <div key={`proj-${selectedProject.id}`} className="animate-mango-tab flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
               <div>
                 <div className="flex items-center gap-2 text-sm text-zinc-400 mb-1">
