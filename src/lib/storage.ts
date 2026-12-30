@@ -90,10 +90,21 @@ function getR2Client(): S3Client {
   return cachedR2Client;
 }
 
+const FIRST_PARTY_R2_MEDIA_URL = 'https://media.mangoamargo.mx';
+
 export function buildR2PublicUrl(storageKey: string): string {
-  // Always serve via first-party same-origin proxy (/api/media/...) so corporate
-  // firewalls never block *.r2.dev or *.r2.cloudflarestorage.com URLs.
-  return `/api/media/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
+  const envBase = (process.env.R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  let isUnsafeR2Host = false;
+  if (envBase) {
+    try {
+      const host = new URL(envBase).hostname;
+      isUnsafeR2Host = /\.(r2\.dev|r2\.cloudflarestorage\.com)$/i.test(host);
+    } catch {
+      isUnsafeR2Host = true;
+    }
+  }
+  const pubBase = envBase && !isUnsafeR2Host ? envBase : FIRST_PARTY_R2_MEDIA_URL;
+  return `${pubBase}/${storageKey.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 export function buildMediaUrl(storageDriver: string, storageKey: string): string {
