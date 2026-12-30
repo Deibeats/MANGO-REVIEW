@@ -2276,21 +2276,38 @@ export default function Zinc75StoryboardClient() {
   }, [filteredShots, getActiveOption]);
 
   useEffect(() => {
-    if (lightboxIdx === null) return;
+    if (!scriptPreviewShotId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxIdx(null);
-      if (e.key === 'ArrowRight') {
-        setLightboxIdx((prev) => (prev === null ? null : (prev + 1) % lightboxItems.length));
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
       }
-      if (e.key === 'ArrowLeft') {
-        setLightboxIdx((prev) =>
-          prev === null ? null : (prev - 1 + lightboxItems.length) % lightboxItems.length
-        );
+      if (e.key === 'Escape') {
+        setScriptPreviewShotId(null);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setScriptPreviewShotId((cur) => {
+          if (!cur) return null;
+          const idx = STORYBOARD_SHOTS.findIndex((s) => s.id === cur);
+          if (idx < 0) return cur;
+          return STORYBOARD_SHOTS[(idx + 1) % STORYBOARD_SHOTS.length].id;
+        });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setScriptPreviewShotId((cur) => {
+          if (!cur) return null;
+          const idx = STORYBOARD_SHOTS.findIndex((s) => s.id === cur);
+          if (idx < 0) return cur;
+          return STORYBOARD_SHOTS[(idx - 1 + STORYBOARD_SHOTS.length) % STORYBOARD_SHOTS.length].id;
+        });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxIdx, lightboxItems.length]);
+  }, [scriptPreviewShotId]);
 
   useEffect(() => {
     if (!activeCommentShotId && !prepGuideOpen && !pdfMenuOpen && !catalogPickerShotId && !pillarsOpen && !roleMenuOpen && !sceneMenuOpen && !scriptPreviewShotId) return;
@@ -3642,8 +3659,8 @@ export default function Zinc75StoryboardClient() {
                               key={seqOpt.id}
                               type="button"
                               data-allow-drag="true"
-                              onClick={() => setLightboxIdx(lbIndex)}
-                              title={`Plano ${seqIdx + 1}: clic para ampliar (usa "Editar" para cambiar o reordenar planos)`}
+                              onClick={() => setScriptPreviewShotId(rawShot.id)}
+                              title={`Plano ${seqIdx + 1}: clic para abrir en el visor carrusel`}
                               className={`relative w-full overflow-hidden bg-black text-left transition cursor-zoom-in ${aspectClass}`}
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3722,9 +3739,9 @@ export default function Zinc75StoryboardClient() {
                                 <button
                                   type="button"
                                   data-allow-drag="true"
-                                  onClick={() => setLightboxIdx(lbIndex)}
+                                  onClick={() => setScriptPreviewShotId(rawShot.id)}
                                   className="block h-full w-full cursor-zoom-in text-left"
-                                  title="Clic para abrir en pantalla completa"
+                                  title="Clic para abrir en el visor carrusel"
                                 >
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
                                   <img
@@ -4149,8 +4166,8 @@ export default function Zinc75StoryboardClient() {
                         <td className="px-3.5 py-3">
                           <button
                             type="button"
-                            onClick={() => setLightboxIdx(idx)}
-                            className="block w-28 overflow-hidden rounded-lg border border-white/10 bg-black"
+                            onClick={() => setScriptPreviewShotId(rawS.id)}
+                            className="block w-28 overflow-hidden rounded-lg border border-white/10 bg-black cursor-pointer"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
@@ -6205,7 +6222,7 @@ export default function Zinc75StoryboardClient() {
         </div>
       )}
 
-      {/* ENLARGED SCENE-COLORED TOMA CAROUSEL MODAL triggered from Interactive Guion */}
+      {/* UNIFIED CINEMA SIDE-PEEK CAROUSEL MODAL (Used by Guion, Storyboard & Escaleta · Keyboard ← → / Esc!) */}
       {scriptPreviewShotId && (() => {
         const rawShot = STORYBOARD_SHOTS.find((s) => s.id === scriptPreviewShotId);
         if (!rawShot) return null;
@@ -6213,19 +6230,22 @@ export default function Zinc75StoryboardClient() {
         const effShot = getEffectiveShot(rawShot);
         const scene = STORYBOARD_SCENES.find((sc) => sc.id === rawShot.sceneId);
         const th = scene ? SCENE_THEMES[scene.theme] : SCENE_THEMES.amber;
-        const sceneShots = scene
-          ? STORYBOARD_SHOTS.filter((s) => s.sceneId === scene.id)
-          : [rawShot];
         const { isSequence, sequenceOptions, activePlanos } = getActiveSequence(rawShot);
         const primaryOpt = activePlanos[0];
         const status = shotStates[rawShot.id]?.approvalStatus || 'pending';
-        const prevShot = shotIdx > 0 ? STORYBOARD_SHOTS[shotIdx - 1] : null;
-        const nextShot =
-          shotIdx >= 0 && shotIdx < STORYBOARD_SHOTS.length - 1
-            ? STORYBOARD_SHOTS[shotIdx + 1]
-            : null;
 
-        // Build clickable catalog location(s) matching the Storyboard card
+        const prevShot =
+          STORYBOARD_SHOTS[(shotIdx - 1 + STORYBOARD_SHOTS.length) % STORYBOARD_SHOTS.length];
+        const nextShot = STORYBOARD_SHOTS[(shotIdx + 1) % STORYBOARD_SHOTS.length];
+        const prevEff = getEffectiveShot(prevShot);
+        const nextEff = getEffectiveShot(nextShot);
+        const prevScene = STORYBOARD_SCENES.find((sc) => sc.id === prevShot.sceneId);
+        const nextScene = STORYBOARD_SCENES.find((sc) => sc.id === nextShot.sceneId);
+        const prevTh = prevScene ? SCENE_THEMES[prevScene.theme] : SCENE_THEMES.amber;
+        const nextTh = nextScene ? SCENE_THEMES[nextScene.theme] : SCENE_THEMES.amber;
+        const prevThumb = getActiveSequence(prevShot).activePlanos[0]?.src || '';
+        const nextThumb = getActiveSequence(nextShot).activePlanos[0]?.src || '';
+
         const locMap = new Map<string, { locId: string; label: string; ids: number[] }>();
         for (const p of activePlanos) {
           if (!p.catalogId) continue;
@@ -6246,333 +6266,381 @@ export default function Zinc75StoryboardClient() {
 
         return (
           <div
-            className="fixed inset-0 z-[54] flex items-center justify-center bg-[#05050A]/82 p-3 backdrop-blur-md sm:p-5 print:hidden"
+            className="fixed inset-0 z-[54] flex items-center justify-center bg-[#04050A]/86 p-2 backdrop-blur-md sm:p-4 print:hidden"
             onClick={() => setScriptPreviewShotId(null)}
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`animate-mango-pop flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border ${th.wrapperBorder} bg-[#0E1018] shadow-2xl`}
-            >
-              {/* Scene-Colored Header with Scene Title + Prev/Next Toma arrows */}
-              <div
-                className={`flex items-center justify-between gap-2 border-b ${th.stickyBorder} bg-gradient-to-r ${th.stickyBg} px-4 py-3.5 sm:px-6`}
+            <div className="relative flex w-full max-w-[1580px] items-center justify-center gap-3 xl:gap-5">
+              {/* LEFT SIDE-PEEK CARD (Previous Toma — clickable!) */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScriptPreviewShotId(prevShot.id);
+                }}
+                title={`Ir a toma anterior (${prevShot.id})`}
+                className={`hidden xl:flex w-[250px] shrink-0 flex-col overflow-hidden rounded-3xl border ${prevTh.wrapperBorder} bg-[#0E1018]/90 text-left opacity-45 scale-[0.93] shadow-xl transition-all duration-300 hover:opacity-85 hover:scale-[0.97] cursor-pointer`}
               >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  {scene && (
-                    <span
-                      className={`rounded-md px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-wider ${th.badgeBg}`}
-                    >
-                      {scene.number}
-                    </span>
-                  )}
-                  <span className="font-mono text-xs font-bold text-[#FFC557]">
-                    {effShot.id} · {effShot.timecode}
-                  </span>
-                  {scene && (
-                    <span className="hidden truncate text-xs font-semibold text-zinc-200 sm:inline">
-                      — {scene.chapterName}
-                    </span>
-                  )}
+                <div className="relative aspect-video w-full overflow-hidden bg-black">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={prevThumb}
+                    alt={prevEff.id}
+                    className="h-full w-full object-cover"
+                  />
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      ROLE_BADGE_STYLES[effShot.visualRole]
-                    }`}
+                    className={`absolute top-2 left-2 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${prevTh.badgeBg}`}
                   >
-                    {effShot.visualRole}
+                    {prevScene?.number}
+                  </span>
+                  <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                    {prevEff.id}
                   </span>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={!prevShot}
-                    onClick={() => prevShot && setScriptPreviewShotId(prevShot.id)}
-                    title={prevShot ? `Anterior (${prevShot.id})` : 'Primera toma'}
-                    className="rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-200 transition hover:bg-white/15 hover:text-white disabled:opacity-30 cursor-pointer"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!nextShot}
-                    onClick={() => nextShot && setScriptPreviewShotId(nextShot.id)}
-                    title={nextShot ? `Siguiente (${nextShot.id})` : 'Última toma'}
-                    className="rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-200 transition hover:bg-white/15 hover:text-white disabled:opacity-30 cursor-pointer"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setScriptPreviewShotId(null)}
-                    title="Cerrar (Esc)"
-                    className="ml-1 rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-300 transition hover:bg-white/15 hover:text-white cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                <div className="space-y-1.5 p-3.5">
+                  <div className="line-clamp-2 text-xs font-bold text-white">{prevEff.title}</div>
+                  <p className="line-clamp-3 text-[11px] italic leading-snug text-zinc-400">
+                    {prevEff.scriptLine}
+                  </p>
                 </div>
-              </div>
+              </button>
 
-              {/* Scene-Colored Interactive Toma Carousel Strip (glide across all Tomas of this Scene!) */}
-              {sceneShots.length > 1 && (
-                <div className="border-b border-white/10 bg-[#0A0C14] px-4 py-2.5 sm:px-6">
-                  <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5">
-                    {sceneShots.map((scShot) => {
-                      const scEff = getEffectiveShot(scShot);
-                      const scThumb = getActiveSequence(scShot).activePlanos[0]?.src || '';
-                      const isCur = scShot.id === rawShot.id;
-                      return (
-                        <button
-                          key={scShot.id}
-                          type="button"
-                          onClick={() => setScriptPreviewShotId(scShot.id)}
-                          className={`group/thumb flex shrink-0 items-center gap-2.5 rounded-xl border p-1.5 pr-3 text-left transition cursor-pointer ${
-                            isCur
-                              ? `${th.wrapperBorder} ${th.chipActive} shadow-md`
-                              : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <div className="h-10 w-16 shrink-0 overflow-hidden rounded-lg bg-black">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={scThumb}
-                              alt={scEff.id}
-                              className="h-full w-full object-cover"
-                            />
-                          </div>
-                          <div className="min-w-0 max-w-[140px]">
-                            <div className="font-mono text-[10.5px] font-bold">
-                              {scEff.id} · {scEff.timecode.split(' ')[0]}
-                            </div>
-                            <div className="truncate text-[11px] opacity-90">{scEff.title}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
+              {/* FLOATING LEFT ARROW */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScriptPreviewShotId(prevShot.id);
+                }}
+                aria-label="Toma anterior (Flecha izquierda)"
+                title={`Anterior: ${prevShot.id} (←)`}
+                className="fixed left-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-11 sm:w-11 shrink-0 cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+
+              {/* CENTER MAIN ENLARGED TOMA CARD (Full Scene Color Theme!) */}
+              <div
+                key={rawShot.id}
+                onClick={(e) => e.stopPropagation()}
+                className={`animate-mango-pop flex max-h-[93dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border ${th.wrapperBorder} bg-[#0E1018] shadow-2xl`}
+              >
+                {/* Scene-Colored Header */}
+                <div
+                  className={`flex items-center justify-between gap-2 border-b ${th.stickyBorder} bg-gradient-to-r ${th.stickyBg} px-4 py-3 sm:px-6`}
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {scene && (
+                      <span
+                        className={`rounded-md px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-wider ${th.badgeBg}`}
+                      >
+                        {scene.number}
+                      </span>
+                    )}
+                    <span className="font-mono text-xs font-bold text-[#FFC557]">
+                      {effShot.id} · {effShot.timecode}
+                    </span>
+                    {scene && (
+                      <span className="hidden truncate text-xs font-semibold text-zinc-200 sm:inline">
+                        — {scene.chapterName}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        ROLE_BADGE_STYLES[effShot.visualRole]
+                      }`}
+                    >
+                      {effShot.visualRole}
+                    </span>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-zinc-300">
+                      {shotIdx + 1} / {STORYBOARD_SHOTS.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setScriptPreviewShotId(null)}
+                      title="Cerrar (Esc)"
+                      className="rounded-lg border border-white/15 bg-black/30 p-1.5 text-zinc-200 transition hover:bg-white/15 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-              )}
 
-              {/* Scrollable Enlarged Toma Card Body */}
-              <div className="flex-1 overflow-y-auto">
-                {/* Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout */}
-                <div
-                  className={`relative w-full overflow-hidden bg-black ${
-                    isSequence && sequenceOptions.length === 3 ? '' : 'aspect-video'
-                  }`}
-                >
-                  {isSequence ? (
-                    sequenceOptions.length === 3 ? (
-                      <div className="flex w-full flex-col gap-[3px] bg-black">
-                        <div className="relative aspect-[16/8.6] w-full overflow-hidden bg-black">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={sequenceOptions[0].src}
-                            alt={`${effShot.id} Plano 1`}
-                            className="h-full w-full object-cover"
-                          />
-                          <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
-                            1 {sequenceOptions[0].catalogId ? `#${sequenceOptions[0].catalogId}` : ''}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-[3px]">
-                          {[sequenceOptions[1], sequenceOptions[2]].map((sq, sIdx) => (
-                            <div
-                              key={sq.id}
-                              className="relative aspect-video w-full overflow-hidden bg-black"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={sq.src}
-                                alt={`${effShot.id} Plano ${sIdx + 2}`}
-                                className="h-full w-full object-cover"
-                              />
-                              <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
-                                {sIdx + 2} {sq.catalogId ? `#${sq.catalogId}` : ''}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid h-full w-full grid-cols-2 gap-[3px] bg-black">
-                        {sequenceOptions.map((sq, sIdx) => (
-                          <div
-                            key={sq.id}
-                            className="relative h-full w-full overflow-hidden bg-black"
-                          >
+                {/* Scrollable Main Content */}
+                <div className="flex-1 overflow-y-auto">
+                  {/* Cinema Frame: Single 16:9 OR 2-Plano / 3-Plano Layout */}
+                  <div
+                    className={`relative w-full overflow-hidden bg-black ${
+                      isSequence && sequenceOptions.length === 3 ? '' : 'aspect-video'
+                    }`}
+                  >
+                    {isSequence ? (
+                      sequenceOptions.length === 3 ? (
+                        <div className="flex w-full flex-col gap-[3px] bg-black">
+                          <div className="relative aspect-[16/8.6] w-full overflow-hidden bg-black">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={sq.src}
-                              alt={`${effShot.id} Plano ${sIdx + 1}`}
+                              src={sequenceOptions[0].src}
+                              alt={`${effShot.id} Plano 1`}
                               className="h-full w-full object-cover"
                             />
                             <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
-                              {sIdx + 1} {sq.catalogId ? `#${sq.catalogId}` : ''}
+                              1 {sequenceOptions[0].catalogId ? `#${sequenceOptions[0].catalogId}` : ''}
                             </span>
                           </div>
-                        ))}
-                      </div>
-                    )
-                  ) : (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={primaryOpt?.src || ''}
-                      alt={effShot.title}
-                      className="h-full w-full object-cover"
-                    />
-                  )}
-
-                  {isSequence && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#FFE09A] backdrop-blur">
-                      <Layers className="h-3.5 w-3.5 text-[#FFC557]" />
-                      {sequenceOptions.length} planos
-                    </span>
-                  )}
-                </div>
-
-                {/* Details matching Storyboard Card with Scene Color Accent */}
-                <div className="space-y-4 p-5 sm:p-6">
-                  <div>
-                    <h3 className="text-xl font-bold text-white">{effShot.title}</h3>
-                    <div
-                      className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-4 py-3 text-base font-medium italic leading-relaxed text-white sm:text-lg`}
-                    >
-                      {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
-                        <div className="space-y-1.5">
-                          {effShot.scriptBeats.map((beat, bIdx) => (
-                            <div key={bIdx} className="flex items-start gap-2">
-                              <span
-                                className={`mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold not-italic ${th.badgeBg}`}
+                          <div className="grid grid-cols-2 gap-[3px]">
+                            {[sequenceOptions[1], sequenceOptions[2]].map((sq, sIdx) => (
+                              <div
+                                key={sq.id}
+                                className="relative aspect-video w-full overflow-hidden bg-black"
                               >
-                                {bIdx + 1}
-                              </span>
-                              <span>{beat}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        effShot.scriptLine
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
-                    {effShot.visualAction}
-                  </p>
-
-                  {/* Clickable Locations + Gráficos / Editor */}
-                  <div className="grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs text-zinc-300 md:grid-cols-2">
-                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-                      {locEntries.length > 1 ? (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-1.5 font-semibold text-white">
-                            <MapPin className={`h-3.5 w-3.5 ${th.accentText}`} />
-                            <span>Locaciones ({locEntries.length}):</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {locEntries.map((le) => (
-                              <a
-                                key={le.locId}
-                                href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
-                              >
-                                <span>{le.label}</span>
-                                <span className="font-mono text-[10px] text-[#FFC557]">
-                                  #{le.ids.join(',')}
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={sq.src}
+                                  alt={`${effShot.id} Plano ${sIdx + 2}`}
+                                  className="h-full w-full object-cover"
+                                />
+                                <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                                  {sIdx + 2} {sq.catalogId ? `#${sq.catalogId}` : ''}
                                 </span>
-                                <ExternalLink className="h-2.5 w-2.5 opacity-70" />
-                              </a>
+                              </div>
                             ))}
                           </div>
                         </div>
                       ) : (
-                        <a
-                          href={`${STORYBOARD_META.catalogHref}${
-                            locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
-                          }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group/loc flex items-start gap-1.5 transition"
-                        >
-                          <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
-                          <span className="flex-1">
-                            <strong className="text-white">Locación:</strong>{' '}
-                            <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
-                              {effShot.locationName}
-                            </span>
-                          </span>
-                          <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
-                        </a>
-                      )}
+                        <div className="grid h-full w-full grid-cols-2 gap-[3px] bg-black">
+                          {sequenceOptions.map((sq, sIdx) => (
+                            <div
+                              key={sq.id}
+                              className="relative h-full w-full overflow-hidden bg-black"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={sq.src}
+                                alt={`${effShot.id} Plano ${sIdx + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                                {sIdx + 1} {sq.catalogId ? `#${sq.catalogId}` : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )
+                    ) : (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={primaryOpt?.src || ''}
+                        alt={effShot.title}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+
+                    {isSequence && (
+                      <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#FFC557]/45 bg-black/80 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#FFE09A] backdrop-blur">
+                        <Layers className="h-3.5 w-3.5 text-[#FFC557]" />
+                        {sequenceOptions.length} planos
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Enlarged Details with Scene Color Accents */}
+                  <div className="space-y-4 p-5 sm:p-6">
+                    <div>
+                      <h3 className="text-xl font-bold text-white sm:text-2xl">{effShot.title}</h3>
+                      <div
+                        className={`mt-2.5 rounded-xl border ${th.wrapperBorder} border-l-[3px] ${th.quoteBorder} bg-white/[0.04] px-4 py-3 text-base font-medium italic leading-relaxed text-white sm:text-lg`}
+                      >
+                        {isSequence && effShot.scriptBeats && effShot.scriptBeats.length > 1 ? (
+                          <div className="space-y-1.5">
+                            {effShot.scriptBeats.map((beat, bIdx) => (
+                              <div key={bIdx} className="flex items-start gap-2">
+                                <span
+                                  className={`mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold not-italic ${th.badgeBg}`}
+                                >
+                                  {bIdx + 1}
+                                </span>
+                                <span>{beat}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          effShot.scriptLine
+                        )}
+                      </div>
                     </div>
 
-                    {/* Static Gráficos / Editor */}
-                    <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] p-3 text-xs">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
-                        <Wand2 className="h-3 w-3" />
-                        <span>Gráficos / Editor</span>
+                    <p className="text-sm leading-relaxed text-zinc-200 sm:text-[15px]">
+                      {effShot.visualAction}
+                    </p>
+
+                    {/* Clickable Locations + Gráficos / Editor */}
+                    <div className="grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs text-zinc-300 md:grid-cols-2">
+                      <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                        {locEntries.length > 1 ? (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1.5 font-semibold text-white">
+                              <MapPin className={`h-3.5 w-3.5 ${th.accentText}`} />
+                              <span>Locaciones ({locEntries.length}):</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {locEntries.map((le) => (
+                                <a
+                                  key={le.locId}
+                                  href={`${STORYBOARD_META.catalogHref}?focus=${le.ids.join(',')}#${le.locId}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/12 hover:text-[#FFE09A]"
+                                >
+                                  <span>{le.label}</span>
+                                  <span className="font-mono text-[10px] text-[#FFC557]">
+                                    #{le.ids.join(',')}
+                                  </span>
+                                  <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <a
+                            href={`${STORYBOARD_META.catalogHref}${
+                              locEntries[0]?.ids.length ? `?focus=${locEntries[0].ids.join(',')}` : ''
+                            }#${locEntries[0]?.locId || effShot.catalogSectionId || ''}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group/loc flex items-start gap-1.5 transition"
+                          >
+                            <MapPin className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${th.accentText}`} />
+                            <span className="flex-1">
+                              <strong className="text-white">Locación:</strong>{' '}
+                              <span className="text-zinc-200 underline decoration-white/25 underline-offset-2 group-hover/loc:text-[#FFE09A]">
+                                {effShot.locationName}
+                              </span>
+                            </span>
+                            <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-zinc-500 group-hover/loc:text-[#FFC557]" />
+                          </a>
+                        )}
                       </div>
-                      <p className="mt-1 whitespace-pre-line leading-relaxed text-violet-100">
-                        {getEffectiveEditorNote(rawShot)}
-                      </p>
+
+                      <div className="rounded-xl border border-violet-400/25 bg-violet-500/[0.09] p-3 text-xs">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                          <Wand2 className="h-3 w-3" />
+                          <span>Gráficos / Editor</span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-line leading-relaxed text-violet-100">
+                          {getEffectiveEditorNote(rawShot)}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Action Footer: Aprobar + Take Editor */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121420] px-5 py-3.5 sm:px-6">
-                <div className="flex items-center gap-2">
+                {/* Action Footer: Aprobar + Keyboard Hint + Take Editor */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#121420] px-5 py-3.5 sm:px-6">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSetApproval(
+                          rawShot.id,
+                          status === 'approved' ? 'pending' : 'approved'
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                        status === 'approved'
+                          ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                          : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-200'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSetApproval(
+                          rawShot.id,
+                          status === 'changes' ? 'pending' : 'changes'
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                        status === 'changes'
+                          ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
+                          : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
+                      }`}
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      <span>{status === 'changes' ? 'Con ajuste' : 'Marcar ajuste'}</span>
+                    </button>
+                  </div>
+
+                  <span className="hidden font-mono text-[11px] text-zinc-500 md:inline">
+                    ← → para recorrer tomas · Esc para cerrar
+                  </span>
+
                   <button
                     type="button"
-                    onClick={() =>
-                      handleSetApproval(
-                        rawShot.id,
-                        status === 'approved' ? 'pending' : 'approved'
-                      )
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
-                      status === 'approved'
-                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                        : 'border-white/12 bg-white/[0.04] text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-200'
-                    }`}
+                    onClick={() => {
+                      setScriptPreviewShotId(null);
+                      openCatalogPickerForShot(rawShot, 'planos');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-bold text-[#111428] shadow transition hover:brightness-105 cursor-pointer"
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{status === 'approved' ? 'Aprobada' : 'Aprobar'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSetApproval(
-                        rawShot.id,
-                        status === 'changes' ? 'pending' : 'changes'
-                      )
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                      status === 'changes'
-                        ? 'border-[#FFC557]/60 bg-[#FFC557]/20 text-[#FFE09A]'
-                        : 'border-white/12 bg-white/[0.04] text-zinc-300 hover:border-[#FFC557]/40 hover:text-[#FFE09A]'
-                    }`}
-                  >
-                    <Flag className="h-3.5 w-3.5" />
-                    <span>{status === 'changes' ? 'Con ajuste' : 'Marcar ajuste'}</span>
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Take Editor</span>
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScriptPreviewShotId(null);
-                    openCatalogPickerForShot(rawShot, 'planos');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] px-4 py-2 text-xs font-bold text-[#111428] shadow transition hover:brightness-105 cursor-pointer"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Take Editor</span>
-                </button>
               </div>
+
+              {/* FLOATING RIGHT ARROW */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScriptPreviewShotId(nextShot.id);
+                }}
+                aria-label="Siguiente toma (Flecha derecha)"
+                title={`Siguiente: ${nextShot.id} (→)`}
+                className="fixed right-2 top-1/2 z-30 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-[#0B0D14]/90 text-white shadow-2xl backdrop-blur transition hover:scale-105 hover:border-[#FFC557] hover:bg-[#FFC557] hover:text-[#111428] sm:static sm:translate-y-0 sm:h-11 sm:w-11 shrink-0 cursor-pointer"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+
+              {/* RIGHT SIDE-PEEK CARD (Next Toma — clickable!) */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setScriptPreviewShotId(nextShot.id);
+                }}
+                title={`Ir a siguiente toma (${nextShot.id})`}
+                className={`hidden xl:flex w-[250px] shrink-0 flex-col overflow-hidden rounded-3xl border ${nextTh.wrapperBorder} bg-[#0E1018]/90 text-left opacity-45 scale-[0.93] shadow-xl transition-all duration-300 hover:opacity-85 hover:scale-[0.97] cursor-pointer`}
+              >
+                <div className="relative aspect-video w-full overflow-hidden bg-black">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={nextThumb}
+                    alt={nextEff.id}
+                    className="h-full w-full object-cover"
+                  />
+                  <span
+                    className={`absolute top-2 left-2 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${nextTh.badgeBg}`}
+                  >
+                    {nextScene?.number}
+                  </span>
+                  <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FFC557]">
+                    {nextEff.id}
+                  </span>
+                </div>
+                <div className="space-y-1.5 p-3.5">
+                  <div className="line-clamp-2 text-xs font-bold text-white">{nextEff.title}</div>
+                  <p className="line-clamp-3 text-[11px] italic leading-snug text-zinc-400">
+                    {nextEff.scriptLine}
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
         );
@@ -7160,7 +7228,7 @@ export default function Zinc75StoryboardClient() {
                   className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                    <span className="rounded border border-zinc-800 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-zinc-950">
                       {day.day}
                     </span>
                     <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
@@ -7201,7 +7269,7 @@ export default function Zinc75StoryboardClient() {
                   className="print-keep-together rounded-xl border border-zinc-300 bg-white p-4"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                    <span className="rounded border border-zinc-800 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-zinc-950">
                       {day.day}
                     </span>
                     <h3 className="text-[13px] font-bold text-zinc-950">{day.title}</h3>
@@ -7245,7 +7313,7 @@ export default function Zinc75StoryboardClient() {
                     Bloque 02 · Día de respaldo y contingencia (opcional)
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#111428] px-2.5 py-0.5 text-[11px] font-bold text-[#FFC557]">
+                    <span className="rounded border border-zinc-800 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-zinc-950">
                       {day.day}
                     </span>
                     <h3 className="text-[13.5px] font-bold text-zinc-950">{day.title}</h3>

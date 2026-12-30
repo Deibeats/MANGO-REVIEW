@@ -200,6 +200,34 @@ export default function ReviewWorkspace({
   const [techInfo, setTechInfo] = useState<MediaTechInfo | null>(null);
   const [videoDimensions, setVideoDimensions] = useState<{ w: number; h: number } | null>(null);
   const [showInfoModal, setShowInfoModal] = useState(false);
+  const [infoHoverOpen, setInfoHoverOpen] = useState(false);
+  const infoHoverTimerRef = useRef<number | null>(null);
+
+  const handleInfoEnter = useCallback(() => {
+    if (infoHoverTimerRef.current !== null) {
+      window.clearTimeout(infoHoverTimerRef.current);
+      infoHoverTimerRef.current = null;
+    }
+    setInfoHoverOpen(true);
+  }, []);
+
+  const handleInfoLeave = useCallback(() => {
+    if (infoHoverTimerRef.current !== null) {
+      window.clearTimeout(infoHoverTimerRef.current);
+    }
+    infoHoverTimerRef.current = window.setTimeout(() => {
+      setInfoHoverOpen(false);
+      infoHoverTimerRef.current = null;
+    }, 200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (infoHoverTimerRef.current !== null) {
+        window.clearTimeout(infoHoverTimerRef.current);
+      }
+    };
+  }, []);
 
   // Image & PDF state
   const [zoom, setZoom] = useState(1);
@@ -767,7 +795,92 @@ export default function ReviewWorkspace({
                 <span className="text-zinc-500">/</span>
                 <span className="truncate text-zinc-300">{asset.project_name}</span>
               </div>
-              <h1 className="text-sm sm:text-base font-bold text-white truncate">{asset.title}</h1>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="text-sm sm:text-base font-bold text-white truncate">{asset.title}</h1>
+                {currentVersion && (
+                  <div
+                    className="relative shrink-0"
+                    onMouseEnter={handleInfoEnter}
+                    onMouseLeave={handleInfoLeave}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInfoHoverOpen(false);
+                        setShowInfoModal(true);
+                      }}
+                      aria-label="Ver ficha técnica del archivo"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-zinc-300 transition hover:border-[#FFC557]/60 hover:bg-[#FFC557]/15 hover:text-[#FFC557] cursor-pointer"
+                    >
+                      <Info className="h-3 w-3" />
+                    </button>
+
+                    {/* Floating Hover Info Bubble (instant glance without opening full modal) */}
+                    {infoHoverOpen && !showInfoModal && (
+                      <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-auto top-16 sm:top-full sm:mt-2 sm:w-80 rounded-2xl border border-white/15 bg-[#12162A]/98 p-3.5 shadow-2xl backdrop-blur-xl z-50 text-left">
+                        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                            <Info className="h-3.5 w-3.5 text-[#FFC557]" />
+                            <span>Ficha técnica · {currentVersion.label}</span>
+                          </span>
+                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                            {techInfo?.container || asset.media_type.toUpperCase()}
+                          </span>
+                        </div>
+
+                        <div className="mt-2.5 space-y-1.5 text-[11.5px]">
+                          <div className="truncate font-mono text-[11px] text-zinc-300" title={currentVersion.original_filename}>
+                            {currentVersion.original_filename}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 pt-1">
+                            {(techInfo?.width || videoDimensions?.w) && (
+                              <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
+                                <div className="text-[9.5px] uppercase tracking-wider text-zinc-400">Resolución</div>
+                                <div className="font-mono text-xs font-semibold text-white">
+                                  {techInfo?.width || videoDimensions?.w}×{techInfo?.height || videoDimensions?.h}
+                                </div>
+                              </div>
+                            )}
+                            {asset.media_type === 'video' && (
+                              <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
+                                <div className="text-[9.5px] uppercase tracking-wider text-zinc-400">FPS / Duración</div>
+                                <div className="font-mono text-xs font-semibold text-[#FFC557]">
+                                  {displayFpsLabel} · {formatTimecode(techInfo?.durationSec || duration || 0)}
+                                </div>
+                              </div>
+                            )}
+                            <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
+                              <div className="text-[9.5px] uppercase tracking-wider text-zinc-400">Peso</div>
+                              <div className="font-mono text-xs font-semibold text-white">
+                                {formatBytes(currentVersion.file_size)}
+                              </div>
+                            </div>
+                            {asset.media_type === 'video' && (
+                              <div className="rounded-lg bg-white/[0.04] px-2 py-1.5">
+                                <div className="text-[9.5px] uppercase tracking-wider text-zinc-400">Bitrate / Códec</div>
+                                <div className="truncate font-mono text-[11px] font-semibold text-zinc-200">
+                                  {formatBitrate(
+                                    techInfo?.totalBitrateBps ||
+                                      ((techInfo?.durationSec || duration) > 0
+                                        ? Math.round((currentVersion.file_size * 8) / (techInfo?.durationSec || duration))
+                                        : null)
+                                  )}
+                                  {techInfo?.videoCodec ? ` · ${techInfo.videoCodec}` : ''}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-1 text-[10.5px] text-zinc-400">
+                            Clic en <strong className="text-zinc-200">i</strong> para ficha completa
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -903,18 +1016,6 @@ export default function ReviewWorkspace({
                 </div>
               )}
             </div>
-          )}
-
-          {/* Info button */}
-          {currentVersion && (
-            <button
-              onClick={() => setShowInfoModal(true)}
-              title="Ver información técnica del archivo"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 hover:text-[#FFC557] transition cursor-pointer shrink-0"
-            >
-              <Info className="w-4 h-4 text-[#FFC557]" />
-              <span>Info</span>
-            </button>
           )}
 
           {/* Client Preview toggle (Studio only) */}
