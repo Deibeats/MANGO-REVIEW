@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Clapperboard,
   Clock,
   Cloud,
   Copy,
@@ -26,6 +27,7 @@ import {
   Info,
   Layers,
   Loader2,
+  Lock,
   MapPin,
   MessageSquare,
   MousePointerClick,
@@ -42,7 +44,6 @@ import {
   Shield,
   SkipBack,
   SkipForward,
-  Sparkles,
   Square,
   Trash2,
   Undo2,
@@ -489,6 +490,15 @@ export default function ReviewWorkspace({
   const [aiScriptText, setAiScriptText] = useState('');
   const [aiCustomInstruction, setAiCustomInstruction] = useState('');
   const [aiRunning, setAiRunning] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{
+    phase?: string;
+    step: number;
+    totalSteps: number;
+    label: string;
+    detail?: string;
+    percent: number;
+  } | null>(null);
+  const [aiElapsedSec, setAiElapsedSec] = useState(0);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiRules, setAiRules] = useState<AiReviewRule[]>([]);
@@ -529,11 +539,46 @@ export default function ReviewWorkspace({
     }
   }, [isStudio, loadAiRules]);
 
+  // Lock navigation / warn before closing tab + live elapsed timer while Director QC is running
+  useEffect(() => {
+    if (!aiRunning) {
+      setAiElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setAiElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [aiRunning]);
+
   const handleRunAiReview = async () => {
     if (!currentVersion || aiRunning) return;
     setAiRunning(true);
     setAiError(null);
     setAiSummary(null);
+    setAiProgress({
+      phase: 'downloading',
+      step: 1,
+      totalSteps: 5,
+      label: 'Conectando con Director QC',
+      detail: 'Preparando sesión segura y cargando tu memoria de criterio…',
+      percent: 6,
+    });
+
+    let completed = false;
+    let failed = false;
+
     try {
       const res = await fetch(
         `/api/versions/${encodeURIComponent(currentVersion.id)}/ai-review`,
@@ -548,28 +593,96 @@ export default function ReviewWorkspace({
           }),
         }
       );
-      const data = (await res.json().catch(() => ({}))) as {
-        summary?: string;
-        findingsCount?: number;
-        comments?: ReviewComment[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setAiError(data.error || 'No se pudo completar el análisis con Gemini.');
+
+      const contentType = res.headers.get('content-type') || '';
+
+      if (!res.ok || !contentType.includes('application/x-ndjson') || !res.body) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setAiError(data.error || `No se pudo iniciar Director QC (código ${res.status}).`);
+        failed = true;
         return;
       }
-      if (Array.isArray(data.comments)) {
-        setComments(data.comments);
-      } else {
-        await loadComments(currentVersion.id);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const processLine = async (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) return;
+        let event: Record<string, unknown>;
+        try {
+          event = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (event.type === 'progress') {
+          setAiProgress({
+            phase: typeof event.phase === 'string' ? event.phase : undefined,
+            step: typeof event.step === 'number' ? event.step : 1,
+            totalSteps: typeof event.totalSteps === 'number' ? event.totalSteps : 5,
+            label: typeof event.label === 'string' ? event.label : 'Procesando entrega…',
+            detail: typeof event.detail === 'string' ? event.detail : undefined,
+            percent: typeof event.percent === 'number' ? event.percent : 15,
+          });
+        } else if (event.type === 'done') {
+          completed = true;
+          setAiProgress({
+            phase: 'saving',
+            step: 5,
+            totalSteps: 5,
+            label: 'Análisis completado',
+            detail: `${Number(event.findingsCount ?? 0)} hallazgo(s) guardados en borrador privado`,
+            percent: 100,
+          });
+          if (Array.isArray(event.comments)) {
+            setComments(event.comments as ReviewComment[]);
+          } else {
+            await loadComments(currentVersion.id);
+          }
+          setAiSummary(
+            typeof event.summary === 'string' && event.summary
+              ? event.summary
+              : 'Análisis completado.'
+          );
+          setFilterTab('open');
+          showToast(
+            `Director QC generó ${Number(event.findingsCount ?? 0)} borrador(es) privados para tu visto bueno`
+          );
+        } else if (event.type === 'error') {
+          failed = true;
+          setAiError(
+            typeof event.error === 'string' && event.error
+              ? event.error
+              : 'Error inesperado durante el análisis de Director QC.'
+          );
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          await processLine(line);
+        }
       }
-      setAiSummary(data.summary || 'Análisis completado.');
-      setFilterTab('open');
-      showToast(
-        `Gemini generó ${data.findingsCount ?? 0} borrador(es) privados para tu visto bueno`
-      );
+      if (buffer.trim()) {
+        await processLine(buffer);
+      }
+
+      if (!completed && !failed) {
+        // Connection closed early; refresh comments in case drafts finished saving on server
+        await loadComments(currentVersion.id);
+        setAiError(
+          'La conexión se cerró antes de recibir el resumen final. Recargamos el timeline por si los borradores ya se guardaron; si no aparecen, vuelve a ejecutar Director QC.'
+        );
+      }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Gemini.');
+      setAiError(err instanceof Error ? err.message : 'Error de red al conectar con Director QC.');
     } finally {
       setAiRunning(false);
     }
@@ -1260,24 +1373,25 @@ export default function ReviewWorkspace({
             </div>
           )}
 
-          {/* Analyze with Gemini AI (Studio only — NEVER shown in client view) */}
+          {/* Director QC (Studio only — NEVER shown in client view) */}
           {effectiveStudio && currentVersion && (
             <button
               type="button"
+              disabled={aiRunning}
               onClick={() => {
                 setAiError(null);
                 setShowAiModal(true);
                 loadAiRules();
               }}
-              title="Analizar entrega con Gemini AI usando tus reglas y criterio aprendido"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-violet-600/30 to-fuchsia-600/25 hover:from-violet-600/45 hover:to-fuchsia-600/40 border border-violet-400/45 text-xs sm:text-sm font-semibold text-violet-100 transition cursor-pointer whitespace-nowrap shrink-0"
+              title="Director QC · Revisión audiovisual automatizada con tu memoria de criterio MANGOAMARGO"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-[#12162A] hover:bg-[#1A203B] border border-[#FFC557]/45 hover:border-[#FFC557] text-xs sm:text-sm font-semibold text-white shadow-sm transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {aiRunning ? (
                 <Loader2 className="w-4 h-4 text-[#FFC557] animate-spin" />
               ) : (
-                <Sparkles className="w-4 h-4 text-[#FFC557]" />
+                <Clapperboard className="w-4 h-4 text-[#FFC557]" />
               )}
-              <span>{aiRunning ? 'Analizando…' : 'Analizar con IA'}</span>
+              <span className="tracking-tight">{aiRunning ? 'Director QC…' : 'Director QC'}</span>
               {aiDraftCount > 0 && (
                 <span className="rounded-full bg-[#FFC557] px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#111428]">
                   {aiDraftCount}
@@ -1781,21 +1895,21 @@ export default function ReviewWorkspace({
 
           {/* COMMENTS FEED */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
-            {/* Private AI Drafts Banner (Studio only) */}
+            {/* Private Director QC Drafts Banner (Studio only) */}
             {effectiveStudio && aiDraftCount > 0 && (
-              <div className="rounded-2xl border border-violet-400/35 bg-gradient-to-r from-violet-600/18 to-fuchsia-600/12 p-3 space-y-2">
+              <div className="rounded-2xl border border-[#FFC557]/35 bg-gradient-to-r from-[#171C33] to-[#12162A] p-3 space-y-2 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-100">
-                    <Sparkles className="w-3.5 h-3.5 text-[#FFC557]" />
-                    {aiDraftCount} borrador(es) IA privados
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                    <Clapperboard className="w-3.5 h-3.5 text-[#FFC557]" />
+                    {aiDraftCount} borrador(es) Director QC
                   </span>
-                  <span className="text-[10.5px] text-violet-300">Solo tú los ves</span>
+                  <span className="text-[10.5px] text-[#FFC557]/85 font-medium">Solo tú los ves</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handlePublishAllAiDrafts}
-                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-xs font-semibold py-1.5 transition cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-[#FFC557] hover:bg-[#ffd075] text-[#111428] text-xs font-bold py-1.5 transition cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" /> Publicar todos
                   </button>
@@ -1837,8 +1951,8 @@ export default function ReviewWorkspace({
                     className={`rounded-2xl border p-4 transition cursor-pointer ${
                       isDraft
                         ? isActive
-                          ? 'bg-[#1D1734] border-violet-400 shadow-lg shadow-violet-500/20'
-                          : 'bg-[#17132B] border-violet-400/40 hover:border-violet-400/75'
+                          ? 'bg-[#171D35] border-[#FFC557] shadow-lg shadow-[#FFC557]/10'
+                          : 'bg-[#12162A] border-[#FFC557]/35 hover:border-[#FFC557]/70'
                         : isActive
                           ? 'bg-[#1A1E2B] border-amber-500/70 shadow-lg shadow-amber-500/10'
                           : comment.resolved
@@ -1852,14 +1966,14 @@ export default function ReviewWorkspace({
                         <span
                           className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
                             isDraft
-                              ? 'bg-violet-500 text-white'
+                              ? 'bg-[#FFC557]/15 text-[#FFC557] border border-[#FFC557]/50'
                               : comment.resolved
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                 : 'bg-amber-500 text-black'
                           }`}
                         >
                           {isDraft ? (
-                            <Sparkles className="w-3.5 h-3.5" />
+                            <Clapperboard className="w-3.5 h-3.5" />
                           ) : (
                             comment.pin_number ?? getInitials(comment.author_name)
                           )}
@@ -1870,7 +1984,7 @@ export default function ReviewWorkspace({
                               {comment.author_name}
                             </span>
                             {isDraft ? (
-                              <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-violet-500/30 border border-violet-400/40 text-violet-200">
+                              <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#FFC557]/15 border border-[#FFC557]/35 text-[#FFC557]">
                                 Borrador privado
                               </span>
                             ) : (
@@ -1958,7 +2072,7 @@ export default function ReviewWorkspace({
                           rows={3}
                           value={editingDraftBody}
                           onChange={(e) => setEditingDraftBody(e.target.value)}
-                          className="w-full rounded-xl bg-[#0B0D12] border border-violet-400/50 p-2.5 text-sm text-white focus:outline-none focus:border-[#FFC557]"
+                          className="w-full rounded-xl bg-[#0B0D12] border border-[#FFC557]/45 p-2.5 text-sm text-white focus:outline-none focus:border-[#FFC557]"
                         />
                         <div className="flex items-center justify-end gap-2">
                           <button
@@ -1990,11 +2104,11 @@ export default function ReviewWorkspace({
                       </p>
                     )}
 
-                    {/* Private AI Draft Approval Bar */}
+                    {/* Private Director QC Draft Approval Bar */}
                     {isDraft && !isEditingThisDraft && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="mt-3 pt-2.5 border-t border-violet-400/20 flex flex-wrap items-center gap-1.5"
+                        className="mt-3 pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-1.5"
                       >
                         <button
                           type="button"
@@ -2127,8 +2241,8 @@ export default function ReviewWorkspace({
                                 setLearnRuleCategory(comment.ai_category || 'General');
                                 setLearnRuleScope(asset.client_id ? 'client' : 'global');
                               }}
-                              title="Guardar este comentario como criterio aprendido para que la IA revise futuros videos igual que tú"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-violet-300/85 hover:text-violet-200 cursor-pointer"
+                              title="Guardar este comentario como criterio aprendido para que Director QC revise futuros videos igual que tú"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#FFC557]/80 hover:text-[#FFC557] cursor-pointer"
                             >
                               <Brain className="w-3.5 h-3.5" /> Recordar criterio
                             </button>
@@ -2701,7 +2815,7 @@ export default function ReviewWorkspace({
         </div>
       )}
 
-      {/* MODAL: AI VIDEO QA REVIEW & LEARNING CRITERIA MEMORY (STUDIO ONLY) */}
+      {/* MODAL: DIRECTOR QC & LEARNING CRITERIA MEMORY (STUDIO ONLY) */}
       {showAiModal && effectiveStudio && currentVersion && (
         <div
           onClick={() => !aiRunning && setShowAiModal(false)}
@@ -2709,14 +2823,14 @@ export default function ReviewWorkspace({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden rounded-2xl bg-[#131629] border border-violet-400/30 shadow-2xl"
+            className="w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden rounded-2xl bg-[#0F1222] border border-[#FFC557]/25 shadow-2xl"
           >
             {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#181C34] px-5 py-4">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#15192E] px-5 py-4">
               <div>
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                  <Sparkles className="w-4 h-4 text-violet-300" />
-                  <span>Revisión Inteligente · Gemini AI</span>
+                  <Clapperboard className="w-4 h-4 text-[#FF6F57]" />
+                  <span>MANGO Director QC · Revisión Inteligente</span>
                 </div>
                 <h2 className="text-lg font-bold text-white mt-0.5">
                   {asset.title} · {currentVersion.label}
@@ -2735,19 +2849,19 @@ export default function ReviewWorkspace({
               </button>
             </div>
 
-            {/* 2 Clean Tabs: Analizar entrega | Memoria de criterio */}
-            <div className="grid grid-cols-2 gap-1.5 bg-[#0F1222] px-5 py-2.5 border-b border-white/10">
+            {/* 2 Clean Tabs: Director QC | Memoria de criterio */}
+            <div className="grid grid-cols-2 gap-1.5 bg-[#0B0E1B] px-5 py-2.5 border-b border-white/10">
               <button
                 type="button"
                 onClick={() => setAiModalTab('analyze')}
                 className={`inline-flex items-center justify-center gap-2 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   aiModalTab === 'analyze'
-                    ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                    ? 'bg-[#1A203B] text-[#FFC557] border border-[#FFC557]/40 shadow-sm'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent'
                 }`}
               >
-                <Sparkles className="w-4 h-4" />
-                <span>Analizar entrega</span>
+                <Clapperboard className="w-4 h-4" />
+                <span>Ejecutar QC</span>
               </button>
               <button
                 type="button"
@@ -2758,7 +2872,7 @@ export default function ReviewWorkspace({
                 className={`inline-flex items-center justify-center gap-2 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
                   aiModalTab === 'rules'
                     ? 'bg-[#FFC557] text-[#111428] shadow'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent'
                 }`}
               >
                 <Brain className="w-4 h-4" />
@@ -2777,7 +2891,7 @@ export default function ReviewWorkspace({
               {aiModalTab === 'analyze' ? (
                 <>
                   {/* Active calibration status */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-400/25 bg-violet-500/10 px-3.5 py-2.5 text-xs text-violet-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#15192E] px-3.5 py-2.5 text-xs text-zinc-200">
                     <span className="inline-flex items-center gap-2">
                       <Brain className="w-4 h-4 text-[#FFC557] shrink-0" />
                       <span>
@@ -2815,7 +2929,7 @@ export default function ReviewWorkspace({
                             }
                             className={`rounded-full border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                               on
-                                ? 'border-violet-400 bg-violet-500/25 text-white'
+                                ? 'border-[#FFC557]/60 bg-[#FFC557]/14 text-[#FFE6A8]'
                                 : 'border-white/12 bg-white/[0.03] text-zinc-400 hover:text-white'
                             }`}
                           >
@@ -2837,8 +2951,8 @@ export default function ReviewWorkspace({
                       disabled={aiRunning}
                       value={aiScriptText}
                       onChange={(e) => setAiScriptText(e.target.value)}
-                      placeholder="Pega aquí el guion aprobado si quieres que Gemini verifique palabra por palabra la locución y textos en pantalla..."
-                      className="w-full rounded-xl bg-[#0B0D18] border border-white/12 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400"
+                      placeholder="Pega aquí el guion aprobado si quieres que Director QC verifique palabra por palabra la locución y textos en pantalla..."
+                      className="w-full rounded-xl bg-[#090B14] border border-white/12 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#FFC557]"
                     />
                   </div>
 
@@ -2853,7 +2967,7 @@ export default function ReviewWorkspace({
                       value={aiCustomInstruction}
                       onChange={(e) => setAiCustomInstruction(e.target.value)}
                       placeholder="Ej. Pon especial atención al logo de los cascos y al volumen de la entrevista 2..."
-                      className="w-full rounded-xl bg-[#0B0D18] border border-white/12 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400"
+                      className="w-full rounded-xl bg-[#090B14] border border-white/12 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#FFC557]"
                     />
                   </div>
 
@@ -2894,26 +3008,17 @@ export default function ReviewWorkspace({
                       onClick={handleRunAiReview}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FF6F57] to-[#FFC557] text-[#111428] font-bold text-xs sm:text-sm shadow-lg transition hover:brightness-105 disabled:opacity-60 cursor-pointer"
                     >
-                      {aiRunning ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Analizando en Gemini (30–90 s)…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          <span>Iniciar análisis con Gemini</span>
-                        </>
-                      )}
+                      <Clapperboard className="w-4 h-4" />
+                      <span>Ejecutar Director QC</span>
                     </button>
                   </div>
                 </>
               ) : (
                 /* TAB 2: MEMORIA DE CRITERIO (GLOBAL + CLIENTE) */
                 <div className="space-y-4">
-                  <form onSubmit={handleAddAiRule} className="rounded-xl border border-white/12 bg-[#0B0D18] p-4 space-y-3">
+                  <form onSubmit={handleAddAiRule} className="rounded-xl border border-white/12 bg-[#090B14] p-4 space-y-3">
                     <div className="text-xs font-bold uppercase tracking-wider text-[#FFC557]">
-                      Enseñar nueva regla a la IA
+                      Enseñar nueva regla a Director QC
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
@@ -2962,7 +3067,7 @@ export default function ReviewWorkspace({
                     ) : aiRules.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-white/12 p-6 text-center text-xs text-zinc-400">
                         Todavía no has guardado reglas personalizadas. Agrega una arriba o haz clic en{' '}
-                        <strong className="text-violet-300">Recordar criterio</strong> en cualquiera de tus comentarios manuales.
+                        <strong className="text-[#FFC557]">Recordar criterio</strong> en cualquiera de tus comentarios manuales.
                       </div>
                     ) : (
                       aiRules.map((rule) => (
@@ -3008,6 +3113,129 @@ export default function ReviewWorkspace({
         </div>
       )}
 
+      {/* FULL-SCREEN LOCKED OVERLAY WHILE DIRECTOR QC IS RUNNING */}
+      {aiRunning && currentVersion && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Director QC analizando entrega"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[#060812]/92 backdrop-blur-xl p-4 select-none"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[#FFC557]/30 bg-[#0F1326]/95 p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.85)] space-y-6">
+            {/* Top Status & Elapsed Clock */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFC557]/30 bg-[#FFC557]/10 px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#FFC557]">
+                <Lock className="w-3 h-3" />
+                <span>Sesión protegida</span>
+              </span>
+              <span className="font-mono text-xs font-semibold text-zinc-300 bg-white/5 border border-white/10 rounded-full px-2.5 py-1">
+                {String(Math.floor(aiElapsedSec / 60)).padStart(2, '0')}:
+                {String(aiElapsedSec % 60).padStart(2, '0')}
+              </span>
+            </div>
+
+            {/* Reassuring Cinema Aperture Emblem Animation */}
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="relative flex items-center justify-center w-24 h-24">
+                <div className="absolute inset-0 rounded-full bg-[#FFC557]/12 blur-xl animate-pulse" />
+                <div
+                  className="absolute inset-1 rounded-full border border-[#FFC557]/35 border-t-[#FF6F57] animate-spin"
+                  style={{ animationDuration: '4.5s' }}
+                />
+                <div
+                  className="absolute inset-3 rounded-full border border-dashed border-[#FFC557]/30 animate-spin"
+                  style={{ animationDuration: '9s', animationDirection: 'reverse' }}
+                />
+                <div className="relative flex items-center justify-center w-14 h-14 rounded-2xl bg-[#151A33] border border-white/15 shadow-inner">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/brand/emblem-7.svg"
+                    alt="MANGOAMARGO"
+                    className="w-8 h-8 object-contain animate-pulse"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FFC557]">
+                  MANGO Director QC
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-white mt-0.5">
+                  {aiProgress?.label || 'Analizando entrega…'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 min-h-[1rem]">
+                  {aiProgress?.detail || `${asset.title} · ${currentVersion.label}`}
+                </p>
+              </div>
+            </div>
+
+            {/* Smooth Progress Bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono">
+                <span className="text-zinc-400">
+                  Paso {aiProgress?.step ?? 1} de {aiProgress?.totalSteps ?? 5}
+                </span>
+                <span className="font-bold text-[#FFC557]">
+                  {Math.min(99, Math.max(4, aiProgress?.percent ?? 8))}%
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FF6F57] via-[#FFC557] to-[#FFE29A] transition-all duration-700 ease-out"
+                  style={{ width: `${Math.min(99, Math.max(6, aiProgress?.percent ?? 8))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Live 5-Step Checklist */}
+            <div className="rounded-2xl border border-white/10 bg-[#0A0D1A]/80 p-3.5 space-y-2.5">
+              {[
+                { n: 1, title: 'Obteniendo archivo maestro' },
+                { n: 2, title: 'Transfiriendo a motor Gemini' },
+                { n: 3, title: 'Decodificando fotogramas y audio' },
+                { n: 4, title: 'Evaluando encuadre, audio y criterio MANGO' },
+                { n: 5, title: 'Guardando borradores privados' },
+              ].map((st) => {
+                const currentStep = aiProgress?.step ?? 1;
+                const done = currentStep > st.n;
+                const active = currentStep === st.n;
+                return (
+                  <div
+                    key={st.n}
+                    className={`flex items-center gap-2.5 text-xs transition ${
+                      done
+                        ? 'text-emerald-300'
+                        : active
+                          ? 'text-white font-semibold'
+                          : 'text-zinc-500'
+                    }`}
+                  >
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                      {done ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      ) : active ? (
+                        <span className="relative flex h-2.5 w-2.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#FFC557] opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#FFC557]" />
+                        </span>
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" />
+                      )}
+                    </span>
+                    <span className="truncate">{st.title}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Calm Reassurance Notice */}
+            <p className="text-[11px] text-center text-zinc-400 leading-relaxed">
+              No cierres ni recargues esta pestaña mientras termina el análisis. Si intentas salir, el navegador te pedirá confirmación para no interrumpir la sesión.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: 1-CLICK LEARN CRITERION FROM MANUAL COMMENT */}
       {learnModalComment && effectiveStudio && (
         <div
@@ -3017,15 +3245,15 @@ export default function ReviewWorkspace({
           <form
             onSubmit={handleSaveLearnFromComment}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[#14172C] border border-violet-400/35 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl bg-[#101426] border border-[#FFC557]/30 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-violet-300">
-                  <Brain className="w-4 h-4 text-[#FFC557]" /> Enseñar criterio a la IA
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFC557]">
+                  <Brain className="w-4 h-4 text-[#FF6F57]" /> Enseñar criterio a Director QC
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">
-                  La IA aplicará este criterio automáticamente en futuros videos.
+                  Director QC aplicará este criterio automáticamente en futuros videos.
                 </p>
               </div>
               <button

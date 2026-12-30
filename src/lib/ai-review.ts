@@ -21,6 +21,15 @@ export interface AiReviewResult {
   model: string;
 }
 
+export type AiProgressCallback = (event: {
+  phase: 'downloading' | 'uploading' | 'processing' | 'analyzing' | 'saving';
+  step: number;
+  totalSteps: number;
+  label: string;
+  detail?: string;
+  percent: number;
+}) => void;
+
 const DEFAULT_AI_REVIEW_MODEL = process.env.GEMINI_REVIEW_MODEL?.trim() || 'gemini-helium';
 
 const BASE_AGENCY_GUIDELINES = [
@@ -107,7 +116,7 @@ function buildReviewPrompt(input: {
   const clientRules = input.rules.filter((r) => Boolean(r.client_id));
 
   const lines: string[] = [
-    `Eres el Director de Control de Calidad (QA) audiovisual de la agencia MANGOAMARGO (David Blanco).`,
+    `Eres el Director de Control de Calidad (QC) audiovisual de la agencia MANGOAMARGO (David Blanco).`,
     `Vas a revisar la entrega "${input.asset.title}" (${input.version.label}, archivo: ${input.version.original_filename})`,
     `Cliente: ${input.asset.client_name || 'N/D'} | Proyecto: ${input.asset.project_name || 'N/D'} | Tipo: ${input.asset.media_type.toUpperCase()}.`,
   ];
@@ -190,6 +199,7 @@ export async function runGeminiMediaReview(input: {
     timestamp_sec: number | null;
     body: string;
   }>;
+  onProgress?: AiProgressCallback;
 }): Promise<AiReviewResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
   if (!apiKey) {
@@ -198,14 +208,33 @@ export async function runGeminiMediaReview(input: {
     );
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 240_000 } });
   const mimeType = normalizeMimeForGemini(input.version.mime_type, input.asset.media_type);
   const prompt = buildReviewPrompt(input);
+  const sizeMb = (input.version.file_size / (1024 * 1024)).toFixed(1);
+
+  input.onProgress?.({
+    phase: 'downloading',
+    step: 1,
+    totalSteps: 5,
+    label: 'Obteniendo archivo maestro desde la nube',
+    detail: `${input.version.original_filename} (${sizeMb} MB)`,
+    percent: 14,
+  });
 
   const { filePath, cleanup } = await materializeMediaToTempFile(input.version);
   let uploadedFileName: string | null = null;
 
   try {
+    input.onProgress?.({
+      phase: 'uploading',
+      step: 2,
+      totalSteps: 5,
+      label: 'Transfiriendo medio a Gemini',
+      detail: 'Subiendo de forma segura a los servidores de análisis…',
+      percent: 34,
+    });
+
     const uploaded = await ai.files.upload({
       file: filePath,
       config: {
@@ -223,7 +252,15 @@ export async function runGeminiMediaReview(input: {
     let fileState = uploaded.state;
     let polls = 0;
     while (fileState === 'PROCESSING' && polls < 45) {
-      await new Promise((r) => setTimeout(r, 2500));
+      input.onProgress?.({
+        phase: 'processing',
+        step: 3,
+        totalSteps: 5,
+        label: 'Decodificando fotogramas y pista de audio',
+        detail: `Preparando timeline en Gemini (${polls * 2}s)…`,
+        percent: Math.min(62, 46 + polls * 2),
+      });
+      await new Promise((r) => setTimeout(r, 2000));
       const info = await ai.files.get({ name: uploadedFileName });
       fileState = info.state;
       polls++;
@@ -232,12 +269,29 @@ export async function runGeminiMediaReview(input: {
       }
     }
     if (fileState === 'PROCESSING') {
-      throw new Error('El video tardó demasiado en procesarse en Gemini. Intenta nuevamente en un momento.');
+      throw new Error('El video tardó demasiado en procesarse en Gemini. Intenta con un archivo más ligero o vuelve a intentar.');
     }
+
+    input.onProgress?.({
+      phase: 'analyzing',
+      step: 4,
+      totalSteps: 5,
+      label: 'Evaluando encuadre, audio, ritmo y criterio MANGO',
+      detail: `Aplicando ${input.rules.length} regla(s) aprendidas + tus ejemplos previos…`,
+      percent: 76,
+    });
+
+    const videoRes =
+      input.version.duration_seconds && input.version.duration_seconds > 150 ? 'low' : 'medium';
 
     const mediaBlock =
       input.asset.media_type === 'video'
-        ? { type: 'video' as const, uri: uploaded.uri, mime_type: mimeType }
+        ? {
+            type: 'video' as const,
+            uri: uploaded.uri,
+            mime_type: mimeType,
+            resolution: videoRes as 'low' | 'medium',
+          }
         : input.asset.media_type === 'pdf'
           ? { type: 'document' as const, uri: uploaded.uri, mime_type: 'application/pdf' }
           : { type: 'image' as const, uri: uploaded.uri, mime_type: mimeType };
@@ -245,6 +299,9 @@ export async function runGeminiMediaReview(input: {
     const interaction = await ai.interactions.create({
       model: DEFAULT_AI_REVIEW_MODEL,
       store: false,
+      generation_config: {
+        thinking_level: 'low',
+      },
       input: [mediaBlock, { type: 'text', text: prompt }],
       response_format: {
         type: 'text',
@@ -278,7 +335,6 @@ export async function runGeminiMediaReview(input: {
       throw new Error('Gemini devolvió una respuesta vacía.');
     }
 
-    // Parse JSON cleanly even if wrapped in code fences
     const cleaned = rawText
       .replace(/^```json\s*/i, '')
       .replace(/^```\s*/i, '')
@@ -325,7 +381,7 @@ export async function runGeminiMediaReview(input: {
       .sort((a, b) => (a.timestamp_sec ?? 999999) - (b.timestamp_sec ?? 999999));
 
     return {
-      summary: (parsed.summary || 'Revisión completada por Gemini.').trim(),
+      summary: (parsed.summary || 'Revisión completada por Director QC.').trim(),
       findings,
       model: DEFAULT_AI_REVIEW_MODEL,
     };
