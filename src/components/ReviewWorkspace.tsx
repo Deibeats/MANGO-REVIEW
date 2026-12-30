@@ -80,11 +80,11 @@ const AI_FOCUS_PRESETS = [
   'Encuadre y rostros',
   'Acción y valor de toma',
   'Cámara, foco y movimiento',
-  'Ritmo y cortes',
-  'Audio y locución',
+  'Ritmo y duración (~2s / promedio)',
+  'Audio y nivel de voces',
+  'Ortografía en textos',
   'Color / S-Log3',
   'Marca, logos y EPP',
-  'Ortografía en textos',
 ];
 
 const AI_RULE_CATEGORIES = [
@@ -495,19 +495,32 @@ export default function ReviewWorkspace({
     'Encuadre y rostros',
     'Acción y valor de toma',
     'Cámara, foco y movimiento',
-    'Ritmo y cortes',
-    'Audio y locución',
+    'Ritmo y duración (~2s / promedio)',
+    'Audio y nivel de voces',
+    'Ortografía en textos',
     'Color / S-Log3',
   ]);
-  // In-app MANGOAMARGO confirmation dialog (replaces native browser confirm())
-  const [confirmDialog, setConfirmDialog] = useState<{
-    title: string;
-    message: string;
-    confirmLabel: string;
-    tone?: 'danger' | 'amber';
-    onConfirm: () => Promise<void> | void;
-  } | null>(null);
+  // Anchored speech-bubble confirmation popover (no full-screen dark backdrop)
+  const [confirmPopoverId, setConfirmPopoverId] = useState<string | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    if (!confirmPopoverId) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-confirm-bubble="true"]')) return;
+      setConfirmPopoverId(null);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmPopoverId(null);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [confirmPopoverId]);
   const [aiScriptText, setAiScriptText] = useState('');
   const [aiCustomInstruction, setAiCustomInstruction] = useState('');
   const [aiRunning, setAiRunning] = useState(false);
@@ -747,24 +760,22 @@ export default function ReviewWorkspace({
     }
   };
 
-  const handleDiscardAllAiDrafts = () => {
-    if (!currentVersion) return;
-    setConfirmDialog({
-      title: '¿Descartar todos los borradores?',
-      message: `Se eliminarán los ${aiDraftCount} borrador(es) privados de Director AI en ${currentVersion.label}. Tus comentarios publicados no se tocan.`,
-      confirmLabel: 'Sí, descartar todos',
-      tone: 'danger',
-      onConfirm: async () => {
-        const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/ai-review`, {
-          method: 'DELETE',
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { comments?: ReviewComment[] };
-          if (Array.isArray(data.comments)) setComments(data.comments);
-          showToast('Borradores de Director AI descartados');
-        }
-      },
-    });
+  const executeDiscardAllAiDrafts = async () => {
+    if (!currentVersion || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      const res = await fetch(`/api/versions/${encodeURIComponent(currentVersion.id)}/ai-review`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { comments?: ReviewComment[] };
+        if (Array.isArray(data.comments)) setComments(data.comments);
+        showToast('Borradores de Director AI descartados');
+      }
+      setConfirmPopoverId(null);
+    } finally {
+      setConfirmBusy(false);
+    }
   };
 
   const handleAddAiRule = async (e: React.FormEvent) => {
@@ -1030,25 +1041,21 @@ export default function ReviewWorkspace({
     }
   };
 
-  const handleDeleteComment = (comment: ReviewComment) => {
+  const executeDeleteComment = async (comment: ReviewComment) => {
+    if (confirmBusy) return;
     const isDraft = Boolean(comment.is_ai_draft);
-    const tc = comment.timestamp_sec != null ? ` (${formatTimecode(comment.timestamp_sec)})` : '';
-    setConfirmDialog({
-      title: isDraft ? '¿Descartar este borrador?' : '¿Eliminar este comentario?',
-      message: isDraft
-        ? `Esta nota privada de Director AI${tc} se quitará de tu lista de revisión.`
-        : `Se eliminará permanentemente el comentario de ${comment.author_name}${tc}.`,
-      confirmLabel: isDraft ? 'Sí, descartar' : 'Sí, eliminar',
-      tone: 'danger',
-      onConfirm: async () => {
-        const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
-        if (res.ok && currentVersion) {
-          if (activeCommentId === comment.id) setActiveCommentId(null);
-          await loadComments(currentVersion.id);
-          showToast(isDraft ? 'Borrador descartado' : 'Comentario eliminado');
-        }
-      },
-    });
+    setConfirmBusy(true);
+    try {
+      const res = await fetch(`/api/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
+      if (res.ok && currentVersion) {
+        if (activeCommentId === comment.id) setActiveCommentId(null);
+        await loadComments(currentVersion.id);
+        showToast(isDraft ? 'Borrador descartado' : 'Comentario eliminado');
+      }
+      setConfirmPopoverId(null);
+    } finally {
+      setConfirmBusy(false);
+    }
   };
 
   const handleStatusChange = (status: AssetStatus) => {
@@ -2005,13 +2012,45 @@ export default function ReviewWorkspace({
                   >
                     <Check className="w-3.5 h-3.5" /> Publicar todas
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDiscardAllAiDrafts}
-                    className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-rose-500/15 hover:text-rose-200 text-xs text-zinc-300 transition cursor-pointer"
-                  >
-                    Descartar
-                  </button>
+                  <div className="relative" data-confirm-bubble="true">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmPopoverId((cur) => (cur === 'all-drafts' ? null : 'all-drafts'))
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-rose-500/15 hover:text-rose-200 text-xs text-zinc-300 transition cursor-pointer"
+                    >
+                      Descartar
+                    </button>
+                    {confirmPopoverId === 'all-drafts' && (
+                      <div className="absolute right-0 top-full mt-2 z-40 w-56 rounded-xl border border-rose-400/35 bg-[#12162A] p-3 shadow-[0_14px_38px_rgba(0,0,0,0.75)]">
+                        {/* Speech-bubble pointer tail pointing UP to button */}
+                        <span className="pointer-events-none absolute -top-[6px] right-4 h-3 w-3 rotate-45 border-l border-t border-rose-400/35 bg-[#12162A]" />
+                        <p className="text-xs font-semibold text-white">
+                          ¿Descartar las {aiDraftCount} notas privadas?
+                        </p>
+                        <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={confirmBusy}
+                            onClick={() => setConfirmPopoverId(null)}
+                            className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/12 text-[11px] font-medium text-zinc-300 cursor-pointer"
+                          >
+                            No
+                          </button>
+                          <button
+                            type="button"
+                            disabled={confirmBusy}
+                            onClick={executeDiscardAllAiDrafts}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {confirmBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                            <span>Sí, descartar</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -2151,17 +2190,54 @@ export default function ReviewWorkspace({
                             )}
                           </button>
                           {effectiveStudio && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteComment(comment);
-                              }}
-                              title="Eliminar comentario"
-                              className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                            <div
+                              className="relative"
+                              data-confirm-bubble="true"
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmPopoverId((cur) =>
+                                    cur === comment.id ? null : comment.id
+                                  )
+                                }
+                                title="Eliminar comentario"
+                                className="p-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-500 hover:text-rose-400 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              {confirmPopoverId === comment.id && (
+                                <div className="absolute right-0 top-full mt-2 z-40 w-48 rounded-xl border border-rose-400/35 bg-[#12162A] p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.75)]">
+                                  {/* Speech-bubble pointer tail pointing UP to trash icon */}
+                                  <span className="pointer-events-none absolute -top-[6px] right-2.5 h-3 w-3 rotate-45 border-l border-t border-rose-400/35 bg-[#12162A]" />
+                                  <p className="text-xs font-semibold text-white">
+                                    ¿Eliminar comentario?
+                                  </p>
+                                  <div className="mt-2 flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={confirmBusy}
+                                      onClick={() => setConfirmPopoverId(null)}
+                                      className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/12 text-[11px] font-medium text-zinc-300 cursor-pointer"
+                                    >
+                                      No
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={confirmBusy}
+                                      onClick={() => executeDeleteComment(comment)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                                    >
+                                      {confirmBusy ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : null}
+                                      <span>Eliminar</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -2230,13 +2306,49 @@ export default function ReviewWorkspace({
                           >
                             <Pencil className="w-3 h-3" /> Editar
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteComment(comment)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" /> Descartar
-                          </button>
+                          <div className="relative" data-confirm-bubble="true">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmPopoverId((cur) =>
+                                  cur === comment.id ? null : comment.id
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> Descartar
+                            </button>
+                            {confirmPopoverId === comment.id && (
+                              <div className="absolute right-0 bottom-full mb-2.5 z-40 w-48 rounded-xl border border-rose-400/35 bg-[#12162A] p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.75)]">
+                                <p className="text-xs font-semibold text-white">
+                                  ¿Descartar esta nota?
+                                </p>
+                                <div className="mt-2 flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={confirmBusy}
+                                    onClick={() => setConfirmPopoverId(null)}
+                                    className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/12 text-[11px] font-medium text-zinc-300 cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={confirmBusy}
+                                    onClick={() => executeDeleteComment(comment)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                                  >
+                                    {confirmBusy ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : null}
+                                    <span>Descartar</span>
+                                  </button>
+                                </div>
+                                {/* Speech-bubble pointer tail pointing DOWN to Descartar button */}
+                                <span className="pointer-events-none absolute -bottom-[6px] right-5 h-3 w-3 rotate-45 border-r border-b border-rose-400/35 bg-[#12162A]" />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -3022,9 +3134,10 @@ export default function ReviewWorkspace({
                     </div>
                     {showDpGuide && (
                       <div className="pt-2 border-t border-white/10 text-[11.5px] text-zinc-300 space-y-1 leading-relaxed">
-                        <p>• <strong className="text-white">Gente y rostros:</strong> prioriza ver personas claras, sonrisas, miradas y acción real; detecta tomas muertas o cortes antes del momento bueno.</p>
+                        <p>• <strong className="text-white">Gente y rostros:</strong> prioriza personas claras, sonrisas, miradas y acción real; detecta tomas muertas o cortes antes del momento bueno.</p>
                         <p>• <strong className="text-white">Encuadre y cámara:</strong> señala cabezas cortadas, aire excesivo, movimientos bruscos de gimbal/paneo y desenfoque evidente.</p>
-                        <p>• <strong className="text-white">Anti-quisquilloso:</strong> ignora encimes breves de texto (&lt;1.5 s), no inventa subexposición leve ni critica transiciones/colores festivos.</p>
+                        <p>• <strong className="text-white">Ritmo inteligente (~2 s / promedio):</strong> mide el ritmo promedio del video y detecta planos demasiado largos que frenan la energía o flash frames (&lt;0.4 s).</p>
+                        <p>• <strong className="text-white">Audio parejo + ortografía real:</strong> vigila que todas las voces tengan volumen homogéneo sin perderse bajo la música y revisa ortografía/acentos sin ser quisquilloso con encimes breves (&lt;1.5 s) ni transiciones festivas.</p>
                       </div>
                     )}
                   </div>
@@ -3441,67 +3554,6 @@ export default function ReviewWorkspace({
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* IN-APP MANGOAMARGO CONFIRMATION MODAL (ZERO NATIVE CHROME POPUPS) */}
-      {confirmDialog && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !confirmBusy && setConfirmDialog(null)}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-[#060812]/82 backdrop-blur-md p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#12162A] p-5 sm:p-6 shadow-[0_24px_70px_rgba(0,0,0,0.85)] space-y-4"
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 flex items-center justify-center shrink-0">
-                <Trash2 className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-white leading-snug">
-                  {confirmDialog.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-zinc-300 mt-1 leading-relaxed">
-                  {confirmDialog.message}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={() => setConfirmDialog(null)}
-                className="px-4 py-2 rounded-xl border border-white/12 bg-white/[0.03] hover:bg-white/10 text-xs sm:text-sm font-medium text-zinc-200 transition cursor-pointer disabled:opacity-40"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={async () => {
-                  setConfirmBusy(true);
-                  try {
-                    await confirmDialog.onConfirm();
-                    setConfirmDialog(null);
-                  } finally {
-                    setConfirmBusy(false);
-                  }
-                }}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-50 ${
-                  confirmDialog.tone === 'amber'
-                    ? 'bg-[#FFC557] hover:bg-[#ffd075] text-[#111428]'
-                    : 'bg-rose-500 hover:bg-rose-400 text-white'
-                }`}
-              >
-                {confirmBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                <span>{confirmDialog.confirmLabel}</span>
-              </button>
-            </div>
-          </div>
         </div>
       )}
 
