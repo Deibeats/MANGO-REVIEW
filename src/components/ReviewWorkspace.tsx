@@ -331,6 +331,75 @@ export default function ReviewWorkspace({
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [snappedMarkerId, setSnappedMarkerId] = useState<string | null>(null);
 
+  // Mobile-optimized review UX (< lg): single-comment focus mode, fine finger pencil & harmonic keyboard handling
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [mobileCommentsMode, setMobileCommentsMode] = useState<'single' | 'all'>('single');
+  const [mobileKeyboardInset, setMobileKeyboardInset] = useState(0);
+  const mobileFeedAnchorRef = useRef<HTMLDivElement | null>(null);
+  const scrollBeforeKeyboardRef = useRef<number | null>(null);
+  const keyboardRestoreTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  // Track virtual mobile keyboard height smoothly via VisualViewport API
+  useEffect(() => {
+    if (!isMobileViewport) {
+      setMobileKeyboardInset(0);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const updateInset = () => {
+      const keyboardPx = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      setMobileKeyboardInset(keyboardPx > 90 ? keyboardPx : 0);
+    };
+    vv.addEventListener('resize', updateInset);
+    vv.addEventListener('scroll', updateInset);
+    return () => {
+      vv.removeEventListener('resize', updateInset);
+      vv.removeEventListener('scroll', updateInset);
+    };
+  }, [isMobileViewport]);
+
+  const handleMobileFieldFocus = useCallback(
+    (el: HTMLElement | null) => {
+      if (!isMobileViewport || !el) return;
+      if (keyboardRestoreTimerRef.current != null) {
+        window.clearTimeout(keyboardRestoreTimerRef.current);
+        keyboardRestoreTimerRef.current = null;
+      }
+      if (scrollBeforeKeyboardRef.current === null) {
+        scrollBeforeKeyboardRef.current = window.scrollY;
+      }
+      window.setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 220);
+    },
+    [isMobileViewport]
+  );
+
+  const restoreMobileScrollAfterKeyboard = useCallback(() => {
+    if (!isMobileViewport) return;
+    if (keyboardRestoreTimerRef.current != null) {
+      window.clearTimeout(keyboardRestoreTimerRef.current);
+    }
+    keyboardRestoreTimerRef.current = window.setTimeout(() => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      if (scrollBeforeKeyboardRef.current !== null) {
+        const targetTop = scrollBeforeKeyboardRef.current;
+        scrollBeforeKeyboardRef.current = null;
+        window.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+    }, 140);
+  }, [isMobileViewport]);
+
   // Media player state (Video)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -597,7 +666,7 @@ export default function ReviewWorkspace({
     setTimeout(() => composerRef.current?.focus(), 40);
   };
 
-  const handleSelectComment = (comment: ReviewComment) => {
+  const handleSelectComment = (comment: ReviewComment, scrollToMobileCard = false) => {
     setActiveCommentId(comment.id);
     if (asset.media_type === 'video' && comment.timestamp_sec != null) {
       seekTo(comment.timestamp_sec, true);
@@ -608,6 +677,11 @@ export default function ReviewWorkspace({
       setFilterTab('resolved');
     } else if (!comment.resolved && filterTab === 'resolved') {
       setFilterTab('open');
+    }
+    if (scrollToMobileCard && isMobileViewport) {
+      window.setTimeout(() => {
+        mobileFeedAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 80);
     }
   };
 
@@ -1164,6 +1238,37 @@ export default function ReviewWorkspace({
     [filteredComments]
   );
 
+  // Mobile single-comment view: ordered list + currently focused card
+  const mobileOrderedComments = useMemo(
+    () => [...generalComments, ...timedComments],
+    [generalComments, timedComments]
+  );
+  const activeMobileIndex = useMemo(() => {
+    if (mobileOrderedComments.length === 0) return -1;
+    if (activeCommentId) {
+      const idx = mobileOrderedComments.findIndex((c) => c.id === activeCommentId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [mobileOrderedComments, activeCommentId]);
+  const activeMobileComment =
+    activeMobileIndex >= 0 ? mobileOrderedComments[activeMobileIndex] : null;
+  const isSingleMobileView = isMobileViewport && mobileCommentsMode === 'single';
+  const displayedGeneralComments = useMemo(
+    () =>
+      isSingleMobileView
+        ? generalComments.filter((c) => c.id === activeMobileComment?.id)
+        : generalComments,
+    [isSingleMobileView, generalComments, activeMobileComment?.id]
+  );
+  const displayedTimedComments = useMemo(
+    () =>
+      isSingleMobileView
+        ? timedComments.filter((c) => c.id === activeMobileComment?.id)
+        : timedComments,
+    [isSingleMobileView, timedComments, activeMobileComment?.id]
+  );
+
   const submitCommentWithAuthor = async (author: string) => {
     if (!currentVersion) return;
     if (!draftText.trim() && draftFiles.length === 0 && draftShapes.length === 0) return;
@@ -1282,6 +1387,8 @@ export default function ReviewWorkspace({
         const { comment } = await res.json();
         setDraftText('');
         if (composerRef.current) composerRef.current.style.height = '';
+        composerRef.current?.blur();
+        restoreMobileScrollAfterKeyboard();
         setDraftPin(null);
         setDraftShapes([]);
         setDraftFiles([]);
@@ -1471,7 +1578,14 @@ export default function ReviewWorkspace({
           };
 
   return (
-    <div className="min-h-screen lg:h-screen w-full max-w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-[#0E1022] text-white">
+    <div
+      className="min-h-screen lg:h-screen w-full max-w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-[#0E1022] text-white transition-[padding] duration-300 ease-out"
+      style={
+        isMobileViewport && mobileKeyboardInset > 0
+          ? { paddingBottom: `${Math.min(mobileKeyboardInset, 340)}px` }
+          : undefined
+      }
+    >
       {/* CLIENT PREVIEW BANNER (only when David toggles preview) */}
       {isStudio && clientPreviewMode && (
         <div className="shrink-0 bg-[#FF6F57]/20 border-b border-[#FF6F57]/40 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-white">
@@ -1974,22 +2088,23 @@ export default function ReviewWorkspace({
                   onEnded={() => setIsPlaying(false)}
                   className={`block object-contain ${
                     !videoDimensions
-                      ? 'w-full aspect-video max-h-[60dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
+                      ? 'w-full aspect-video max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-265px)]'
                       : videoDimensions.w >= videoDimensions.h
-                        ? 'w-full md:w-auto h-auto max-w-full max-h-[60dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
-                        : 'w-auto h-auto max-w-full max-h-[62dvh] md:max-h-[72dvh] lg:max-h-[calc(100vh-265px)]'
+                        ? 'w-full md:w-auto h-auto max-w-full max-h-[44dvh] sm:max-h-[54dvh] md:max-h-[66dvh] lg:max-h-[calc(100vh-265px)]'
+                        : 'w-auto h-auto max-w-full max-h-[48dvh] sm:max-h-[56dvh] md:max-h-[68dvh] lg:max-h-[calc(100vh-265px)]'
                   }`}
                 />
                 <AnnotationOverlay
                   mode={drawMode}
                   color={drawColor}
+                  strokeWidth={isMobileViewport ? 3.2 : 5}
                   visibleComments={overlayComments}
                   activeCommentId={activeCommentId}
                   draftPin={draftPin}
                   draftShapes={draftShapes}
                   onSetDraftPin={handleSetDraftPin}
                   onAddDraftShape={(s) => setDraftShapes((prev) => [...prev, s])}
-                  onSelectComment={handleSelectComment}
+                  onSelectComment={(c) => handleSelectComment(c, true)}
                   onInteractionStart={handleInteractionStart}
                 />
               </div>
@@ -2052,10 +2167,10 @@ export default function ReviewWorkspace({
             {/* VIDEO TIMELINE & CENTERED TRANSPORT */}
             {asset.media_type === 'video' && (
               <>
-                {/* Draggable Magnetic Scrubber with Spacious, Recognizable Above-Track Comment Badges */}
-                <div className="relative pt-9 pb-2.5 select-none">
-                  {/* Dedicated Marker Lane well ABOVE the track — clean separation so pins never block dragging */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-7">
+                {/* Draggable Magnetic Scrubber with Spacious, Easy-Tap Above-Track Comment Badges */}
+                <div className="relative pt-10 md:pt-9 pb-2.5 select-none">
+                  {/* Dedicated Marker Lane well ABOVE the track — generous finger hit area on mobile */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-8 md:h-7">
                     {visibleComments.map((c) => {
                       if (c.timestamp_sec == null || duration <= 0) return null;
                       const pct = Math.max(0, Math.min(100, (c.timestamp_sec / duration) * 100));
@@ -2075,16 +2190,16 @@ export default function ReviewWorkspace({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleSelectComment(c);
+                            handleSelectComment(c, true);
                           }}
                           style={{ left: `${pct}%` }}
                           title={`${formatTimecode(c.timestamp_sec)} · ${isDraftMarker ? 'Mango AI' : c.author_name}: ${cleanTitle}`}
-                          className={`pointer-events-auto absolute bottom-0.5 -translate-x-1/2 flex flex-col items-center cursor-pointer transition-transform ${
+                          className={`pointer-events-auto absolute bottom-0 -translate-x-1/2 p-1.5 -mb-1 md:p-0 md:mb-0.5 flex flex-col items-center cursor-pointer transition-transform ${
                             isActive ? 'z-30 scale-115' : 'z-10 hover:z-30 hover:scale-115'
                           }`}
                         >
                           <span
-                            className={`flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
+                            className={`flex items-center justify-center w-6 h-6 md:w-5 md:h-5 rounded-md text-[10.5px] md:text-[10px] font-bold shadow-[0_3px_8px_rgba(0,0,0,0.65)] transition ${
                               isActive
                                 ? 'bg-white text-[#111428] ring-2 ring-[#FF6F57]'
                                 : isDraftMarker
@@ -2179,10 +2294,35 @@ export default function ReviewWorkspace({
                   </div>
                 </div>
 
-                {/* Responsive Transport Bar: stacked cleanly on mobile, 3-column on md+ */}
-                <div className="flex flex-col md:grid md:grid-cols-3 items-center gap-2.5">
-                  {/* CENTER TRANSPORT (First on mobile for easy thumb reach, center column on md+) */}
-                  <div className="flex items-center justify-center gap-2.5 md:order-2">
+                {/* Responsive Transport Bar: Ultra-compact single row on mobile, full 3-column on md+ */}
+                <div className="flex items-center justify-between gap-2 md:grid md:grid-cols-3 md:gap-2.5">
+                  {/* LEFT: Time (+ Frame Counter & FPS on md+ only to keep mobile ultra clean) */}
+                  <div className="flex items-center gap-1.5 sm:gap-2 md:order-1 min-w-0">
+                    <span className="font-mono text-xs sm:text-sm md:text-base font-semibold text-white tabular-nums whitespace-nowrap">
+                      {formatTimecode(currentTime)}
+                      <span className="text-zinc-400 font-normal">
+                        {' '}/ {formatTimecode(duration)}
+                      </span>
+                    </span>
+                    <span
+                      title={`Cuadro ${frameInSecond} de ${fpsInt} en este segundo (cuadro total #${totalFrameNumber})`}
+                      className="hidden md:inline-flex items-center gap-1 rounded-lg bg-[#2A2F56] border border-[#FF6F57]/35 px-2 py-1 font-mono text-xs tabular-nums"
+                    >
+                      <span className="text-[#FFC557] font-bold">
+                        F {String(frameInSecond).padStart(2, '0')}
+                      </span>
+                      <span className="text-zinc-400">#{totalFrameNumber}</span>
+                    </span>
+                    <span
+                      title="Cuadros por segundo detectados automáticamente del archivo (fijo)"
+                      className="hidden md:inline-flex rounded-lg bg-[#111428] border border-white/10 px-2 py-1 text-[11px] font-mono text-zinc-300"
+                    >
+                      {displayFpsLabel}
+                    </span>
+                  </div>
+
+                  {/* CENTER TRANSPORT: Compact on mobile, full size on md+ */}
+                  <div className="flex items-center justify-center gap-1.5 md:gap-2.5 md:order-2 shrink-0">
                     <button
                       type="button"
                       onPointerDown={(e) => {
@@ -2192,18 +2332,18 @@ export default function ReviewWorkspace({
                       onPointerUp={stopHoldScrub}
                       onPointerLeave={stopHoldScrub}
                       onPointerCancel={stopHoldScrub}
-                      className="w-10 h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] active:scale-95 border border-white/10 text-white flex items-center justify-center transition cursor-pointer select-none touch-none"
+                      className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] active:scale-95 border border-white/10 text-white flex items-center justify-center transition cursor-pointer select-none touch-none"
                       title="Clic: retroceder 1 cuadro (←) · Mantener presionado: retroceso progresivo"
                     >
-                      <SkipBack className="w-5 h-5" />
+                      <SkipBack className="w-4 h-4 md:w-5 md:h-5" />
                     </button>
                     <button
                       type="button"
                       onClick={togglePlay}
-                      className="w-12 h-12 rounded-2xl bg-[#FF6F57] hover:bg-[#ff826d] text-white flex items-center justify-center shadow-lg shadow-[#FF6F57]/30 transition cursor-pointer"
+                      className="w-10 h-10 md:w-12 md:h-12 rounded-xl md:rounded-2xl bg-[#FF6F57] hover:bg-[#ff826d] text-white flex items-center justify-center shadow-lg shadow-[#FF6F57]/30 transition cursor-pointer"
                       title="Reproducir / Pausar (Espacio)"
                     >
-                      {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
+                      {isPlaying ? <Pause className="w-5 h-5 md:w-6 md:h-6" /> : <Play className="w-5 h-5 md:w-6 md:h-6 ml-0.5" />}
                     </button>
                     <button
                       type="button"
@@ -2214,41 +2354,46 @@ export default function ReviewWorkspace({
                       onPointerUp={stopHoldScrub}
                       onPointerLeave={stopHoldScrub}
                       onPointerCancel={stopHoldScrub}
-                      className="w-10 h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] active:scale-95 border border-white/10 text-white flex items-center justify-center transition cursor-pointer select-none touch-none"
+                      className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-[#2A2F56] hover:bg-[#363d6e] active:scale-95 border border-white/10 text-white flex items-center justify-center transition cursor-pointer select-none touch-none"
                       title="Clic: avanzar 1 cuadro (→) · Mantener presionado: avance progresivo"
                     >
-                      <SkipForward className="w-5 h-5" />
+                      <SkipForward className="w-4 h-4 md:w-5 md:h-5" />
                     </button>
                   </div>
 
-                  {/* LEFT: Time + Frame Counter + Fixed FPS */}
-                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 sm:gap-2 md:order-1">
-                    <span className="font-mono text-xs sm:text-sm md:text-base font-semibold text-white tabular-nums">
-                      {formatTimecode(currentTime)}
-                      <span className="text-zinc-400 font-normal">
-                        {' '}
-                        / {formatTimecode(duration)}
-                      </span>
-                    </span>
-                    <span
-                      title={`Cuadro ${frameInSecond} de ${fpsInt} en este segundo (cuadro total #${totalFrameNumber})`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#2A2F56] border border-[#FF6F57]/35 px-2 py-0.5 sm:py-1 font-mono text-[11px] sm:text-xs tabular-nums"
+                  {/* RIGHT: Mobile = Pencil toggle (+ Undo if drawing) + Speed | Desktop = Speed, Loop, Mute */}
+                  <div className="flex items-center justify-end gap-1.5 md:gap-2 md:order-3 shrink-0">
+                    {/* Mobile-only fine finger pencil toggle (no heavy shapes/palette clutter) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (drawMode === 'freehand') {
+                          setDrawMode('pin');
+                        } else {
+                          setDrawColor('#FFC557');
+                          setDrawMode('freehand');
+                        }
+                      }}
+                      title={drawMode === 'freehand' ? 'Desactivar lápiz' : 'Dibujar con el dedo sobre el video'}
+                      className={`md:hidden inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                        drawMode === 'freehand'
+                          ? 'bg-[#FFC557] border-[#FFC557] text-[#111428] shadow'
+                          : 'bg-white/10 border-white/10 text-zinc-200'
+                      }`}
                     >
-                      <span className="text-[#FFC557] font-bold">
-                        F {String(frameInSecond).padStart(2, '0')}
-                      </span>
-                      <span className="text-zinc-400">#{totalFrameNumber}</span>
-                    </span>
-                    <span
-                      title="Cuadros por segundo detectados automáticamente del archivo (fijo)"
-                      className="rounded-lg bg-[#111428] border border-white/10 px-2 py-0.5 sm:py-1 text-[11px] font-mono text-zinc-300"
-                    >
-                      {displayFpsLabel}
-                    </span>
-                  </div>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    {draftShapes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftShapes((s) => s.slice(0, -1))}
+                        title="Deshacer último trazo"
+                        className="md:hidden h-9 w-9 rounded-xl bg-white/10 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
 
-                  {/* RIGHT: Speed, Loop, Mute */}
-                  <div className="flex items-center justify-center md:justify-end gap-2 md:order-3">
                     <button
                       onClick={() => {
                         const idx = SPEEDS.indexOf(playbackRate);
@@ -2256,14 +2401,15 @@ export default function ReviewWorkspace({
                         setPlaybackRate(next);
                         if (videoRef.current) videoRef.current.playbackRate = next;
                       }}
-                      className="h-9 sm:h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 font-mono text-xs sm:text-sm font-semibold cursor-pointer"
+                      className="h-9 md:h-10 px-2.5 md:px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 font-mono text-xs md:text-sm font-semibold cursor-pointer"
                       title="Velocidad de reproducción"
                     >
                       {playbackRate}x
                     </button>
+                    {/* Loop & Mute hidden on mobile (controlled natively by phone hardware / unneeded clutter) */}
                     <button
                       onClick={() => setLoop((l) => !l)}
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border cursor-pointer transition ${
+                      className={`hidden md:flex w-10 h-10 rounded-xl items-center justify-center border cursor-pointer transition ${
                         loop
                           ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
                           : 'bg-white/10 border-white/10 text-zinc-300 hover:text-white'
@@ -2274,10 +2420,10 @@ export default function ReviewWorkspace({
                     </button>
                     <button
                       onClick={() => setMuted((m) => !m)}
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 flex items-center justify-center cursor-pointer"
+                      className="hidden md:flex w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200 items-center justify-center cursor-pointer"
                       title={muted ? 'Activar sonido' : 'Silenciar'}
                     >
-                      {muted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />}
+                      {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
                     </button>
                   </div>
                 </div>
@@ -2340,8 +2486,8 @@ export default function ReviewWorkspace({
               </div>
             )}
 
-            {/* ANNOTATION DRAWING TOOLBAR (Single horizontal scrollable strip on mobile — zero wrapping overlap!) */}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar">
+            {/* ANNOTATION DRAWING TOOLBAR (Full suite on md+/desktop; mobile uses clean pencil button in transport bar) */}
+            <div className="hidden md:flex items-center justify-between gap-2 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar">
               <div className="flex items-center gap-1.5 shrink-0">
                 {(
                   [
@@ -2469,7 +2615,7 @@ export default function ReviewWorkspace({
           </div>
 
           {/* COMMENTS FEED */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
+          <div ref={mobileFeedAnchorRef} className="flex-1 overflow-y-auto p-3 sm:p-3.5 space-y-2.5 sm:space-y-3 min-h-0">
             {/* Private Mango AI Drafts Banner (Studio only) */}
             {effectiveStudio && aiDraftCount > 0 && (
               <div className="rounded-2xl border border-[#FFC557]/30 bg-[#13172B] px-3.5 py-2.5 space-y-2">
@@ -2499,6 +2645,61 @@ export default function ReviewWorkspace({
               </div>
             )}
 
+            {/* Mobile Single-Comment Focus Navigator (lg:hidden) */}
+            {isMobileViewport && mobileOrderedComments.length > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#101326] border border-white/[0.08] px-2.5 py-1.5">
+                {mobileCommentsMode === 'single' ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={mobileOrderedComments.length <= 1}
+                      onClick={() => {
+                        const prevIdx =
+                          (activeMobileIndex - 1 + mobileOrderedComments.length) %
+                          mobileOrderedComments.length;
+                        handleSelectComment(mobileOrderedComments[prevIdx]);
+                      }}
+                      className="p-1 rounded-lg bg-white/[0.06] text-zinc-200 disabled:opacity-30 cursor-pointer"
+                      aria-label="Comentario anterior"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs font-semibold text-zinc-200 tabular-nums px-1">
+                      Nota <strong className="text-[#FFC557]">{activeMobileIndex + 1}</strong> / {mobileOrderedComments.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={mobileOrderedComments.length <= 1}
+                      onClick={() => {
+                        const nextIdx = (activeMobileIndex + 1) % mobileOrderedComments.length;
+                        handleSelectComment(mobileOrderedComments[nextIdx]);
+                      }}
+                      className="p-1 rounded-lg bg-white/[0.06] text-zinc-200 disabled:opacity-30 cursor-pointer"
+                      aria-label="Siguiente comentario"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs font-semibold text-zinc-300">
+                    Viendo los {mobileOrderedComments.length} comentarios
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileCommentsMode((m) => (m === 'single' ? 'all' : 'single'))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-[#FFC557] transition cursor-pointer"
+                >
+                  {mobileCommentsMode === 'single'
+                    ? `Mostrar todos (${mobileOrderedComments.length})`
+                    : 'Individual'}
+                </button>
+              </div>
+            )}
+
             {loadingComments ? (
               <div className="text-center text-sm text-zinc-500 py-8">Cargando comentarios...</div>
             ) : filteredComments.length === 0 ? (
@@ -2517,13 +2718,15 @@ export default function ReviewWorkspace({
             ) : (
               <>
                 {/* PINNED GENERAL COMMENTS SECTION (Filestage-style, always at the top) */}
-                {generalComments.length > 0 && (
+                {displayedGeneralComments.length > 0 && (
                   <div className="space-y-2 pb-2 border-b border-white/10">
-                    <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      <Pin className="w-3 h-3 text-[#FFC557]" />
-                      <span>Comentarios generales ({generalComments.length})</span>
-                    </div>
-                    {generalComments.map((comment) => {
+                    {!isSingleMobileView && (
+                      <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Pin className="w-3 h-3 text-[#FFC557]" />
+                        <span>Comentarios generales ({generalComments.length})</span>
+                      </div>
+                    )}
+                    {displayedGeneralComments.map((comment) => {
                       const isActive = comment.id === activeCommentId;
                       const isEditingThis = editingCommentId === comment.id;
                       const showStudioActions = !effectiveStudio || isActive || isEditingThis || replyingToId === comment.id;
@@ -2617,6 +2820,8 @@ export default function ReviewWorkspace({
                               <AutoGrowTextarea
                                 autoFocus
                                 value={editingCommentBody}
+                                onFocus={(e) => handleMobileFieldFocus(e.currentTarget)}
+                                onBlur={restoreMobileScrollAfterKeyboard}
                                 onChange={(e) => setEditingCommentBody(e.target.value)}
                                 className="w-full rounded-xl bg-[#0B0D12] border border-[#FFC557]/45 p-2.5 text-sm text-white focus:outline-none focus:border-[#FFC557]"
                               />
@@ -2626,6 +2831,7 @@ export default function ReviewWorkspace({
                                   onClick={() => {
                                     setEditingCommentId(null);
                                     setEditingCommentBody('');
+                                    restoreMobileScrollAfterKeyboard();
                                   }}
                                   className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white cursor-pointer"
                                 >
@@ -2633,7 +2839,10 @@ export default function ReviewWorkspace({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleSavePublishedCommentEdit(comment)}
+                                  onClick={() => {
+                                    handleSavePublishedCommentEdit(comment);
+                                    restoreMobileScrollAfterKeyboard();
+                                  }}
                                   className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FFC557] hover:bg-[#ffd075] text-[#111428] text-xs font-bold cursor-pointer"
                                 >
                                   <Check className="w-3.5 h-3.5" /> Guardar
@@ -2727,7 +2936,7 @@ export default function ReviewWorkspace({
                 )}
 
                 {/* TIMECODED & MANGO AI COMMENTS */}
-                {timedComments.map((comment) => {
+                {displayedTimedComments.map((comment) => {
                 const isActive = comment.id === activeCommentId;
                 const isDraft = Boolean(comment.is_ai_draft);
                 const isEditingThisDraft = editingDraftId === comment.id;
@@ -2888,6 +3097,8 @@ export default function ReviewWorkspace({
                         <AutoGrowTextarea
                           autoFocus
                           value={editingDraftBody}
+                          onFocus={(e) => handleMobileFieldFocus(e.currentTarget)}
+                          onBlur={restoreMobileScrollAfterKeyboard}
                           onChange={(e) => setEditingDraftBody(e.target.value)}
                           className="w-full rounded-xl bg-[#0B0D12] border border-[#FFC557]/45 p-2.5 text-sm leading-relaxed text-white focus:outline-none focus:border-[#FFC557]"
                         />
@@ -2897,6 +3108,7 @@ export default function ReviewWorkspace({
                             onClick={() => {
                               setEditingDraftId(null);
                               setEditingDraftBody('');
+                              restoreMobileScrollAfterKeyboard();
                             }}
                             className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white cursor-pointer"
                           >
@@ -2904,7 +3116,10 @@ export default function ReviewWorkspace({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handlePublishAiDraft(comment.id, editingDraftBody)}
+                            onClick={() => {
+                              handlePublishAiDraft(comment.id, editingDraftBody);
+                              restoreMobileScrollAfterKeyboard();
+                            }}
                             className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" /> Guardar y publicar
@@ -2916,6 +3131,8 @@ export default function ReviewWorkspace({
                         <AutoGrowTextarea
                           autoFocus
                           value={editingCommentBody}
+                          onFocus={(e) => handleMobileFieldFocus(e.currentTarget)}
+                          onBlur={restoreMobileScrollAfterKeyboard}
                           onChange={(e) => setEditingCommentBody(e.target.value)}
                           className="w-full rounded-xl bg-[#0B0D12] border border-[#FFC557]/45 p-2.5 text-sm leading-relaxed text-white focus:outline-none focus:border-[#FFC557]"
                         />
@@ -2925,6 +3142,7 @@ export default function ReviewWorkspace({
                             onClick={() => {
                               setEditingCommentId(null);
                               setEditingCommentBody('');
+                              restoreMobileScrollAfterKeyboard();
                             }}
                             className="px-2.5 py-1 rounded-lg text-xs text-zinc-400 hover:text-white cursor-pointer"
                           >
@@ -2932,7 +3150,10 @@ export default function ReviewWorkspace({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleSavePublishedCommentEdit(comment)}
+                            onClick={() => {
+                              handleSavePublishedCommentEdit(comment);
+                              restoreMobileScrollAfterKeyboard();
+                            }}
                             className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#FFC557] hover:bg-[#ffd075] text-[#111428] text-xs font-bold cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" /> Guardar
@@ -3240,11 +3461,13 @@ export default function ReviewWorkspace({
                 e.currentTarget.style.height = 'auto';
                 e.currentTarget.style.height = `${Math.min(180, Math.max(58, e.currentTarget.scrollHeight))}px`;
               }}
-              onFocus={() => {
+              onFocus={(e) => {
                 if (asset.media_type === 'video' && videoRef.current && !videoRef.current.paused) {
                   videoRef.current.pause();
                 }
+                handleMobileFieldFocus(e.currentTarget);
               }}
+              onBlur={restoreMobileScrollAfterKeyboard}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
@@ -3295,6 +3518,11 @@ export default function ReviewWorkspace({
                 {submitting ? 'Enviando...' : 'Comentar'}
               </button>
             </div>
+
+            {/* Subtle desktop-mode hint for mobile visitors */}
+            <p className="lg:hidden pt-1 text-center text-[10.5px] text-zinc-500 leading-snug">
+              Para herramientas avanzadas (cuadros exactos, formas y exportación), realiza la revisión en una pantalla más grande.
+            </p>
           </form>
         </aside>
       </div>

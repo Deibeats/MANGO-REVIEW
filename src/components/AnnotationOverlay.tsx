@@ -202,7 +202,9 @@ export default function AnnotationOverlay({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="absolute inset-0 z-10 select-none touch-none cursor-crosshair"
+      className={`absolute inset-0 z-10 select-none cursor-crosshair ${
+        mode === 'pin' ? 'touch-manipulation' : 'touch-none'
+      }`}
     >
       {/* SVG Layer for vector drawings */}
       <svg
